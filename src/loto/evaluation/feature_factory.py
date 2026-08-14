@@ -21,7 +21,7 @@ import numpy as np
 from loto.evaluation.protocol_v2 import canonical_sha256
 from loto.game.geometry import GameGeometry
 
-FEATURE_FACTORY_VERSION = "1.0.0"
+FEATURE_FACTORY_VERSION = "1.1.0"
 
 FREQ_WINDOWS: tuple[int, ...] = (3, 5, 10, 20, 50, 100, 250)
 EWMA_DECAYS: tuple[float, ...] = (0.9, 0.95, 0.99)
@@ -107,12 +107,13 @@ def compute_slot_features(
             features[f"within1_rate_w{window}"] = 0.0
 
     universe_size = geometry.universe_size
-    if n >= 2:
+    if n >= 1:
+        current_last = int(slot_history[-1])
         prev_values = slot_history[:-1]
         next_values = slot_history[1:]
-        from_candidate = prev_values == candidate
-        denom_1 = int(np.sum(from_candidate))
-        numer_1 = int(np.sum(from_candidate & (next_values == candidate)))
+        from_current_last = prev_values == current_last
+        denom_1 = int(np.sum(from_current_last))
+        numer_1 = int(np.sum(from_current_last & (next_values == candidate)))
     else:
         denom_1 = 0
         numer_1 = 0
@@ -122,12 +123,15 @@ def compute_slot_features(
         / (denom_1 + TRANSITION_SMOOTHING_ALPHA * universe_size)
     )
 
-    if n >= 3:
-        prev2_values = slot_history[:-2]
+    if n >= 2:
+        context_first = int(slot_history[-2])
+        context_second = int(slot_history[-1])
+        prev_first = slot_history[:-2]
+        prev_second = slot_history[1:-1]
         next2_values = slot_history[2:]
-        from_candidate_2 = prev2_values == candidate
-        denom_2 = int(np.sum(from_candidate_2))
-        numer_2 = int(np.sum(from_candidate_2 & (next2_values == candidate)))
+        from_current_context = (prev_first == context_first) & (prev_second == context_second)
+        denom_2 = int(np.sum(from_current_context))
+        numer_2 = int(np.sum(from_current_context & (next2_values == candidate)))
     else:
         denom_2 = 0
         numer_2 = 0

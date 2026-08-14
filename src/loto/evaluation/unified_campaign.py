@@ -452,31 +452,58 @@ def _decode_candidate_probability_matrix(
     geometry: GameGeometry,
     *,
     tau: int,
+    target_mode: str,
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """Decode the slot-conditioned binary candidate surface without inventing worker PMFs."""
+    """Decode the slot-conditioned binary candidate surface without inventing worker PMFs.
+
+    ``target_mode="exact_match"`` means the model was trained against an exact-digit label, so
+    ``matrix`` is a true positional PMF and the existing within-tau convolution decoder is the
+    correct way to turn it into a Hit@±tau-optimal prediction.
+
+    ``target_mode="within_tau"`` means the model was trained directly against the within-tau
+    label, so ``matrix`` already *is* ``q(c) = P(|Y-c|<=tau)`` per candidate. Routing that
+    surface through the within-tau convolution decoder would convolve the window a second time
+    (double application), so it is decoded with the direct-utility objective instead: the raw
+    scores are used as-is (argmax for digits, additive DP score for select games).
+    """
     adapter_id = "row-normalized-slot-binary-probability-v1"
+    if target_mode == "exact_match":
+        objective = DecodeObjective.WITHIN_TAU
+        distribution_semantics = "exact_digit_pmf"
+        select_decoder_id = "within-tau-constrained-dp-v1"
+        digit_decoder_id = "within-tau-independent-slot-v1"
+    elif target_mode == "within_tau":
+        objective = DecodeObjective.DIRECT_UTILITY
+        distribution_semantics = "direct_within_tau_utility_probability"
+        select_decoder_id = "direct-utility-constrained-dp-v1"
+        digit_decoder_id = "direct-utility-independent-slot-v1"
+    else:  # pragma: no cover - guarded by pydantic Literal at config boundary
+        raise ValueError(f"unknown target_mode: {target_mode}")
+
     if geometry.family == "select":
         values = decode_select_distribution(
             matrix,
             geometry,
-            objective=DecodeObjective.WITHIN_TAU,
+            objective=objective,
             tau=tau,
         )
-        decoder_id = "within-tau-constrained-dp-v1"
+        decoder_id = select_decoder_id
     else:
         values = decode_digit_distribution(
             matrix,
             geometry,
-            objective=DecodeObjective.WITHIN_TAU,
+            objective=objective,
             tau=tau,
         )
-        decoder_id = "within-tau-independent-slot-v1"
+        decoder_id = digit_decoder_id
     return np.asarray(values, dtype=int), {
         "distribution_source": "slot_binary_candidate_probabilities",
         "distribution_adapter_id": adapter_id,
         "decoder_id": decoder_id,
-        "decoder_objective": DecodeObjective.WITHIN_TAU.value,
+        "decoder_objective": objective.value,
         "tau": tau,
+        "target_mode": target_mode,
+        "distribution_semantics": distribution_semantics,
     }
 
 
@@ -530,6 +557,7 @@ def _model_prediction(
             matrix,
             geometry,
             tau=config.tau,
+            target_mode=config.target_mode,
         )
         return pred, {
             "route": "slot_conditioned_candidate",

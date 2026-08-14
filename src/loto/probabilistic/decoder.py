@@ -13,6 +13,7 @@ class DecodeObjective(StrEnum):
 
     MAP = "map"
     WITHIN_TAU = "within_tau"
+    DIRECT_UTILITY = "direct_within_tau_utility"
 
 
 def _validate_positional_probabilities(
@@ -30,6 +31,28 @@ def _validate_positional_probabilities(
     if np.any(totals <= 0):
         raise ValueError("each positional probability row must have positive mass")
     return probs / totals[:, None]
+
+
+def _validate_direct_utility_surface(scores: np.ndarray, geometry: GameGeometry) -> np.ndarray:
+    """Validate a direct within-tau utility surface ``q(c) = P(|Y-c|<=tau)``.
+
+    Unlike a positional PMF, each row of ``q`` is a set of independent per-candidate
+    probabilities and is not required (or expected) to sum to 1 across candidates, so this
+    validator never renormalises rows the way :func:`_validate_positional_probabilities` does
+    — doing so would silently relabel a per-candidate utility surface as a categorical
+    distribution it is not.
+    """
+    values = np.asarray(scores, dtype=float)
+    expected = (geometry.positions, geometry.universe_size)
+    if values.shape != expected:
+        raise ValueError(f"expected {expected}, got {values.shape}")
+    if not np.isfinite(values).all():
+        raise ValueError("utility scores must be finite")
+    if np.any(values < 0) or np.any(values > 1):
+        raise ValueError("utility scores must lie within [0, 1]")
+    if np.any(values.max(axis=1) <= 0):
+        raise ValueError("each positional utility row must have a positive usable score")
+    return values
 
 
 def build_within_tau_utility(
@@ -96,11 +119,17 @@ def decode_select_distribution(
     """Decode select-game positional marginals under an explicit scientific objective.
 
     ``MAP`` preserves the existing maximum-log-probability constrained decode.
-    ``WITHIN_TAU`` maximises expected positional Hit@±``tau`` while keeping the output legal.
+    ``WITHIN_TAU`` maximises expected positional Hit@±``tau`` computed by convolving an exact
+    positional PMF. ``DIRECT_UTILITY`` consumes a surface that is already
+    ``q(c) = P(|Y-c|<=tau)`` per candidate — it is used directly as an additive score without any
+    further convolution, since convolving it again would double-apply the within-tau window.
     """
     if geometry.family != "select":
         raise ValueError("decode_select_distribution requires a select-family geometry")
     resolved = DecodeObjective(objective)
+    if resolved is DecodeObjective.DIRECT_UTILITY:
+        scores = _validate_direct_utility_surface(probabilities, geometry)
+        return _decode_increasing_additive(scores, geometry)
     probs = _validate_positional_probabilities(probabilities, geometry)
     if resolved is DecodeObjective.MAP:
         scores = np.log(np.maximum(probs, 1e-15))
@@ -116,16 +145,23 @@ def decode_digit_distribution(
     objective: DecodeObjective | str = DecodeObjective.MAP,
     tau: int = 1,
 ) -> list[int]:
-    """Decode digit-game positional marginals independently by slot."""
+    """Decode digit-game positional marginals independently by slot.
+
+    ``DIRECT_UTILITY`` treats ``probabilities`` as an already-computed
+    ``q(c) = P(|Y-c|<=tau)`` surface and argmaxes it directly, without convolving it again.
+    """
     if geometry.family != "digits":
         raise ValueError("decode_digit_distribution requires a digits-family geometry")
     resolved = DecodeObjective(objective)
-    probs = _validate_positional_probabilities(probabilities, geometry)
-    scores = (
-        probs
-        if resolved is DecodeObjective.MAP
-        else build_within_tau_utility(probs, geometry, tau=tau)
-    )
+    if resolved is DecodeObjective.DIRECT_UTILITY:
+        scores = _validate_direct_utility_surface(probabilities, geometry)
+    else:
+        probs = _validate_positional_probabilities(probabilities, geometry)
+        scores = (
+            probs
+            if resolved is DecodeObjective.MAP
+            else build_within_tau_utility(probs, geometry, tau=tau)
+        )
     indexes = np.argmax(scores, axis=1)
     values = [int(index + geometry.value_min) for index in indexes]
     geometry.validate_outcome(values)

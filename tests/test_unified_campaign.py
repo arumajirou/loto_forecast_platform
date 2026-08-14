@@ -104,6 +104,7 @@ def test_probability_matrix_routing_uses_family_specific_within_tau_decoders() -
         digit_matrix,
         digit_geometry,
         tau=1,
+        target_mode="exact_match",
     )
     assert digit_prediction.tolist() == [4, 4, 4]
     assert digit_metadata == {
@@ -112,6 +113,8 @@ def test_probability_matrix_routing_uses_family_specific_within_tau_decoders() -
         "decoder_id": "within-tau-independent-slot-v1",
         "decoder_objective": "within_tau",
         "tau": 1,
+        "target_mode": "exact_match",
+        "distribution_semantics": "exact_digit_pmf",
     }
 
     select_geometry = geometry_for("mini")
@@ -120,11 +123,73 @@ def test_probability_matrix_routing_uses_family_specific_within_tau_decoders() -
         select_matrix,
         select_geometry,
         tau=1,
+        target_mode="exact_match",
     )
     select_geometry.validate_outcome(select_prediction.tolist())
     assert select_metadata["decoder_id"] == "within-tau-constrained-dp-v1"
     assert select_metadata["distribution_adapter_id"] == "row-normalized-slot-binary-probability-v1"
     assert select_metadata["decoder_objective"] == "within_tau"
+    assert select_metadata["target_mode"] == "exact_match"
+    assert select_metadata["distribution_semantics"] == "exact_digit_pmf"
+
+
+def test_probability_matrix_routing_uses_direct_utility_for_within_tau_target_mode() -> None:
+    """target_mode='within_tau' must decode the surface directly (no re-convolution): construct a
+    q where argmax(q) != argmax(convolve(q)) and confirm the direct-utility path selects
+    argmax(q), not the convolved optimum."""
+    digit_geometry = geometry_for("numbers3")
+    # An isolated single peak at value 0 (argmax(q)=0) is beaten under a tau=1 window by the
+    # cluster of three adjacent, individually-smaller values at 4/5/6 (argmax(convolve(q))=5).
+    row = np.asarray([0.50, 0.00, 0.00, 0.00, 0.30, 0.30, 0.30, 0.00, 0.00, 0.00])
+    digit_matrix = np.vstack([row, row, row])
+
+    convolved_prediction, _ = _decode_candidate_probability_matrix(
+        digit_matrix,
+        digit_geometry,
+        tau=1,
+        target_mode="exact_match",
+    )
+    assert convolved_prediction.tolist() == [5, 5, 5]
+
+    direct_prediction, direct_metadata = _decode_candidate_probability_matrix(
+        digit_matrix,
+        digit_geometry,
+        tau=1,
+        target_mode="within_tau",
+    )
+    assert direct_prediction.tolist() == [0, 0, 0]
+    assert direct_metadata == {
+        "distribution_source": "slot_binary_candidate_probabilities",
+        "distribution_adapter_id": "row-normalized-slot-binary-probability-v1",
+        "decoder_id": "direct-utility-independent-slot-v1",
+        "decoder_objective": "direct_within_tau_utility",
+        "tau": 1,
+        "target_mode": "within_tau",
+        "distribution_semantics": "direct_within_tau_utility_probability",
+    }
+
+    select_geometry = geometry_for("mini")
+    select_matrix = np.full(
+        (select_geometry.positions, select_geometry.universe_size), 0.4, dtype=float
+    )
+    select_prediction, select_metadata = _decode_candidate_probability_matrix(
+        select_matrix,
+        select_geometry,
+        tau=1,
+        target_mode="within_tau",
+    )
+    select_geometry.validate_outcome(select_prediction.tolist())
+    assert select_metadata["decoder_id"] == "direct-utility-constrained-dp-v1"
+    assert select_metadata["decoder_objective"] == "direct_within_tau_utility"
+    assert select_metadata["target_mode"] == "within_tau"
+    assert select_metadata["distribution_semantics"] == "direct_within_tau_utility_probability"
+
+
+def test_decode_candidate_probability_matrix_rejects_unknown_target_mode() -> None:
+    geometry = geometry_for("numbers3")
+    matrix = np.full((geometry.positions, geometry.universe_size), 0.5, dtype=float)
+    with pytest.raises(ValueError, match="unknown target_mode"):
+        _decode_candidate_probability_matrix(matrix, geometry, tau=1, target_mode="bogus")
 
 
 def test_candidate_bridge_executes_logistic_for_digit_and_select_games(tmp_path: Path) -> None:
