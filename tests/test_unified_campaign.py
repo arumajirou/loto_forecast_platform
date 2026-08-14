@@ -153,6 +153,41 @@ def test_candidate_bridge_executes_logistic_for_digit_and_select_games(tmp_path:
         assert metadata["tau"] == 1
 
 
+@pytest.mark.parametrize("model_id", ["logistic", "isotonic-calibrated-logistic"])
+def test_target_mode_comparability_across_estimators(tmp_path: Path, model_id: str) -> None:
+    """exact_match and within_tau must run to completion under identical fold/seed/feature
+    conditions for the same estimator, producing the same required-metric structure."""
+    rows_by_mode: dict[str, dict] = {}
+    for target_mode in ("exact_match", "within_tau"):
+        config = _config(
+            tmp_path,
+            output_dir=tmp_path / f"{model_id}-{target_mode}",
+            games=("numbers4",),
+            model_ids=(model_id,),
+            seeds=(1, 2),
+            target_mode=target_mode,
+        )
+        summary = run_unified_campaign({"numbers4": _synthetic("numbers4")}, config)
+        row = next(item for item in summary["results"] if item["source"] == "catalog")
+        assert row["status"] == "SUCCEEDED", row.get("reason")
+        rows_by_mode[target_mode] = row
+
+    exact_row = rows_by_mode["exact_match"]
+    tau_row = rows_by_mode["within_tau"]
+    assert (
+        set(exact_row["seed_summary"])
+        == set(tau_row["seed_summary"])
+        == set(REQUIRED_POINT_METRICS)
+    )
+    for row in (exact_row, tau_row):
+        assert len(row["seed_results"]) == 2
+        for seed_result in row["seed_results"]:
+            assert set(seed_result["fold_metrics"]) == {"fold-01"}
+            assert set(seed_result["worst_fold"]) == set(REQUIRED_POINT_METRICS)
+            for metric_id in REQUIRED_POINT_METRICS:
+                assert seed_result["worst_fold"][metric_id]["fold_id"] == "fold-01"
+
+
 def test_non_standalone_reconciliation_is_retained_in_matrix(tmp_path: Path) -> None:
     config = _config(
         tmp_path,

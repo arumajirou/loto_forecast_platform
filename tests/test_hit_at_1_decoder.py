@@ -117,6 +117,52 @@ def test_digit_within_tau_decode_optimises_window_mass_not_point_argmax() -> Non
     geometry.validate_outcome(within_tau_values)
 
 
+def test_numbers4_within_tau_decoder_validates_probability_matrix_shape() -> None:
+    """Numbers4 output probabilities must be shape=(4,10)/finite/non-negative/positive-mass,
+    enforced by the existing within_tau decoder (no new decoder introduced)."""
+    geometry = geometry_for("numbers4")
+    assert (geometry.positions, geometry.universe_size) == (4, 10)
+
+    rng = np.random.default_rng(3)
+    probabilities = rng.random((4, 10))
+
+    decoded = decode_digit_distribution(
+        probabilities,
+        geometry,
+        objective=DecodeObjective.WITHIN_TAU,
+        tau=1,
+    )
+
+    assert len(decoded) == 4
+    geometry.validate_outcome(decoded)
+
+    utility = build_within_tau_utility(probabilities, geometry, tau=1)
+    assert utility.shape == (4, 10)
+    assert np.isfinite(utility).all()
+    assert np.all(utility >= 0)
+
+    wrong_shape = np.ones((3, 10))
+    with pytest.raises(ValueError, match=r"expected \(4, 10\)"):
+        decode_digit_distribution(
+            wrong_shape, geometry, objective=DecodeObjective.WITHIN_TAU, tau=1
+        )
+
+    non_finite = np.ones((4, 10))
+    non_finite[0, 0] = np.nan
+    with pytest.raises(ValueError, match="finite"):
+        decode_digit_distribution(non_finite, geometry, objective=DecodeObjective.WITHIN_TAU, tau=1)
+
+    negative = np.ones((4, 10))
+    negative[0, 0] = -0.1
+    with pytest.raises(ValueError, match="non-negative"):
+        decode_digit_distribution(negative, geometry, objective=DecodeObjective.WITHIN_TAU, tau=1)
+
+    zero_mass = np.ones((4, 10))
+    zero_mass[0, :] = 0.0
+    with pytest.raises(ValueError, match="positive mass"):
+        decode_digit_distribution(zero_mass, geometry, objective=DecodeObjective.WITHIN_TAU, tau=1)
+
+
 def test_map_compatibility_api_keeps_existing_semantics() -> None:
     geometry = geometry_for("mini")
     probabilities = _pmf_matrix(geometry)

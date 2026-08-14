@@ -24,7 +24,13 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from loto.evaluation.metric_registry import REQUIRED_BASELINE_IDS, REQUIRED_POINT_METRICS
+from loto.evaluation.feature_factory import compute_slot_features, feature_manifest_sha256
+from loto.evaluation.metric_registry import (
+    REQUIRED_BASELINE_IDS,
+    REQUIRED_POINT_METRICS,
+    MetricDirection,
+    metric_definition,
+)
 from loto.evaluation.metrics_general import positional_metrics
 from loto.evaluation.protocol_v2 import (
     BaselineManifest,
@@ -83,6 +89,7 @@ class UnifiedCampaignConfig(BaseModel):
     holdout_size: int = Field(default=50, ge=0)
     gap: int = Field(default=0, ge=0)
     tau: Literal[1] = 1
+    target_mode: Literal["exact_match", "within_tau"] = "exact_match"
     feature_windows: tuple[int, ...] = (5, 10, 20)
     device: Literal["auto", "cpu", "cuda"] = "auto"
     precision: Literal["32", "16-mixed", "bf16-mixed"] = "32"
@@ -232,6 +239,9 @@ def _prepare_game(
         "windows": list(config.feature_windows),
         "time_axis": "DRAW_STEP_7D",
         "train_fit_only": True,
+        "target_mode": config.target_mode,
+        "tau": config.tau,
+        "feature_factory_manifest_sha256": feature_manifest_sha256(),
     }
     resource = ResourceBudget(
         cpu_count=config.cpu_count,
@@ -372,11 +382,16 @@ def _baseline_prediction(
 def _slot_candidate_rows(
     history: pd.DataFrame,
     geometry: GameGeometry,
-    windows: tuple[int, ...],
     *,
+    target_mode: str,
+    tau: int,
     query_only: bool,
 ) -> pd.DataFrame:
-    """Game-agnostic slot-conditioned candidate matrix with Train-only history."""
+    """Game-agnostic slot-conditioned candidate matrix with Train-only history.
+
+    Every feature for target row ``idx`` is computed from ``matrix[:idx]`` only (via
+    :func:`compute_slot_features`), so no feature can observe row ``idx`` or any later row.
+    """
 
     columns = geometry.column_names()
     matrix = history[columns].to_numpy(dtype=int)
@@ -384,9 +399,17 @@ def _slot_candidate_rows(
     target_indexes = [len(matrix)] if query_only else list(range(len(matrix)))
     rows: list[dict[str, Any]] = []
     for idx in target_indexes:
+        past = matrix[:idx]
         for slot in range(geometry.positions):
-            slot_history = matrix[:idx, slot]
             for candidate in candidate_values:
+                if query_only:
+                    selected = 0
+                elif target_mode == "exact_match":
+                    selected = int(matrix[idx, slot] == candidate)
+                elif target_mode == "within_tau":
+                    selected = int(abs(int(matrix[idx, slot]) - int(candidate)) <= tau)
+                else:  # pragma: no cover - guarded by pydantic Literal at config boundary
+                    raise ValueError(f"unknown target_mode: {target_mode}")
                 row: dict[str, Any] = {
                     "draw_no": idx + 1,
                     "candidate_number": int(candidate),
@@ -395,22 +418,9 @@ def _slot_candidate_rows(
                     "candidate_scaled": float(
                         (candidate - geometry.value_min) / max(geometry.universe_size - 1, 1)
                     ),
-                    "selected": 0 if query_only else int(matrix[idx, slot] == candidate),
+                    "selected": selected,
                 }
-                if len(slot_history):
-                    row["freq_all"] = float(np.mean(slot_history == candidate))
-                    matches = np.flatnonzero(slot_history == candidate)
-                    row["gap_draws"] = (
-                        float(idx - int(matches[-1])) if len(matches) else float(idx + 1)
-                    )
-                else:
-                    row["freq_all"] = 0.0
-                    row["gap_draws"] = float(idx + 1)
-                for window in windows:
-                    recent = slot_history[max(0, len(slot_history) - window) :]
-                    row[f"freq_w{window}"] = (
-                        float(np.mean(recent == candidate)) if len(recent) else 0.0
-                    )
+                row.update(compute_slot_features(past, slot, int(candidate), geometry))
                 rows.append(row)
     return pd.DataFrame(rows)
 
@@ -493,8 +503,20 @@ def _model_prediction(
                 "candidate estimator has no unified point-forecast bridge: "
                 f"{spec.library}/{spec.class_name}"
             )
-        train = _slot_candidate_rows(history, geometry, config.feature_windows, query_only=False)
-        query = _slot_candidate_rows(history, geometry, config.feature_windows, query_only=True)
+        train = _slot_candidate_rows(
+            history,
+            geometry,
+            target_mode=config.target_mode,
+            tau=config.tau,
+            query_only=False,
+        )
+        query = _slot_candidate_rows(
+            history,
+            geometry,
+            target_mode=config.target_mode,
+            tau=config.tau,
+            query_only=True,
+        )
         runtime = RuntimeModel(spec, seed=seed).fit_candidate(train)
         result = runtime.predict_candidate(query)
         probabilities = np.asarray(result.candidate_probabilities, dtype=float)
@@ -598,6 +620,40 @@ def _canonical_metrics(
         "mse": float(raw["position_mse"]),
         "rmse": float(raw["position_rmse"]),
     }
+
+
+def _fold_metrics(
+    records: list[dict[str, Any]],
+    actual: np.ndarray,
+    predicted: np.ndarray,
+    geometry: GameGeometry,
+    *,
+    tau: int,
+) -> dict[str, dict[str, Any]]:
+    """Per-fold canonical metrics, keyed by ``fold_id``."""
+    fold_ids = sorted({str(item["fold_id"]) for item in records})
+    output: dict[str, dict[str, Any]] = {}
+    for fold_id in fold_ids:
+        indexes = [i for i, item in enumerate(records) if str(item["fold_id"]) == fold_id]
+        output[fold_id] = _canonical_metrics(actual[indexes], predicted[indexes], geometry, tau=tau)
+    return output
+
+
+def _worst_fold_summary(fold_metrics: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Worst fold per required metric, tie-broken deterministically by ascending ``fold_id``."""
+    output: dict[str, Any] = {}
+    for metric_id in REQUIRED_POINT_METRICS:
+        definition = metric_definition(metric_id)
+        ordered = sorted(
+            ((fold_id, float(metrics[metric_id])) for fold_id, metrics in fold_metrics.items()),
+            key=lambda item: item[0],
+        )
+        if definition.direction is MetricDirection.MAXIMIZE:
+            worst_fold, worst_value = min(ordered, key=lambda item: item[1])
+        else:
+            worst_fold, worst_value = max(ordered, key=lambda item: item[1])
+        output[metric_id] = {"fold_id": worst_fold, "worst_value": worst_value}
+    return output
 
 
 def _write_prediction_lock(
@@ -714,9 +770,12 @@ def _evaluate_seed(
         ]
     )
     predicted = np.asarray([item["prediction"] for item in records], dtype=float)
+    fold_metrics = _fold_metrics(records, actual, predicted, prepared.geometry, tau=config.tau)
     return {
         "seed": seed,
         "metrics": _canonical_metrics(actual, predicted, prepared.geometry, tau=config.tau),
+        "fold_metrics": {str(fold_id): metrics for fold_id, metrics in fold_metrics.items()},
+        "worst_fold": _worst_fold_summary(fold_metrics),
         "prediction_lock": lock,
         "runtime_samples": runtime_samples,
     }
