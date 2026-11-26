@@ -1,0 +1,6 @@
+# Runbook
+- Extract and verify archive. `bash launch.sh --switch formal 12 8 14400` explicitly stops the exact old running service after source/snapshot and local tests; alternative omit --switch if old service already finished. No automatic LLM service stop.
+- `bash launch.sh formal 12 8 14400` resumes new root without changing source or case timeout; same package and snapshot required. Changing timeout changes the frozen plan and is rejected.
+- View latest attempt: `find /mnt/e/env/tools/nf-v141-parallel-campaign/attempts -mindepth 1 -maxdepth 1 -type d | sort | tail -1`; use tail of run.log, progress.json, summary.json and nvidia-smi. On final exit verify SHA256SUMS. Logs persist without terminal.
+- Never start another GPU campaign while active. No automatic kill of foreign processes. Explicitly stop only identified service with systemctl --user stop if required; interrupted case preserved.
+- 3,450,000 formal fits under existing design, up to 1,035,000,000 optimizer steps if each runs 300; 12h not a credible guaranteed completion time. Per-case timeout 4h can also block formal runs. Resume, or separately redesign trial/rolling evaluation budget with predeclared new comparison protocol.

@@ -1,0 +1,37 @@
+{
+  "recovered_files": [
+    "packages/v141/v14-manifest.json"
+  ],
+  "normalized_files": [
+    {
+      "path": "packages/v141/common.py",
+      "original_sha256": "757ce434966d44929ac9d1a8016dbf3b235b111a380af8b60ec131958475dfb9",
+      "normalized_sha256": "497bafac0547ce54733aa0cae02f42c74cea6a33046d5f58793dd8fe0b964762",
+      "semantic_change": false
+    },
+    {
+      "path": "packages/v15_chronos/catalog.csv",
+      "original_sha256": "7daeed0e54eda9b80640a649b8ec963e6dec4bc6319a0444540fcc91596dd1d3",
+      "normalized_sha256": "8a747843155d5b8c0d67fd50f42bc1592d3a29cc70f157dc9c00c87473605b08",
+      "semantic_change": false
+    },
+    {
+      "path": "packages/v15_chronos/src/v15/__init__.py",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "normalized_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "semantic_change": false
+    },
+    {
+      "path": "packages/v163/src/v16/__init__.py",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "normalized_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "semantic_change": false
+    }
+  ],
+  "packages": {
+    "v141": 26,
+    "v15_chronos": 20,
+    "v163": 22
+  },
+  "total_package_files": 71
+}

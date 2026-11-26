@@ -1,0 +1,73 @@
+{
+  "branch": "fix/nf-adapter-20261125-223030",
+  "head": "8a7fec9e407bcd7046e3b20f41c8d60c2aea719e",
+  "requires": {
+    "src/loto/optimization/nf_hpo.py": "b25dff1b78278d424d2c7f68b44546ed8936a84dc3d6623e45c44e8c20446cf1",
+    "src/loto/optimization/search.py": "f9df894f83f9fbf60a689de11463739685e0219a66ae149812f08ae09ae987d4",
+    "tests/test_nf_hpo.py": "73767f520d605c39c4a19c743c6672041050e93ef895554c2f5885e709b84285",
+    "src/loto/optimization/hit_objective.py": "39f883a18f50cd04b7b340c791da044b08f18875cba724bf8834fc5f6c65934d",
+    "src/loto/models/neuralforecast_adapter.py": "3c2e8c23fe57f2e2ed1a960e54017c2aca2ada3d877dfce73d1c2656c0a0f9eb",
+    "src/loto/evaluation/metrics_general.py": "148e11ebea6ebefd35e0e68072dad3f4ea0b7c59808999df89451ae09f21ff87",
+    "src/loto/evaluation/prediction_seal.py": "fbb51f23b4d86edf7ba6a9b067dd856a6d5b0fca5a952097ff82fff7d936dc81",
+    "src/loto/evaluation/raw_baselines.py": "f61f4babf58ffb260a91579657d1707e25343329d8ea88518978555efe7ac834",
+    "src/loto/evaluation/seed_summary.py": "522ddf0a2782fc225e60c2b08faaacfbc062e88eb2c28617243ee063a2a7bffc",
+    "src/loto/evaluation/metric_registry.py": "c2520aa2d367d4339fc657b22924d1bf03c7b938e3bf0c51563823ae5c7f87e5",
+    "src/loto/evaluation/splits.py": "47562be16161aa55694f388f556fa85e13cf05d75bafd7c5c68091f8ef7be441",
+    "src/loto/game/geometry.py": "869c52c4d2d7454561ac910b6cfe38b000ec616ed786b051b6f5ed0646d83e7e",
+    "pyproject.toml": "a47ba856152c2ecb953d25c168016770f2cf05b62f0d59b537744742c2214190",
+    "src/loto/optimization/nf_direct_cli.py": "cfa32df6dd03e2b97e2bffa0138038cf19dab6f0560e336326775c106e7da886",
+    "src/loto/optimization/nf_dynamic_hpo.py": "e0b4cd034006f388e63800d35792fdb263dfecd69414d7f8ed246a79725accd5",
+    "src/loto/optimization/nf_nested_evaluation.py": "b7fe453c600f3aca3143ebff14ea1880a9dfce9bbe1d700ab970769ff6b2d87a",
+    "tests/test_nf_dynamic_hpo.py": "482d90ce5fab518806c67bdf6b7b541756e19c43871b82f9274bde9d3a42e1eb",
+    "tests/test_nf_nested_evaluation.py": "1892429115d37b3f477db8eee88cd8b3bce5735d5e730949f06d9664044b35c4",
+    "src/loto/api/app.py": "1cc84f2e4c6ea91e1623b0154061488bafb6df00c825ab78c04d04f58e32ff2b",
+    "src/loto/api/nf_managed_routes.py": "676a7e8bd844a78373baecca88886116d48f93a7c05c44a0150582e08b6fa30b",
+    "src/loto/optimization/nf_managed_audit.py": "c6835dd129a13f311e364f0ff52f80a9c71d99b7e60abca77680bc4c58a30c10",
+    "src/loto/optimization/nf_managed_child.py": "4dadd67096cb125a5bf3269082f629e159b3c05637e5760158ffff26f03b12e1",
+    "src/loto/optimization/nf_managed_runs.py": "42496e3d5fcd59233e70f28a5d6969ddbfd6ae9982a1693a7e5221079d46c8d8",
+    "tests/test_nf_managed_runs.py": "50dd11b32c5391ac3f91c55a5092d323914a7905e47ad463e29010c77a7ca64e",
+    "src/loto/toto2_campaign/raw_history_export.py": "0214bf4051224c65011753b7db76bbd5371aa7f4dad94dc8bf3f41653f37f235"
+  },
+  "changes": {
+    "src/loto/optimization/nf_dynamic_hpo.py": {
+      "before": "e0b4cd034006f388e63800d35792fdb263dfecd69414d7f8ed246a79725accd5",
+      "after": "89b59165792ce46d5f648c0721c4111ebb82ad5e04f51970cd3717a6d685a477"
+    },
+    "src/loto/optimization/nf_gpu_runtime.py": {
+      "before": null,
+      "after": "e4d3d7fcc9617bddccc22b1eb9d19cd8d078ebd47cca64bbd5025615c3732eb5"
+    },
+    "src/loto/optimization/nf_nested_evaluation.py": {
+      "before": "b7fe453c600f3aca3143ebff14ea1880a9dfce9bbe1d700ab970769ff6b2d87a",
+      "after": "21b9f08f6adc26506e1bfcf960d4a2463556f5bb1ee9b193302c0d81deb44bd4"
+    },
+    "src/loto/optimization/nf_direct_cli.py": {
+      "before": "cfa32df6dd03e2b97e2bffa0138038cf19dab6f0560e336326775c106e7da886",
+      "after": "a07e398c785e84d0ce3a3d84c3db74d99c2608d9d147df62d8b7fc51bfe97847"
+    },
+    "src/loto/optimization/nf_managed_child.py": {
+      "before": "4dadd67096cb125a5bf3269082f629e159b3c05637e5760158ffff26f03b12e1",
+      "after": "347f8596bd4440a05d378cf25ed4c482fb406f2166683843d123d6d5e8d7416c"
+    },
+    "src/loto/optimization/nf_managed_runs.py": {
+      "before": "42496e3d5fcd59233e70f28a5d6969ddbfd6ae9982a1693a7e5221079d46c8d8",
+      "after": "e4366f59801cbd1fc1fcb1149602c98cb753570e9f3715d357d16abe17df0a21"
+    },
+    "src/loto/optimization/nf_managed_audit.py": {
+      "before": "c6835dd129a13f311e364f0ff52f80a9c71d99b7e60abca77680bc4c58a30c10",
+      "after": "b24e634e1ec3d5d4cd5e189203e7da62e88b4d8d5b11e45d6037d10dde3f9998"
+    },
+    "src/loto/optimization/nf_gpu_guard.py": {
+      "before": null,
+      "after": "2793fc14c873d47eef7cdf67a12f13c050b8febe91036a7173f1dc59955fbad6"
+    },
+    "tests/test_nf_managed_runs.py": {
+      "before": "50dd11b32c5391ac3f91c55a5092d323914a7905e47ad463e29010c77a7ca64e",
+      "after": "4b019078785bb1f04ea254d608f19ea8c003b92cdff77a092a6e107c17366734"
+    },
+    "tests/test_nf_v132.py": {
+      "before": null,
+      "after": "ae79c1086b2e1edc69d23f713fe2d4b7cd09fc7bfdc1c5c2d094b6b8e25d3f79"
+    }
+  }
+}

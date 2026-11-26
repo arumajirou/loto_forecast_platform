@@ -1,0 +1,40 @@
+{
+  "collected_at": "2026-11-26T12:24:45.650032+00:00",
+  "campaign": "v163-explore-20261126-211941-2995411",
+  "completed_cases": [
+    {
+      "case": "numbers3-N1-42-base",
+      "n": 60,
+      "hit_at_1": 0.2833333333333333,
+      "mae": 2.8666666666666667,
+      "mse": 12.3
+    },
+    {
+      "case": "numbers3-N1-42-external",
+      "n": 60,
+      "hit_at_1": 0.3,
+      "mae": 2.933333333333333,
+      "mse": 12.733333333333333
+    },
+    {
+      "case": "numbers3-N2-42-base",
+      "n": 60,
+      "hit_at_1": 0.31666666666666665,
+      "mae": 3.2,
+      "mse": 15.5
+    },
+    {
+      "case": "numbers3-N2-42-external",
+      "n": 60,
+      "hit_at_1": 0.3,
+      "mae": 3.0833333333333335,
+      "mse": 14.05
+    }
+  ],
+  "trial_states": {
+    "COMPLETE": 466,
+    "RUNNING": 1
+  },
+  "read_errors": [],
+  "status": "EXPLORATORY_ONLY"
+}

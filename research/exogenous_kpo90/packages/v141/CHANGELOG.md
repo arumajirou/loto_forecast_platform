@@ -1,0 +1,2 @@
+# Changes
+V14.1: isolated parallel case controller, bounded admission, shared controller-owned GPU lease, case-local registry/lock, disjoint CPU affinities, separate local Ray clusters with bounded object store, GPU telemetry, resource-triggered cancellation/retry, validation-only metrics aggregation and resume. V14 files copied, never modified in place. HPO parallel_trials remains 1. Heavy final quality/CI not included in this targeted parallelization release.
