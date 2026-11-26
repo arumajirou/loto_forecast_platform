@@ -235,13 +235,17 @@ Do not repair an old evidence directory in place. Use a new Run ID.
 
 ## 14. Decoder audit
 
-Probability-bearing candidates should retain:
+Probability-bearing candidates should retain the identity matching their target semantics:
 
 ```text
-distribution_identity = row-normalized-slot-binary-probability-v1
+exact_match -> row-normalized-slot-binary-probability-v1
+within_tau  -> direct-utility-slot-binary-candidate-probability-v1
 decoder objective
 post-processing identity
 ```
+
+For direct `within_tau`, q(c) = P(|Y-c|<=1) is binary candidate utility, not a PMF; do not
+normalize it or require candidate scores to sum to one.
 
 Expected family behavior:
 

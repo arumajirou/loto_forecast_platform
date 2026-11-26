@@ -249,11 +249,15 @@ Runtime certificationはforecast accuracyを証明しない。
 
 Probability-bearing candidate routeはdistribution identityを明示する。
 
-Current bridge:
+Bridge identities:
 
 ```text
-row-normalized-slot-binary-probability-v1
+exact_match -> row-normalized-slot-binary-probability-v1
+within_tau  -> direct-utility-slot-binary-candidate-probability-v1
 ```
+
+`within_tau` uses q(c) = P(|Y-c|<=1) as per-candidate binary utility. q(c) must not be
+renormalized and is not required to sum to one across candidates.
 
 - digits: positional window-mass WITHIN_TAU decode;
 - select: ascending/distinct legality-constrained WITHIN_TAU DP;

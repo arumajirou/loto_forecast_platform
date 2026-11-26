@@ -11,6 +11,7 @@ stage. Holdout and Prospective rows are never evaluated by this module.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import platform
 import time
@@ -24,7 +25,24 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from loto.evaluation.feature_factory import compute_slot_features, feature_manifest_sha256
+from loto.evaluation.accuracy_v2 import (
+    BOOTSTRAP_CONFIDENCE_LEVEL,
+    BOOTSTRAP_REPETITIONS,
+    BOOTSTRAP_SEED,
+    assert_not_historical_evaluation_source,
+    assess_development_improvement,
+    direct_utility_diagnostics,
+    historical_prior_policy,
+    not_applicable_utility_diagnostics,
+    paired_abc_draw_statistics,
+    position_heterogeneity_policy,
+    summarize_position_values,
+)
+from loto.evaluation.feature_factory import (
+    compute_slot_features,
+    feature_identities_payload,
+    feature_manifest_sha256,
+)
 from loto.evaluation.metric_registry import (
     REQUIRED_BASELINE_IDS,
     REQUIRED_POINT_METRICS,
@@ -57,7 +75,7 @@ from loto.probabilistic.decoder import (
     decode_select_distribution,
 )
 
-CAMPAIGN_SCHEMA_VERSION = "1.0.0"
+CAMPAIGN_SCHEMA_VERSION = "1.1.0"
 ADAPTER_IDENTITY = "unified-slot-candidate-and-position-worker-v1"
 POST_PROCESSING_IDENTITY = "explicit-decoder-routing-v2"
 
@@ -90,7 +108,15 @@ class UnifiedCampaignConfig(BaseModel):
     gap: int = Field(default=0, ge=0)
     tau: Literal[1] = 1
     target_mode: Literal["exact_match", "within_tau"] = "exact_match"
+    # The factory is frozen.  This legacy-shaped field is retained only so callers cannot
+    # silently vary a non-existent outer-OOF feature selection step.
     feature_windows: tuple[int, ...] = (5, 10, 20)
+    feature_selection_scope: Literal["frozen_all_groups", "inner_train_oof_only"] = (
+        "frozen_all_groups"
+    )
+    development_evidence_source_ids: tuple[str, ...] = ()
+    hypothesis_prior_source_ids: tuple[str, ...] = ()
+    comparison_arms: tuple[str, str, str] | None = None
     device: Literal["auto", "cpu", "cuda"] = "auto"
     precision: Literal["32", "16-mixed", "bf16-mixed"] = "32"
     max_trials: int = Field(default=10, ge=1)
@@ -127,6 +153,28 @@ class UnifiedCampaignConfig(BaseModel):
     def validate_git_commit(cls, value: str) -> str:
         if len(value) != 40 or any(ch not in "0123456789abcdef" for ch in value):
             raise ValueError("git_commit must be a lowercase 40-character SHA")
+        return value
+
+    @field_validator("feature_windows")
+    @classmethod
+    def validate_frozen_feature_windows(cls, value: tuple[int, ...]) -> tuple[int, ...]:
+        if value != (5, 10, 20):
+            raise ValueError(
+                "Accuracy-v2 feature windows are frozen; outer-OOF feature subset selection "
+                "is forbidden"
+            )
+        return value
+
+    @field_validator("comparison_arms")
+    @classmethod
+    def validate_comparison_arms(
+        cls,
+        value: tuple[str, str, str] | None,
+    ) -> tuple[str, str, str] | None:
+        if value is None:
+            return value
+        if any(not item.strip() for item in value) or len(set(value)) != 3:
+            raise ValueError("comparison_arms must contain three distinct non-empty candidate IDs")
         return value
 
 
@@ -231,17 +279,32 @@ def _prepare_game(
         raise ValueError(f"{game}: no chronological folds can be constructed")
 
     data_payload = development[["draw_no", *geometry.column_names()]].to_dict(orient="records")
-    data_hash = canonical_sha256(data_payload)
+    data_hash = canonical_sha256(
+        {
+            "evidence_role": "CLEAN_DEVELOPMENT_OOF",
+            "development_evidence_source_ids": list(config.development_evidence_source_ids),
+            "data": data_payload,
+        }
+    )
     split_payload = _split_payload(folds, holdout_rows=holdout_rows)
     split_hash = canonical_sha256(split_payload)
     feature_payload = {
         "adapter": ADAPTER_IDENTITY,
-        "windows": list(config.feature_windows),
+        "feature_identity_schema": "accuracy-v2-feature-identities-v1",
+        "feature_identities_sha256": canonical_sha256(feature_identities_payload()),
+        "feature_manifest_sha256": feature_manifest_sha256(),
+        "feature_selection_scope": config.feature_selection_scope,
+        "outer_oof_feature_selection": "FORBIDDEN",
         "time_axis": "DRAW_STEP_7D",
         "train_fit_only": True,
         "target_mode": config.target_mode,
         "tau": config.tau,
-        "feature_factory_manifest_sha256": feature_manifest_sha256(),
+        "paired_draw_bootstrap": {
+            "unit": "DRAW",
+            "repetitions": BOOTSTRAP_REPETITIONS,
+            "seed": BOOTSTRAP_SEED,
+            "confidence_level": BOOTSTRAP_CONFIDENCE_LEVEL,
+        },
     }
     resource = ResourceBudget(
         cpu_count=config.cpu_count,
@@ -271,8 +334,8 @@ def _prepare_game(
         baseline_manifest=BaselineManifest(),
         alpha=0.05,
         multiplicity_correction="holm",
-        bootstrap_method="paired",
-        bootstrap_repetitions=1000,
+        bootstrap_method="paired_draw_clustered_hit_at_1_ci95_seed20260814",
+        bootstrap_repetitions=BOOTSTRAP_REPETITIONS,
         conformal_method="none-development-campaign",
         conformal_alpha=0.1,
         sentinel_inventory=(
@@ -466,13 +529,14 @@ def _decode_candidate_probability_matrix(
     (double application), so it is decoded with the direct-utility objective instead: the raw
     scores are used as-is (argmax for digits, additive DP score for select games).
     """
-    adapter_id = "row-normalized-slot-binary-probability-v1"
     if target_mode == "exact_match":
+        adapter_id = "row-normalized-slot-binary-probability-v1"
         objective = DecodeObjective.WITHIN_TAU
         distribution_semantics = "exact_digit_pmf"
         select_decoder_id = "within-tau-constrained-dp-v1"
         digit_decoder_id = "within-tau-independent-slot-v1"
     elif target_mode == "within_tau":
+        adapter_id = "direct-utility-slot-binary-candidate-probability-v1"
         objective = DecodeObjective.DIRECT_UTILITY
         distribution_semantics = "direct_within_tau_utility_probability"
         select_decoder_id = "direct-utility-constrained-dp-v1"
@@ -514,7 +578,7 @@ def _model_prediction(
     config: UnifiedCampaignConfig,
     *,
     seed: int,
-) -> tuple[np.ndarray, dict[str, Any]]:
+) -> tuple[np.ndarray, dict[str, Any], np.ndarray | None]:
     if entry.task == "reconciliation":
         raise _NotRoutable("reconciliation methods are not standalone forecasters")
     if entry.model_id in {"uniform", "frequency", "position-median", "position-modal"}:
@@ -559,12 +623,18 @@ def _model_prediction(
             tau=config.tau,
             target_mode=config.target_mode,
         )
-        return pred, {
-            "route": "slot_conditioned_candidate",
-            "library": spec.library,
-            "class_name": spec.class_name,
-            **decoder_metadata,
-        }
+        direct_utility_surface = matrix if config.target_mode == "within_tau" else None
+        return (
+            pred,
+            {
+                "route": "slot_conditioned_candidate",
+                "library": spec.library,
+                "class_name": spec.class_name,
+                "direct_utility_surface_sealed": direct_utility_surface is not None,
+                **decoder_metadata,
+            },
+            direct_utility_surface,
+        )
 
     if entry.task not in {"position", "position_series", "foundation"}:
         raise _NotRoutable(f"unsupported task for unified campaign: {entry.task}")
@@ -615,16 +685,20 @@ def _model_prediction(
         raise ValueError(
             f"worker output must have shape ({geometry.positions},), got {values.shape}"
         )
-    return _legalise(values, geometry), {
-        "route": "position_series_worker",
-        "library": spec.library,
-        "class_name": spec.class_name,
-        "distribution_source": "none",
-        "distribution_adapter_id": "none",
-        "decoder_id": "point-legalise-v1",
-        "decoder_objective": "point",
-        "worker": output.metadata,
-    }
+    return (
+        _legalise(values, geometry),
+        {
+            "route": "position_series_worker",
+            "library": spec.library,
+            "class_name": spec.class_name,
+            "distribution_source": "none",
+            "distribution_adapter_id": "none",
+            "decoder_id": "point-legalise-v1",
+            "decoder_objective": "point",
+            "worker": output.metadata,
+        },
+        None,
+    )
 
 
 def _canonical_metrics(
@@ -639,7 +713,7 @@ def _canonical_metrics(
         str(position): float(raw[f"position_{position}_within_{tau}"])
         for position in range(1, geometry.positions + 1)
     }
-    return {
+    metrics: dict[str, Any] = {
         "hit_at_1": float(raw[f"element_within_{tau}"]),
         "position_hit_at_1": float(np.mean(list(by_position.values()))),
         "position_hit_at_1_by_position": by_position,
@@ -648,6 +722,13 @@ def _canonical_metrics(
         "mse": float(raw["position_mse"]),
         "rmse": float(raw["position_rmse"]),
     }
+    metrics.update(
+        {
+            f"position_{position}_hit_at_1": float(by_position[str(position)])
+            for position in range(1, geometry.positions + 1)
+        }
+    )
+    return metrics
 
 
 def _fold_metrics(
@@ -716,6 +797,52 @@ def _write_prediction_lock(
     return {"path": str(path), "sha256": digest, "sealed_at_utc": sealed_at, "bytes": len(data)}
 
 
+def _direct_utility_diagnostics_from_records(
+    records: list[dict[str, Any]],
+    actual: np.ndarray,
+    geometry: GameGeometry,
+    *,
+    tau: int,
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """Score sealed direct-utility surfaces only after target actuals are read."""
+
+    indexes = [index for index, item in enumerate(records) if "direct_utility_surface" in item]
+    if not indexes:
+        return not_applicable_utility_diagnostics(), {}
+    if len(indexes) != len(records):
+        raise ValueError("direct-utility surfaces must be retained for every scored draw")
+    if any(
+        records[index].get("direct_utility_not_a_pmf") is not True
+        or records[index].get("direct_utility_definition") != f"P(|Y-c|<={tau})"
+        for index in indexes
+    ):
+        raise ValueError("sealed direct-utility metadata is incomplete")
+    surfaces = np.asarray(
+        [records[index]["direct_utility_surface"] for index in indexes], dtype=float
+    )
+    overall = direct_utility_diagnostics(
+        actual[indexes],
+        surfaces,
+        value_min=geometry.value_min,
+        value_max=geometry.value_max,
+        tau=tau,
+    )
+    by_fold: dict[str, dict[str, Any]] = {}
+    for fold_id in sorted({str(records[index]["fold_id"]) for index in indexes}):
+        fold_indexes = [index for index in indexes if str(records[index]["fold_id"]) == fold_id]
+        by_fold[fold_id] = direct_utility_diagnostics(
+            actual[fold_indexes],
+            np.asarray(
+                [records[index]["direct_utility_surface"] for index in fold_indexes],
+                dtype=float,
+            ),
+            value_min=geometry.value_min,
+            value_max=geometry.value_max,
+            tau=tau,
+        )
+    return overall, by_fold
+
+
 def _evaluate_seed(
     prepared: PreparedGame,
     candidate_id: str,
@@ -731,6 +858,7 @@ def _evaluate_seed(
         for draw_index in range(fold.test_start, fold.test_end):
             history = prepared.development.iloc[:draw_index].copy()
             started = time.perf_counter()
+            direct_utility_surface: np.ndarray | None = None
             if baseline_id is not None:
                 pred = _baseline_prediction(
                     baseline_id,
@@ -750,21 +878,24 @@ def _evaluate_seed(
             else:
                 if entry is None:
                     raise AssertionError("model entry is required")
-                pred, metadata = _model_prediction(
+                pred, metadata, direct_utility_surface = _model_prediction(
                     entry,
                     history,
                     prepared.geometry,
                     config,
                     seed=seed,
                 )
-            records.append(
-                {
-                    "fold_id": fold.fold_id,
-                    "draw_index": draw_index,
-                    "draw_no": int(prepared.development.iloc[draw_index]["draw_no"]),
-                    "prediction": [int(value) for value in pred],
-                }
-            )
+            record: dict[str, Any] = {
+                "fold_id": fold.fold_id,
+                "draw_index": draw_index,
+                "draw_no": int(prepared.development.iloc[draw_index]["draw_no"]),
+                "prediction": [int(value) for value in pred],
+            }
+            if direct_utility_surface is not None:
+                record["direct_utility_surface"] = direct_utility_surface.tolist()
+                record["direct_utility_definition"] = f"P(|Y-c|<={config.tau})"
+                record["direct_utility_not_a_pmf"] = True
+            records.append(record)
             runtime_samples.append(
                 {
                     "fold_id": fold.fold_id,
@@ -799,6 +930,12 @@ def _evaluate_seed(
     )
     predicted = np.asarray([item["prediction"] for item in records], dtype=float)
     fold_metrics = _fold_metrics(records, actual, predicted, prepared.geometry, tau=config.tau)
+    utility_diagnostics, fold_utility_diagnostics = _direct_utility_diagnostics_from_records(
+        records,
+        actual,
+        prepared.geometry,
+        tau=config.tau,
+    )
     return {
         "seed": seed,
         "metrics": _canonical_metrics(actual, predicted, prepared.geometry, tau=config.tau),
@@ -806,6 +943,8 @@ def _evaluate_seed(
         "worst_fold": _worst_fold_summary(fold_metrics),
         "prediction_lock": lock,
         "runtime_samples": runtime_samples,
+        "utility_calibration_diagnostics": utility_diagnostics,
+        "fold_utility_calibration_diagnostics": fold_utility_diagnostics,
     }
 
 
@@ -822,6 +961,117 @@ def _seed_summaries(seed_results: list[dict[str, Any]], seeds: tuple[int, ...]) 
             expected_seeds=seeds,
         ).to_dict()
     return output
+
+
+def _position_metric_ids(seed_results: list[dict[str, Any]]) -> list[str]:
+    if not seed_results:
+        return []
+    keys = [
+        key
+        for key in seed_results[0]["metrics"]
+        if key.startswith("position_") and key.endswith("_hit_at_1") and key != "position_hit_at_1"
+    ]
+    return sorted(keys, key=lambda item: int(item.split("_")[1]))
+
+
+def _position_diagnostics(
+    seed_results: list[dict[str, Any]],
+    seeds: tuple[int, ...],
+) -> dict[str, Any]:
+    """Persist position × seed and position × fold evidence without assuming differences."""
+
+    metric_ids = _position_metric_ids(seed_results)
+    if not metric_ids:
+        return {
+            "position_metrics": [],
+            "by_seed": [],
+            "by_seed_and_fold": [],
+            "seed_summary": {},
+            "fold_summary": {},
+            "heterogeneity_policy": position_heterogeneity_policy(),
+        }
+    expected_seed_set = set(seeds)
+    observed_seed_set = {int(item["seed"]) for item in seed_results}
+    if observed_seed_set != expected_seed_set:
+        raise ValueError("position diagnostics require every approved seed")
+
+    by_seed = [
+        {
+            "seed": int(item["seed"]),
+            **{metric_id: float(item["metrics"][metric_id]) for metric_id in metric_ids},
+        }
+        for item in sorted(seed_results, key=lambda item: int(item["seed"]))
+    ]
+    by_seed_and_fold: list[dict[str, Any]] = []
+    for item in sorted(seed_results, key=lambda item: int(item["seed"])):
+        for fold_id, metrics in sorted(item["fold_metrics"].items()):
+            by_seed_and_fold.append(
+                {
+                    "seed": int(item["seed"]),
+                    "fold_id": str(fold_id),
+                    **{metric_id: float(metrics[metric_id]) for metric_id in metric_ids},
+                }
+            )
+
+    seed_summary = {
+        metric_id: summarize_position_values([float(row[metric_id]) for row in by_seed])
+        for metric_id in metric_ids
+    }
+    fold_summary: dict[str, dict[str, dict[str, float | int]]] = {}
+    for fold_id in sorted({str(row["fold_id"]) for row in by_seed_and_fold}):
+        rows = [row for row in by_seed_and_fold if str(row["fold_id"]) == fold_id]
+        if {int(row["seed"]) for row in rows} != expected_seed_set:
+            raise ValueError(f"position diagnostics missing an approved seed for {fold_id}")
+        fold_summary[fold_id] = {
+            metric_id: summarize_position_values([float(row[metric_id]) for row in rows])
+            for metric_id in metric_ids
+        }
+
+    return {
+        "position_metrics": metric_ids,
+        "by_seed": by_seed,
+        "by_seed_and_fold": by_seed_and_fold,
+        "seed_summary": seed_summary,
+        "fold_summary": fold_summary,
+        "heterogeneity_policy": position_heterogeneity_policy(),
+    }
+
+
+def _utility_diagnostics_summary(seed_results: list[dict[str, Any]]) -> dict[str, Any]:
+    applicable = [
+        item["utility_calibration_diagnostics"]
+        for item in seed_results
+        if item["utility_calibration_diagnostics"].get("applicable") is True
+    ]
+    if not applicable:
+        return not_applicable_utility_diagnostics()
+    metrics = (
+        "binary_utility_brier_score",
+        "utility_ece",
+        "binary_utility_log_loss",
+    )
+    return {
+        "applicable": True,
+        "diagnostic_only": True,
+        "primary_promotion_metric": False,
+        "probabilities_must_sum_to_one": False,
+        "seed_count": len(applicable),
+        **{
+            metric_id: summarize_position_values([float(item[metric_id]) for item in applicable])
+            for metric_id in metrics
+        },
+    }
+
+
+def _worst_fold_hit_at_1(seed_results: list[dict[str, Any]]) -> float:
+    values = [
+        float(metrics["hit_at_1"])
+        for seed_result in seed_results
+        for metrics in seed_result["fold_metrics"].values()
+    ]
+    if not values:
+        raise ValueError("worst-fold summary requires at least one fold metric")
+    return float(min(values))
 
 
 def _result_from_failure(
@@ -936,6 +1186,8 @@ def _evaluate_candidate(
         "protocol_hash": prepared.protocol.protocol_hash,
         "seed_results": seed_results,
         "seed_summary": _seed_summaries(seed_results, config.seeds),
+        "position_diagnostics": _position_diagnostics(seed_results, config.seeds),
+        "utility_calibration_diagnostics": _utility_diagnostics_summary(seed_results),
     }
 
 
@@ -1036,16 +1288,211 @@ def _macro_summary(results: list[dict[str, Any]], games: tuple[str, ...]) -> lis
     return summary
 
 
+def _locked_prediction_tensor(
+    row: dict[str, Any],
+    prepared: PreparedGame,
+    seeds: tuple[int, ...],
+) -> tuple[np.ndarray, np.ndarray, dict[str, list[dict[str, Any]]]]:
+    """Load only sealed prediction records and align every seed by draw identity."""
+
+    by_seed = {int(item["seed"]): item for item in row["seed_results"]}
+    if set(by_seed) != set(seeds):
+        raise ValueError("paired draw evidence requires every approved seed")
+    expected_keys: list[tuple[str, int, int]] | None = None
+    actual: np.ndarray | None = None
+    predictions: list[np.ndarray] = []
+    locks: dict[str, list[dict[str, Any]]] = {row["candidate_id"]: []}
+    for seed in seeds:
+        seed_result = by_seed[seed]
+        lock = seed_result["prediction_lock"]
+        payload = json.loads(Path(lock["path"]).read_text(encoding="utf-8"))
+        if payload.get("actuals_known") is not False:
+            raise ValueError("paired evidence prediction lock must predate actual reads")
+        if payload.get("candidate_id") != row["candidate_id"] or int(payload.get("seed")) != seed:
+            raise ValueError("prediction lock identity does not match candidate/seed")
+        records = payload.get("predictions")
+        if not isinstance(records, list) or not records:
+            raise ValueError("prediction lock contains no records")
+        keys = [
+            (str(item["fold_id"]), int(item["draw_index"]), int(item["draw_no"]))
+            for item in records
+        ]
+        if expected_keys is None:
+            expected_keys = keys
+            actual = np.asarray(
+                [
+                    prepared.development.iloc[draw_index][
+                        prepared.geometry.column_names()
+                    ].to_numpy(dtype=float)
+                    for _, draw_index, _ in keys
+                ],
+                dtype=float,
+            )
+        elif keys != expected_keys:
+            raise ValueError("paired arms must have identically aligned draw locks")
+        prediction = np.asarray([item["prediction"] for item in records], dtype=float)
+        if actual is None or prediction.shape != actual.shape:
+            raise ValueError("prediction lock geometry does not match paired draw actuals")
+        predictions.append(prediction)
+        locks[row["candidate_id"]].append(
+            {"seed": seed, "path": lock["path"], "sha256": lock["sha256"]}
+        )
+    if actual is None:
+        raise AssertionError("approved seed inventory unexpectedly produced no locks")
+    return actual, np.asarray(predictions, dtype=float), locks
+
+
+def _paired_draw_and_development_decisions(
+    prepared: Mapping[str, PreparedGame],
+    results: list[dict[str, Any]],
+    config: UnifiedCampaignConfig,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build retained A/B/C draw evidence and development-only decisions when requested."""
+
+    bootstrap_policy = {
+        "bootstrap_unit": "DRAW",
+        "positions_kept_together": True,
+        "seed_aggregation_within_draw": "mean_hit_at_1",
+        "repetitions": BOOTSTRAP_REPETITIONS,
+        "seed": BOOTSTRAP_SEED,
+        "confidence_level": BOOTSTRAP_CONFIDENCE_LEVEL,
+    }
+    if config.comparison_arms is None:
+        not_requested = {
+            "schema_version": "accuracy-v2-paired-draw-statistics-v1",
+            "status": "NOT_REQUESTED",
+            "reason": "comparison_arms must explicitly name A, B, and C; no implicit selection",
+            "bootstrap": bootstrap_policy,
+        }
+        return not_requested, {
+            "schema_version": "accuracy-v2-development-promotion-v1",
+            "status": "NOT_REQUESTED",
+            "automatic_promotion": False,
+            "reason": "no explicit A/B/C development comparison was requested",
+        }
+
+    arm_ids = {
+        label: candidate_id
+        for label, candidate_id in zip("ABC", config.comparison_arms, strict=True)
+    }
+    paired_by_game: dict[str, dict[str, Any]] = {}
+    decisions_by_game: dict[str, dict[str, Any]] = {}
+    for game, game_prepared in prepared.items():
+        rows = [row for row in results if row["game"] == game]
+        by_candidate = {str(row["candidate_id"]): row for row in rows}
+        missing = [
+            candidate_id for candidate_id in arm_ids.values() if candidate_id not in by_candidate
+        ]
+        failed = [
+            candidate_id
+            for candidate_id in arm_ids.values()
+            if candidate_id in by_candidate and by_candidate[candidate_id]["status"] != "SUCCEEDED"
+        ]
+        if missing or failed:
+            paired_by_game[game] = {
+                "status": "UNAVAILABLE",
+                "arms": arm_ids,
+                "missing_candidate_ids": missing,
+                "non_succeeded_candidate_ids": failed,
+            }
+            decisions_by_game[game] = {
+                "status": "UNAVAILABLE",
+                "automatic_promotion": False,
+                "reason": "paired draw evidence is incomplete",
+            }
+            continue
+
+        actual: np.ndarray | None = None
+        arm_predictions: dict[str, np.ndarray] = {}
+        locks: list[dict[str, Any]] = []
+        for arm, candidate_id in arm_ids.items():
+            arm_actual, prediction, arm_locks = _locked_prediction_tensor(
+                by_candidate[candidate_id], game_prepared, config.seeds
+            )
+            if actual is None:
+                actual = arm_actual
+            elif not np.array_equal(actual, arm_actual):
+                raise ValueError("paired arms do not share the same target draws")
+            arm_predictions[arm] = prediction
+            locks.extend(arm_locks[candidate_id])
+        if actual is None:
+            raise AssertionError("no paired actual matrix constructed")
+        statistics = paired_abc_draw_statistics(actual, arm_predictions)
+        paired_by_game[game] = {
+            **statistics,
+            "arms": arm_ids,
+            "prediction_locks": locks,
+        }
+
+        decisions: dict[str, Any] = {}
+        for comparison, statistic in statistics["comparisons"].items():
+            reference_arm = str(statistic["left_arm"])
+            candidate_arm = str(statistic["right_arm"])
+            reference = by_candidate[arm_ids[reference_arm]]
+            candidate = by_candidate[arm_ids[candidate_arm]]
+            decisions[comparison] = assess_development_improvement(
+                candidate_model_id=arm_ids[candidate_arm],
+                reference_model_id=arm_ids[reference_arm],
+                candidate_hit_at_1_mean=float(candidate["seed_summary"]["hit_at_1"]["mean"]),
+                reference_hit_at_1_mean=float(reference["seed_summary"]["hit_at_1"]["mean"]),
+                candidate_worst_seed_hit_at_1=float(
+                    candidate["seed_summary"]["hit_at_1"]["worst_value"]
+                ),
+                reference_worst_seed_hit_at_1=float(
+                    reference["seed_summary"]["hit_at_1"]["worst_value"]
+                ),
+                candidate_worst_fold_hit_at_1=_worst_fold_hit_at_1(candidate["seed_results"]),
+                reference_worst_fold_hit_at_1=_worst_fold_hit_at_1(reference["seed_results"]),
+                paired_draw_evidence_retained=statistics["status"] == "RETAINED",
+            )
+        decisions_by_game[game] = {
+            "status": "RETAINED",
+            "arms": arm_ids,
+            "decisions": decisions,
+            "automatic_promotion": False,
+        }
+
+    overall_status = (
+        "RETAINED"
+        if all(item.get("status") == "RETAINED" for item in paired_by_game.values())
+        else "PARTIAL"
+    )
+    return {
+        "schema_version": "accuracy-v2-paired-draw-statistics-v1",
+        "status": overall_status,
+        "bootstrap": bootstrap_policy,
+        "games": paired_by_game,
+    }, {
+        "schema_version": "accuracy-v2-development-promotion-v1",
+        "status": overall_status,
+        "games": decisions_by_game,
+        "automatic_promotion": False,
+    }
+
+
 def run_unified_campaign(
     frames: Mapping[str, pd.DataFrame],
     config: UnifiedCampaignConfig,
 ) -> dict[str, Any]:
     """Execute the complete requested model x game campaign and write immutable evidence."""
 
+    assert_not_historical_evaluation_source(config.development_evidence_source_ids)
+    if config.feature_selection_scope != "frozen_all_groups":
+        raise NotImplementedError(
+            "feature subset selection is not implemented; future selection must be entirely "
+            "inside inner Train OOF"
+        )
     output = config.output_dir
     if output.exists():
         raise FileExistsError(f"refusing to reuse campaign output directory: {output}")
     output.mkdir(parents=True)
+    feature_identities = feature_identities_payload()
+    (output / "FEATURE_IDENTITIES.json").write_bytes(
+        canonical_json_bytes(feature_identities) + b"\n"
+    )
+    (output / "HISTORICAL_PRIOR_POLICY.json").write_bytes(
+        canonical_json_bytes(historical_prior_policy()) + b"\n"
+    )
     entries = _selected_entries(config)
     plan = build_campaign_plan(config)
     expected_pairs = len(entries) * len(config.games)
@@ -1096,6 +1543,32 @@ def run_unified_campaign(
 
     leaderboards = _leaderboards(results, config.games)
     macro = _macro_summary(results, config.games)
+    paired_draw_statistics, development_promotion = _paired_draw_and_development_decisions(
+        prepared,
+        results,
+        config,
+    )
+    position_diagnostics = {
+        "schema_version": "accuracy-v2-position-diagnostics-v1",
+        "status": "RETAINED",
+        "games": {
+            game: {
+                row["candidate_id"]: row["position_diagnostics"]
+                for row in results
+                if row["game"] == game and row["status"] == "SUCCEEDED"
+            }
+            for game in config.games
+        },
+    }
+    (output / "PAIRED_DRAW_STATISTICS.json").write_bytes(
+        canonical_json_bytes(paired_draw_statistics) + b"\n"
+    )
+    (output / "DEVELOPMENT_PROMOTION.json").write_bytes(
+        canonical_json_bytes(development_promotion) + b"\n"
+    )
+    (output / "POSITION_DIAGNOSTICS.json").write_bytes(
+        canonical_json_bytes(position_diagnostics) + b"\n"
+    )
     status_counts: dict[str, int] = {}
     for row in catalog_results:
         status_counts[row["status"]] = status_counts.get(row["status"], 0) + 1
@@ -1116,6 +1589,15 @@ def run_unified_campaign(
         "required_metrics": list(REQUIRED_POINT_METRICS),
         "required_baselines": list(REQUIRED_BASELINE_IDS),
         "seeds": list(config.seeds),
+        "feature_identities_sha256": canonical_sha256(feature_identities),
+        "feature_selection_scope": config.feature_selection_scope,
+        "outer_oof_feature_selection": "FORBIDDEN",
+        "development_evidence_source_ids": list(config.development_evidence_source_ids),
+        "hypothesis_prior_source_ids": list(config.hypothesis_prior_source_ids),
+        "historical_prior_policy": historical_prior_policy(),
+        "paired_draw_statistics": paired_draw_statistics,
+        "development_promotion": development_promotion,
+        "position_heterogeneity_policy": position_heterogeneity_policy(),
         "holdout_evaluated": False,
         "prospective_evaluated": False,
         "promotion": False,
@@ -1145,6 +1627,10 @@ def run_unified_campaign(
             )
             flat[f"{metric_id}_worst"] = summary_item["worst_value"] if summary_item else None
             flat[f"{metric_id}_worst_seed"] = summary_item["worst_seed"] if summary_item else None
+        position_summary = row.get("position_diagnostics", {}).get("seed_summary", {})
+        for metric_id, summary_item in position_summary.items():
+            flat[f"{metric_id}_mean"] = summary_item["mean"]
+            flat[f"{metric_id}_worst"] = summary_item["minimum"]
         flat_rows.append(flat)
     pd.DataFrame(flat_rows).to_csv(output / "model_game_results.csv", index=False)
     pd.DataFrame(macro).to_csv(output / "all_game_macro_summary.csv", index=False)

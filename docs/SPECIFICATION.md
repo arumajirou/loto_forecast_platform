@@ -210,13 +210,16 @@ A candidate missing required seeds is not silently promoted as complete all-seed
 
 Shared candidate estimators receive target-free slot-conditioned candidate features.
 
-Probability-capable candidate estimators may emit binary candidate probabilities/scores that are transformed into the explicit bridge identity:
+Probability-capable candidate estimators may emit binary candidate probabilities/scores. The
+explicit bridge identity is target-semantic specific:
 
 ```text
-row-normalized-slot-binary-probability-v1
+exact_match -> row-normalized-slot-binary-probability-v1
+within_tau  -> direct-utility-slot-binary-candidate-probability-v1
 ```
 
-The bridge is not described as a native categorical PMF.
+The direct `within_tau` bridge retains q(c) = P(|Y-c|<=1) as independent binary utility. It is
+not a native categorical PMF and is neither row-normalized nor constrained to sum to one.
 
 ## 12. Position/foundation routing
 

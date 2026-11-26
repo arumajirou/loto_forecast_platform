@@ -85,6 +85,28 @@ def add_campaign_arguments(parser: argparse.ArgumentParser) -> argparse.Argument
     parser.add_argument("--min-train-size", type=int, default=100)
     parser.add_argument("--holdout-size", type=int, default=50)
     parser.add_argument("--gap", type=int, default=0)
+    parser.add_argument(
+        "--target-mode",
+        choices=["exact_match", "within_tau"],
+        default="exact_match",
+    )
+    parser.add_argument(
+        "--comparison-arms",
+        default=None,
+        help="comma-separated explicit A,B,C candidate IDs for paired development evidence",
+    )
+    parser.add_argument(
+        "--development-source-id",
+        action="append",
+        default=[],
+        help="attested development-data source identity; repeatable",
+    )
+    parser.add_argument(
+        "--hypothesis-prior-source-id",
+        action="append",
+        default=[],
+        help="hypothesis-only source identity; repeatable and excluded from evaluation",
+    )
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--precision", choices=["32", "16-mixed", "bf16-mixed"], default="32")
     parser.add_argument("--max-trials", type=int, default=10)
@@ -118,6 +140,18 @@ def run_campaign_args(args: argparse.Namespace) -> int:
         else None
     )
     seeds = tuple(sorted(int(item.strip()) for item in args.seeds.split(",") if item.strip()))
+    comparison_arms = (
+        tuple(item.strip() for item in args.comparison_arms.split(",") if item.strip())
+        if args.comparison_arms is not None
+        else None
+    )
+    development_source_ids = [*args.development_source_id]
+    if args.input_dir:
+        development_source_ids.append(str(Path(args.input_dir).resolve()))
+    elif args.synthetic:
+        development_source_ids.append(
+            f"synthetic:{args.synthetic_seed}:{args.synthetic_rows}:{','.join(games)}"
+        )
     config = UnifiedCampaignConfig(
         output_dir=Path(args.output),
         git_commit=args.git_commit or _git_commit(),
@@ -129,6 +163,10 @@ def run_campaign_args(args: argparse.Namespace) -> int:
         min_train_size=args.min_train_size,
         holdout_size=args.holdout_size,
         gap=args.gap,
+        target_mode=args.target_mode,
+        comparison_arms=comparison_arms,
+        development_evidence_source_ids=tuple(development_source_ids),
+        hypothesis_prior_source_ids=tuple(args.hypothesis_prior_source_id),
         device=args.device,
         precision=args.precision,
         max_trials=args.max_trials,

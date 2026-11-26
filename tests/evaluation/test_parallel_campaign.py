@@ -63,6 +63,10 @@ def test_parallel_campaign_writes_complete_matrix(tmp_path: Path) -> None:
     assert result["execution_mode"] == "parallel_by_game"
     assert (output / "campaign_summary.json").is_file()
     assert (output / "model_game_results.csv").is_file()
+    assert (output / "FEATURE_IDENTITIES.json").is_file()
+    assert (output / "PAIRED_DRAW_STATISTICS.json").is_file()
+    assert (output / "DEVELOPMENT_PROMOTION.json").is_file()
+    assert (output / "POSITION_DIAGNOSTICS.json").is_file()
     assert (output / "SHA256SUMS").is_file()
     assert (output / "games" / "numbers3" / "campaign_summary.json").is_file()
     assert (output / "games" / "loto7" / "campaign_summary.json").is_file()

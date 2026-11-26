@@ -156,15 +156,21 @@ This is development evidence; it does not open formal Holdout or Prospective.
 
 ### Candidate models
 
-Shared candidate estimators may produce candidate probability/scores. Probability-bearing routes preserve:
+Shared candidate estimators may produce candidate probability/scores. The identity depends on
+the frozen target semantics:
 
 ```text
-distribution_identity = row-normalized-slot-binary-probability-v1
+exact_match -> row-normalized-slot-binary-probability-v1
+within_tau  -> direct-utility-slot-binary-candidate-probability-v1
 ```
+
+For the direct `within_tau` route, q(c) = P(|Y-c|<=1) is an independent binary utility for
+each candidate. It is not row-normalized and candidates are not required to sum to one.
 
 ### Digit decoder
 
-Position-specific ±1 window probability/utility is maximized. Position order remains fixed.
+Exact-match PMFs use positional ±1 window utility. Direct `within_tau` q(c) surfaces are
+maximized as supplied. Position order remains fixed.
 
 ### Select decoder
 

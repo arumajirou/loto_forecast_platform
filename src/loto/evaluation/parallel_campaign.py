@@ -15,8 +15,17 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from loto.evaluation.accuracy_v2 import (
+    BOOTSTRAP_CONFIDENCE_LEVEL,
+    BOOTSTRAP_REPETITIONS,
+    BOOTSTRAP_SEED,
+    assert_not_historical_evaluation_source,
+    historical_prior_policy,
+    position_heterogeneity_policy,
+)
+from loto.evaluation.feature_factory import feature_identities_payload
 from loto.evaluation.metric_registry import REQUIRED_POINT_METRICS
-from loto.evaluation.protocol_v2 import canonical_json_bytes
+from loto.evaluation.protocol_v2 import canonical_json_bytes, canonical_sha256
 from loto.evaluation.unified_campaign import (
     UnifiedCampaignConfig,
     build_campaign_plan,
@@ -166,15 +175,17 @@ def _flat_results(results: list[dict[str, Any]]) -> pd.DataFrame:
             flat[f"{metric_id}_variance"] = item["population_variance"] if item else None
             flat[f"{metric_id}_worst"] = item["worst_value"] if item else None
             flat[f"{metric_id}_worst_seed"] = item["worst_seed"] if item else None
+        position_summary = result.get("position_diagnostics", {}).get("seed_summary", {})
+        for metric_id, item in position_summary.items():
+            flat[f"{metric_id}_mean"] = item["mean"]
+            flat[f"{metric_id}_worst"] = item["minimum"]
         rows.append(flat)
     return pd.DataFrame(rows)
 
 
 def _checksums(output: Path) -> None:
     paths = sorted(
-        path
-        for path in output.rglob("*")
-        if path.is_file() and path.name != "SHA256SUMS"
+        path for path in output.rglob("*") if path.is_file() and path.name != "SHA256SUMS"
     )
     lines = [
         f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(output).as_posix()}"
@@ -194,10 +205,23 @@ def run_parallel_unified_campaign(
 
     if workers == 1 or len(config.games) == 1:
         return run_unified_campaign(frames, config)
+    assert_not_historical_evaluation_source(config.development_evidence_source_ids)
+    if config.feature_selection_scope != "frozen_all_groups":
+        raise NotImplementedError(
+            "feature subset selection is not implemented; future selection must be entirely "
+            "inside inner Train OOF"
+        )
     output = config.output_dir
     if output.exists():
         raise FileExistsError(f"refusing to reuse campaign output directory: {output}")
     output.mkdir(parents=True)
+    feature_identities = feature_identities_payload()
+    (output / "FEATURE_IDENTITIES.json").write_bytes(
+        canonical_json_bytes(feature_identities) + b"\n"
+    )
+    (output / "HISTORICAL_PRIOR_POLICY.json").write_bytes(
+        canonical_json_bytes(historical_prior_policy()) + b"\n"
+    )
 
     plan = build_campaign_plan(config)
     expected_pairs = len(plan)
@@ -287,6 +311,72 @@ def run_parallel_unified_campaign(
     for child in ordered:
         leaderboards.update(child["leaderboards"])
     macro = _macro_summary(results, config.games)
+    paired_games: dict[str, Any] = {}
+    promotion_games: dict[str, Any] = {}
+    position_games: dict[str, Any] = {}
+    for game, child in zip(config.games, ordered, strict=True):
+        child_paired = child.get("paired_draw_statistics", {})
+        child_promotion = child.get("development_promotion", {})
+        paired_games[game] = child_paired.get("games", {}).get(
+            game,
+            {
+                "status": child_paired.get("status", "NOT_RETAINED"),
+                "reason": child_paired.get("reason"),
+            },
+        )
+        promotion_games[game] = child_promotion.get("games", {}).get(
+            game,
+            {
+                "status": child_promotion.get("status", "NOT_RETAINED"),
+                "reason": child_promotion.get("reason"),
+                "automatic_promotion": False,
+            },
+        )
+        position_games[game] = {
+            row["candidate_id"]: row["position_diagnostics"]
+            for row in child["results"]
+            if row["status"] == "SUCCEEDED"
+        }
+    paired_statuses = [item.get("status") for item in paired_games.values()]
+    paired_draw_statistics = {
+        "schema_version": "accuracy-v2-paired-draw-statistics-v1",
+        "status": (
+            "RETAINED"
+            if paired_statuses and all(status == "RETAINED" for status in paired_statuses)
+            else "PARTIAL"
+            if any(status == "RETAINED" for status in paired_statuses)
+            else "NOT_REQUESTED"
+        ),
+        "bootstrap": {
+            "bootstrap_unit": "DRAW",
+            "positions_kept_together": True,
+            "seed_aggregation_within_draw": "mean_hit_at_1",
+            "repetitions": BOOTSTRAP_REPETITIONS,
+            "seed": BOOTSTRAP_SEED,
+            "confidence_level": BOOTSTRAP_CONFIDENCE_LEVEL,
+        },
+        "games": paired_games,
+    }
+    development_promotion = {
+        "schema_version": "accuracy-v2-development-promotion-v1",
+        "status": paired_draw_statistics["status"],
+        "games": promotion_games,
+        "automatic_promotion": False,
+    }
+    position_diagnostics = {
+        "schema_version": "accuracy-v2-position-diagnostics-v1",
+        "status": "RETAINED",
+        "games": position_games,
+    }
+    (output / "PAIRED_DRAW_STATISTICS.json").write_bytes(
+        canonical_json_bytes(paired_draw_statistics) + b"\n"
+    )
+    (output / "DEVELOPMENT_PROMOTION.json").write_bytes(
+        canonical_json_bytes(development_promotion) + b"\n"
+    )
+    (output / "POSITION_DIAGNOSTICS.json").write_bytes(
+        canonical_json_bytes(position_diagnostics) + b"\n"
+    )
 
     summary = {
         "schema_version": ordered[0]["schema_version"],
@@ -306,6 +396,15 @@ def run_parallel_unified_campaign(
         "required_metrics": ordered[0]["required_metrics"],
         "required_baselines": ordered[0]["required_baselines"],
         "seeds": list(config.seeds),
+        "feature_identities_sha256": canonical_sha256(feature_identities),
+        "feature_selection_scope": config.feature_selection_scope,
+        "outer_oof_feature_selection": "FORBIDDEN",
+        "development_evidence_source_ids": list(config.development_evidence_source_ids),
+        "hypothesis_prior_source_ids": list(config.hypothesis_prior_source_ids),
+        "historical_prior_policy": historical_prior_policy(),
+        "paired_draw_statistics": paired_draw_statistics,
+        "development_promotion": development_promotion,
+        "position_heterogeneity_policy": position_heterogeneity_policy(),
         "holdout_evaluated": False,
         "prospective_evaluated": False,
         "promotion": False,
@@ -369,6 +468,18 @@ def _run_args(args: argparse.Namespace) -> int:
         else None
     )
     seeds = tuple(sorted(int(item) for item in args.seeds.split(",") if item.strip()))
+    comparison_arms = (
+        tuple(item.strip() for item in args.comparison_arms.split(",") if item.strip())
+        if args.comparison_arms is not None
+        else None
+    )
+    development_source_ids = [*args.development_source_id]
+    if args.input_dir:
+        development_source_ids.append(str(Path(args.input_dir).resolve()))
+    elif args.synthetic:
+        development_source_ids.append(
+            f"synthetic:{args.synthetic_seed}:{args.synthetic_rows}:{','.join(games)}"
+        )
     config = UnifiedCampaignConfig(
         output_dir=args.output,
         git_commit=args.git_commit or _git_commit(),
@@ -380,6 +491,10 @@ def _run_args(args: argparse.Namespace) -> int:
         min_train_size=args.min_train_size,
         holdout_size=args.holdout_size,
         gap=args.gap,
+        target_mode=args.target_mode,
+        comparison_arms=comparison_arms,
+        development_evidence_source_ids=tuple(development_source_ids),
+        hypothesis_prior_source_ids=tuple(args.hypothesis_prior_source_id),
         device=args.device,
         precision=args.precision,
         max_trials=args.max_trials,
@@ -470,8 +585,7 @@ def _status_snapshot(root: Path, hardware: bool) -> tuple[str, bool, str]:
     percent = completed / total * 100 if total else 100.0
     lines.insert(
         2,
-        f"OVERALL [{'█' * filled}{'·' * (width - filled)}] "
-        f"{completed}/{total} ({percent:.2f}%)",
+        f"OVERALL [{'█' * filled}{'·' * (width - filled)}] {completed}/{total} ({percent:.2f}%)",
     )
     status = str(progress.get("status", "UNKNOWN"))
     lines.append(f"STATUS: {status}")
@@ -509,6 +623,18 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--min-train-size", type=int, default=100)
     run.add_argument("--holdout-size", type=int, default=50)
     run.add_argument("--gap", type=int, default=0)
+    run.add_argument(
+        "--target-mode",
+        choices=["exact_match", "within_tau"],
+        default="exact_match",
+    )
+    run.add_argument(
+        "--comparison-arms",
+        default=None,
+        help="comma-separated explicit A,B,C candidate IDs for paired development evidence",
+    )
+    run.add_argument("--development-source-id", action="append", default=[])
+    run.add_argument("--hypothesis-prior-source-id", action="append", default=[])
     run.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     run.add_argument("--precision", choices=["32", "16-mixed", "bf16-mixed"], default="32")
     run.add_argument("--max-trials", type=int, default=10)

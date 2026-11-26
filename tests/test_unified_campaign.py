@@ -160,7 +160,7 @@ def test_probability_matrix_routing_uses_direct_utility_for_within_tau_target_mo
     assert direct_prediction.tolist() == [0, 0, 0]
     assert direct_metadata == {
         "distribution_source": "slot_binary_candidate_probabilities",
-        "distribution_adapter_id": "row-normalized-slot-binary-probability-v1",
+        "distribution_adapter_id": "direct-utility-slot-binary-candidate-probability-v1",
         "decoder_id": "direct-utility-independent-slot-v1",
         "decoder_objective": "direct_within_tau_utility",
         "tau": 1,
@@ -251,6 +251,114 @@ def test_target_mode_comparability_across_estimators(tmp_path: Path, model_id: s
             assert set(seed_result["worst_fold"]) == set(REQUIRED_POINT_METRICS)
             for metric_id in REQUIRED_POINT_METRICS:
                 assert seed_result["worst_fold"][metric_id]["fold_id"] == "fold-01"
+
+
+def test_numbers4_accuracy_v2_retains_position_utility_and_paired_draw_evidence(
+    tmp_path: Path,
+) -> None:
+    output = tmp_path / "numbers4-accuracy-v2"
+    config = _config(
+        tmp_path,
+        output_dir=output,
+        games=("numbers4",),
+        model_ids=("logistic",),
+        seeds=(1, 2),
+        target_mode="within_tau",
+        comparison_arms=("baseline:mean", "baseline:median", "logistic"),
+    )
+    summary = run_unified_campaign({"numbers4": _synthetic("numbers4")}, config)
+    logistic = next(
+        item
+        for item in summary["results"]
+        if item["candidate_id"] == "logistic" and item["status"] == "SUCCEEDED"
+    )
+    expected_position_metrics = {
+        "position_1_hit_at_1",
+        "position_2_hit_at_1",
+        "position_3_hit_at_1",
+        "position_4_hit_at_1",
+    }
+    for seed_result in logistic["seed_results"]:
+        assert expected_position_metrics <= set(seed_result["metrics"])
+        assert expected_position_metrics <= set(seed_result["fold_metrics"]["fold-01"])
+        assert seed_result["utility_calibration_diagnostics"]["applicable"] is True
+        assert seed_result["utility_calibration_diagnostics"]["primary_promotion_metric"] is False
+        lock = json.loads(Path(seed_result["prediction_lock"]["path"]).read_text(encoding="utf-8"))
+        assert lock["actuals_known"] is False
+        assert np.asarray(lock["predictions"][0]["direct_utility_surface"]).shape == (4, 10)
+
+    position_diagnostics = logistic["position_diagnostics"]
+    assert set(position_diagnostics["position_metrics"]) == expected_position_metrics
+    assert len(position_diagnostics["by_seed"]) == 2
+    assert len(position_diagnostics["by_seed_and_fold"]) == 2
+    assert position_diagnostics["heterogeneity_policy"]["positions_assumed_different"] is False
+    assert (
+        position_diagnostics["heterogeneity_policy"]["new_experiment_gate"][
+            "requires_reproduced_heterogeneity"
+        ]
+        is True
+    )
+
+    utility = logistic["utility_calibration_diagnostics"]
+    assert utility["applicable"] is True
+    assert utility["diagnostic_only"] is True
+    assert utility["probabilities_must_sum_to_one"] is False
+    assert utility["binary_utility_brier_score"]["count"] == 2
+
+    paired = json.loads((output / "PAIRED_DRAW_STATISTICS.json").read_text(encoding="utf-8"))
+    assert paired["status"] == "RETAINED"
+    comparisons = paired["games"]["numbers4"]["comparisons"]
+    assert set(comparisons) == {"B-A", "C-A", "C-B"}
+    assert all(item["bootstrap_unit"] == "DRAW" for item in comparisons.values())
+    assert all(item["positions_kept_together"] == 4 for item in comparisons.values())
+    assert all(item["repetitions"] == 10_000 for item in comparisons.values())
+
+    protocol = json.loads((output / "protocols" / "numbers4.json").read_text(encoding="utf-8"))
+    assert protocol["protocol"]["bootstrap_repetitions"] == 10_000
+    assert protocol["protocol"]["bootstrap_method"] == (
+        "paired_draw_clustered_hit_at_1_ci95_seed20260814"
+    )
+
+    promotion = json.loads((output / "DEVELOPMENT_PROMOTION.json").read_text(encoding="utf-8"))
+    assert promotion["automatic_promotion"] is False
+    assert set(promotion["games"]["numbers4"]["decisions"]) == {"B-A", "C-A", "C-B"}
+    assert (output / "FEATURE_IDENTITIES.json").is_file()
+    assert (output / "POSITION_DIAGNOSTICS.json").is_file()
+    assert (output / "HISTORICAL_PRIOR_POLICY.json").is_file()
+
+
+def test_historical_prior_archive_is_rejected_before_a_campaign_output_is_created(
+    tmp_path: Path,
+) -> None:
+    from loto.evaluation.accuracy_v2 import HISTORICAL_ARCHIVE_ID
+
+    output = tmp_path / "blocked-historical-prior"
+    config = _config(
+        tmp_path,
+        output_dir=output,
+        games=("numbers4",),
+        model_ids=(),
+        seeds=(1,),
+        development_evidence_source_ids=(HISTORICAL_ARCHIVE_ID,),
+    )
+    with pytest.raises(ValueError, match="hypothesis-generation evidence only"):
+        run_unified_campaign({"numbers4": _synthetic("numbers4")}, config)
+    assert not output.exists()
+
+
+def test_feature_subset_selection_is_blocked_until_inner_oof_exists(tmp_path: Path) -> None:
+    output = tmp_path / "blocked-feature-selection"
+    config = _config(
+        tmp_path,
+        output_dir=output,
+        games=("numbers4",),
+        model_ids=(),
+        seeds=(1,),
+        feature_selection_scope="inner_train_oof_only",
+    )
+    with pytest.raises(NotImplementedError, match="inside inner Train OOF"):
+        run_unified_campaign({"numbers4": _synthetic("numbers4")}, config)
+    assert not output.exists()
 
 
 def test_non_standalone_reconciliation_is_retained_in_matrix(tmp_path: Path) -> None:

@@ -21,7 +21,15 @@ import numpy as np
 from loto.evaluation.protocol_v2 import canonical_sha256
 from loto.game.geometry import GameGeometry
 
-FEATURE_FACTORY_VERSION = "1.1.0"
+FEATURE_FACTORY_VERSION = "1.2.0"
+
+FEATURE_GROUP_IDS: tuple[str, ...] = (
+    "G1_frequency",
+    "G2_gap",
+    "G3_distance_within_tau",
+    "G4_transition",
+    "G5_cross_position",
+)
 
 FREQ_WINDOWS: tuple[int, ...] = (3, 5, 10, 20, 50, 100, 250)
 EWMA_DECAYS: tuple[float, ...] = (0.9, 0.95, 0.99)
@@ -157,6 +165,7 @@ class FeatureDefinition:
     """Frozen identity of a single feature: name, version, parameters, availability."""
 
     name: str
+    group: str
     version: str
     parameters: dict[str, Any] = field(default_factory=dict)
     availability_rule: str = AVAILABILITY_RULE
@@ -164,6 +173,7 @@ class FeatureDefinition:
     def canonical_payload(self) -> dict[str, Any]:
         return {
             "name": self.name,
+            "group": self.group,
             "version": self.version,
             "parameters": self.parameters,
             "availability_rule": self.availability_rule,
@@ -176,98 +186,112 @@ class FeatureDefinition:
 
 def _build_feature_definitions() -> tuple[FeatureDefinition, ...]:
     definitions: list[FeatureDefinition] = []
+
+    def add(
+        name: str,
+        group: str,
+        parameters: dict[str, Any] | None = None,
+    ) -> None:
+        if group not in FEATURE_GROUP_IDS:
+            raise ValueError(f"unknown frozen feature group: {group}")
+        definitions.append(
+            FeatureDefinition(
+                name=name,
+                group=group,
+                version=FEATURE_FACTORY_VERSION,
+                parameters={} if parameters is None else parameters,
+            )
+        )
+
     for window in FREQ_WINDOWS:
-        definitions.append(
-            FeatureDefinition(
-                name=f"freq_w{window}",
-                version=FEATURE_FACTORY_VERSION,
-                parameters={"window": window},
-            )
-        )
-    definitions.append(
-        FeatureDefinition(name="freq_all", version=FEATURE_FACTORY_VERSION, parameters={})
-    )
+        add(f"freq_w{window}", "G1_frequency", {"window": window})
+    add("freq_all", "G1_frequency")
     for decay in EWMA_DECAYS:
-        definitions.append(
-            FeatureDefinition(
-                name=f"ewma_freq_d{_decay_key(decay)}",
-                version=FEATURE_FACTORY_VERSION,
-                parameters={"decay": decay},
-            )
-        )
+        add(f"ewma_freq_d{_decay_key(decay)}", "G1_frequency", {"decay": decay})
     for name in ("gap_draws", "normalized_gap", "gap_vs_mean_gap", "recurrence_hazard"):
-        definitions.append(
-            FeatureDefinition(name=name, version=FEATURE_FACTORY_VERSION, parameters={})
-        )
+        add(name, "G2_gap")
     for lag in DISTANCE_LAGS:
-        definitions.append(
-            FeatureDefinition(
-                name=f"distance_last{lag}",
-                version=FEATURE_FACTORY_VERSION,
-                parameters={"lag": lag},
-            )
-        )
+        add(f"distance_last{lag}", "G3_distance_within_tau", {"lag": lag})
     for window in MIN_DISTANCE_WINDOWS:
-        definitions.append(
-            FeatureDefinition(
-                name=f"min_distance_last{window}",
-                version=FEATURE_FACTORY_VERSION,
-                parameters={"window": window},
-            )
-        )
+        add(f"min_distance_last{window}", "G3_distance_within_tau", {"window": window})
     for window in WITHIN1_WINDOWS:
-        definitions.append(
-            FeatureDefinition(
-                name=f"within1_count_w{window}",
-                version=FEATURE_FACTORY_VERSION,
-                parameters={"window": window, "tau": 1},
-            )
+        add(
+            f"within1_count_w{window}",
+            "G3_distance_within_tau",
+            {"window": window, "tau": 1},
         )
-        definitions.append(
-            FeatureDefinition(
-                name=f"within1_rate_w{window}",
-                version=FEATURE_FACTORY_VERSION,
-                parameters={"window": window, "tau": 1},
-            )
+        add(
+            f"within1_rate_w{window}",
+            "G3_distance_within_tau",
+            {"window": window, "tau": 1},
         )
-    definitions.append(
-        FeatureDefinition(
-            name="transition_prob_1step", version=FEATURE_FACTORY_VERSION, parameters={}
-        )
-    )
-    definitions.append(
-        FeatureDefinition(
-            name="transition_prob_2step", version=FEATURE_FACTORY_VERSION, parameters={}
-        )
-    )
-    definitions.append(
-        FeatureDefinition(
-            name="transition_prob_smoothed",
-            version=FEATURE_FACTORY_VERSION,
-            parameters={"smoothing_alpha": TRANSITION_SMOOTHING_ALPHA},
-        )
+    add("transition_prob_1step", "G4_transition")
+    add("transition_prob_2step", "G4_transition")
+    add(
+        "transition_prob_smoothed",
+        "G4_transition",
+        {"smoothing_alpha": TRANSITION_SMOOTHING_ALPHA},
     )
     for name in (
         "prev_draw_other_position_match_rate",
         "prev_draw_other_position_min_distance",
     ):
-        definitions.append(
-            FeatureDefinition(name=name, version=FEATURE_FACTORY_VERSION, parameters={})
-        )
+        add(name, "G5_cross_position")
     return tuple(definitions)
 
 
 FEATURE_DEFINITIONS: tuple[FeatureDefinition, ...] = _build_feature_definitions()
+
+# These are model inputs, but not historical engineered Accuracy-v2 features.  They are
+# nevertheless identified so a feature artifact describes the full effective candidate-model
+# input matrix and has no silent orphan columns.
+STRUCTURAL_MODEL_INPUTS: tuple[dict[str, str], ...] = (
+    {"name": "slot_index", "role": "structural_context"},
+    {"name": "slot_scaled", "role": "structural_context"},
+    {"name": "candidate_scaled", "role": "structural_context"},
+)
+
+NON_FEATURE_COLUMNS: tuple[str, ...] = (
+    "draw_no",
+    "candidate_number",
+    "selected",
+)
 
 
 def feature_names() -> tuple[str, ...]:
     return tuple(definition.name for definition in FEATURE_DEFINITIONS)
 
 
+def feature_identities_payload() -> dict[str, Any]:
+    """Frozen feature-group and effective-input identity for Accuracy-v2."""
+
+    groups = {
+        group: [definition.name for definition in FEATURE_DEFINITIONS if definition.group == group]
+        for group in FEATURE_GROUP_IDS
+    }
+    names = [definition.name for definition in FEATURE_DEFINITIONS]
+    if len(names) != len(set(names)) or set(names) != set().union(*map(set, groups.values())):
+        raise AssertionError("frozen feature identities must be unique and grouped exactly once")
+    return {
+        "schema_version": "accuracy-v2-feature-identities-v1",
+        "factory_version": FEATURE_FACTORY_VERSION,
+        "availability_rule": AVAILABILITY_RULE,
+        "feature_groups": groups,
+        "features": [definition.canonical_payload() for definition in FEATURE_DEFINITIONS],
+        "structural_model_inputs": list(STRUCTURAL_MODEL_INPUTS),
+        "non_feature_columns": list(NON_FEATURE_COLUMNS),
+        "selection_policy": {
+            "outer_oof_feature_selection": "FORBIDDEN",
+            "subset_selection": "INNER_TRAIN_OOF_ONLY_IF_IMPLEMENTED",
+            "current_feature_set": "FROZEN_ALL_GROUPS",
+        },
+    }
+
+
 def feature_manifest_payload() -> dict[str, Any]:
     return {
         "factory_version": FEATURE_FACTORY_VERSION,
-        "features": [definition.canonical_payload() for definition in FEATURE_DEFINITIONS],
+        "feature_identities": feature_identities_payload(),
     }
 
 

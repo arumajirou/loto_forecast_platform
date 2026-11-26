@@ -158,19 +158,28 @@ Probability-bearing candidate route:
 
 ```text
 candidate binary scores
-  -> per-slot normalization
-  -> distribution identity
+  -> exact_match: per-slot normalization -> PMF identity
+  -> within_tau: preserve q(c) utility surface -> direct-utility identity
   -> family dispatch
-       digits -> positional window-mass utility
-       select -> legal constrained DP
+       exact_match -> positional window-mass utility
+       within_tau -> direct q(c) utility
   -> legal point forecast
 ```
 
-Current distribution identity:
+Exact-match distribution identity:
 
 ```text
 row-normalized-slot-binary-probability-v1
 ```
+
+Direct-within-tau distribution identity:
+
+```text
+direct-utility-slot-binary-candidate-probability-v1
+```
+
+The latter represents q(c) = P(|Y-c|<=1), not a categorical PMF; its rows must not be
+normalized or required to sum to one.
 
 Objectives include `MAP` compatibility and `WITHIN_TAU` utility. Point-only workers do not receive fabricated probability distributions.
 
