@@ -198,7 +198,7 @@ def _install_observation_hooks(base: ModuleType) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    base = _load_base_runner()
+    base: Any = _load_base_runner()
 
     # Configure the profile registry from the same broad catalog the base runner uses,
     # then replace only scheduling/process-observation hooks. Model/evaluation semantics
