@@ -34,6 +34,7 @@ SOURCES=(
     src/loto/harness/resources/admission.py
     src/loto/harness/resources/delegation.py
     src/loto/gpu_exclusive/supervisor.py
+    src/loto/gpu_exclusive/adapters.py
     src/loto/harness/resources/leases.py
     src/loto/harness/resources/scheduler.py
     src/loto/probabilistic/resources.py
@@ -51,6 +52,7 @@ TESTS=(
     tests/harness/test_gpu_handoff_marker.py
     tests/gpu_exclusive/test_shared_supervisor_lease.py
     tests/gpu_exclusive/test_supervisor.py
+    tests/gpu_exclusive/test_nvidia_probe_safety.py
     tests/harness/test_admission_order.py
     tests/harness/test_probabilistic_shared_lease.py
     tests/probabilistic/test_resource_dispatcher.py
