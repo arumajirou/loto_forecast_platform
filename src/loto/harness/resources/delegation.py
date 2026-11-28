@@ -11,7 +11,7 @@ import json
 import os
 import stat
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -50,6 +50,7 @@ def parent_gpu_lease(root: Path, *, timeout_seconds: float = 300) -> Iterator[in
         deadline = time.monotonic() + timeout_seconds
         while time.monotonic() < deadline:
             if manager._try_lock(handle):
+                manager._require_no_gpu_handoff(_RESOURCE)
                 manager._record(handle, _RESOURCE)
                 handle.seek(0)
                 record = json.load(handle)
@@ -121,3 +122,55 @@ def delegated_gpu_slot(
     finally:
         # Never explicitly unlock the shared parent open file description.
         os.close(duplicate)
+
+
+def _sync_directory(root: Path) -> None:
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def supervised_gpu_lease(
+    root: Path, *, timeout_seconds: float = 300
+) -> Iterator[tuple[int, Callable[[], None]]]:
+    """Persist an incomplete handoff until its owner explicitly verifies cleanup.
+
+    The marker is created while holding the normal GPU lock, before any runtime
+    change. A crash or unverified exit leaves it in place. Cooperating normal
+    GPU acquisitions must refuse it; CPU and delegated child slots are unaffected.
+    Only the creating context may remove it on a verified normal exit.
+    """
+    if not root.is_absolute():
+        raise ValueError("GPU lease root must be absolute")
+    root = root.resolve()
+    with parent_gpu_lease(root, timeout_seconds=timeout_seconds) as fd:
+        marker = FileResourceLeaseManager(root).gpu_handoff_marker
+        marker_fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        owner = os.getpid()
+        with os.fdopen(marker_fd, "w", encoding="utf-8") as handle:
+            identity = os.fstat(handle.fileno())
+            json.dump({"protocol": _PROTOCOL, "pid": owner}, handle, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        _sync_directory(root)
+        verified = False
+
+        def confirm_safe() -> None:
+            nonlocal verified
+            if os.getpid() != owner:
+                raise GpuDelegationError("handoff marker can only be confirmed by its owner")
+            verified = True
+
+        yield fd, confirm_safe
+        if verified:
+            if os.getpid() != owner:
+                raise GpuDelegationError("handoff marker can only be removed by its owner")
+            current = marker.lstat()
+            if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
+                raise GpuDelegationError("handoff marker identity changed")
+            marker.unlink()
+            _sync_directory(root)

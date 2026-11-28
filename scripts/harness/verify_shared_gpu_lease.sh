@@ -33,6 +33,7 @@ mkdir -p "$XDG_STATE_HOME"
 SOURCES=(
     src/loto/harness/resources/admission.py
     src/loto/harness/resources/delegation.py
+    src/loto/gpu_exclusive/supervisor.py
     src/loto/harness/resources/leases.py
     src/loto/harness/resources/scheduler.py
     src/loto/probabilistic/resources.py
@@ -47,6 +48,9 @@ TESTS=(
     tests/harness/test_resources.py
     tests/harness/test_shared_admission.py
     tests/harness/test_gpu_lease_delegation.py
+    tests/harness/test_gpu_handoff_marker.py
+    tests/gpu_exclusive/test_shared_supervisor_lease.py
+    tests/gpu_exclusive/test_supervisor.py
     tests/harness/test_admission_order.py
     tests/harness/test_probabilistic_shared_lease.py
     tests/probabilistic/test_resource_dispatcher.py

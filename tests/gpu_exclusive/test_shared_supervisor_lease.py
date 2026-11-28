@@ -1,0 +1,372 @@
+from __future__ import annotations
+
+import os
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from loto.gpu_exclusive.models import (
+    ExternalGateConfig,
+    ForecastJobConfig,
+    GpuProbeConfig,
+    HttpRuntimeConfig,
+    SupervisorConfig,
+)
+from loto.gpu_exclusive.supervisor import ExclusiveGpuError, ExclusiveGpuSupervisor
+from loto.harness.resources.leases import (
+    FileResourceLeaseManager,
+    GpuHandoffBlocked,
+    ResourceLeaseTimeout,
+)
+
+pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux GPU lease")
+
+_CHILD = """
+import os
+from loto.harness.resources.admission import SharedGpuAdmission
+admission = SharedGpuAdmission(
+    delegated_fd=int(os.environ['LOTO_GPU_DELEGATED_FD']),
+    delegated_parent_pid=int(os.environ['LOTO_GPU_DELEGATED_PARENT_PID']),
+)
+lease = admission.acquire(True, 1, lambda _: object())
+try:
+    assert os.environ['CUDA_VISIBLE_DEVICES'] == '0'
+    print('delegated-child-ok')
+finally:
+    admission.release(lease, lambda _: None)
+"""
+
+
+def _make_supervisor(tmp_path, monkeypatch, command, *, shared_gpu_lease=True):
+    state = tmp_path / "state"
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    monkeypatch.delenv("LOTO_GPU_DELEGATED_FD", raising=False)
+    monkeypatch.delenv("LOTO_GPU_DELEGATED_PARENT_PID", raising=False)
+    manager = FileResourceLeaseManager(state / "loto-harness" / "leases")
+    config = SupervisorConfig(
+        qwen=HttpRuntimeConfig(
+            running_url="http://127.0.0.1:1/running",
+            running_contains="qwen",
+            start_url="http://127.0.0.1:1/start",
+            stop_url="http://127.0.0.1:1/stop",
+            poll_interval_seconds=0.01,
+        ),
+        gpu=GpuProbeConfig(free_timeout_seconds=0.1),
+        gate=ExternalGateConfig(
+            status_url="http://127.0.0.1:1/status",
+            quiesce_url="http://127.0.0.1:1/quiesce",
+            close_url="http://127.0.0.1:1/close",
+            open_url="http://127.0.0.1:1/open",
+        ),
+        forecast=ForecastJobConfig(
+            command=command,
+            cwd=tmp_path,
+            timeout_seconds=5,
+            terminate_grace_seconds=1,
+        ),
+        output_dir=tmp_path / "out",
+        lock_path=tmp_path / "legacy.lock",
+    )
+    supervisor = ExclusiveGpuSupervisor(config, shared_gpu_lease=shared_gpu_lease)
+    events = []
+
+    def excluded(event):
+        events.append(event)
+        if shared_gpu_lease:
+            with (
+                pytest.raises(ResourceLeaseTimeout),
+                manager.acquire("gpu:0", timeout_seconds=0.02),
+            ):
+                pytest.fail("common GPU lease released during handoff")
+        else:
+            with manager.acquire("gpu:0", timeout_seconds=0.1):
+                pass
+
+    class Runtime:
+        live = True
+
+        def running(self):
+            excluded("running")
+            return self.live
+
+        def identity_snapshot(self):
+            return SimpleNamespace(running=self.running(), body_sha256="test")
+
+        def stop(self):
+            excluded("stop")
+            self.live = False
+
+        def start(self):
+            excluded("start")
+            self.live = True
+
+        def wait_running(self, expected):
+            excluded("wait_running")
+            assert self.live is expected
+
+    class Gpu:
+        def wait_free(self):
+            excluded("gpu_free")
+            return SimpleNamespace(index=0, uuid="synthetic-gpu", memory_used_mib=100)
+
+        def processes(self, *, gpu_uuid):
+            assert gpu_uuid == "synthetic-gpu"
+            return []
+
+    class Gate:
+        state = "OPEN"
+
+        def drain_and_close(self):
+            excluded("gate_closed")
+            self.state = "CLOSED"
+
+        def open(self):
+            excluded("gate_open")
+            self.state = "OPEN"
+
+        def status(self):
+            excluded("gate_status")
+            return {"state": self.state, "in_flight": 0}
+
+    monkeypatch.setattr(supervisor, "runtime", Runtime())
+    monkeypatch.setattr(supervisor, "gpu", Gpu())
+    monkeypatch.setattr(supervisor, "gate", Gate())
+    return supervisor, manager, events
+
+
+def test_shared_supervisor_direct_child_and_restore(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(
+        tmp_path, monkeypatch, [sys.executable, "-c", _CHILD]
+    )
+    result = supervisor.run()
+    assert result["status"] == "PASS", result
+    assert result["qwen_restored"] and result["gate_reopened"]
+    assert events.index("stop") < events.index("start") < events.index("gate_open")
+    stdout = supervisor.config.output_dir / "forecast.stdout.log"
+    assert "delegated-child-ok" in stdout.read_text(encoding="utf-8")
+    with manager.acquire("gpu:0", timeout_seconds=1):
+        pass
+    assert not supervisor.config.lock_path.exists()
+    assert result["shared_handoff_verified"]
+    assert not manager.gpu_handoff_marker.exists()
+
+
+def test_shared_supervisor_contention_blocks_before_runtime(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(
+        tmp_path, monkeypatch, [sys.executable, "-c", "raise SystemExit(7)"]
+    )
+    with manager.acquire("gpu:0", timeout_seconds=1):
+        with pytest.raises(ResourceLeaseTimeout):
+            supervisor.run()
+    assert not events
+    assert not supervisor.config.lock_path.exists()
+
+
+def test_shared_supervisor_rejects_overridden_state_root(tmp_path, monkeypatch):
+    supervisor, _, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+    supervisor.config.forecast.env["XDG_STATE_HOME"] = str(tmp_path / "other")
+    with pytest.raises(ExclusiveGpuError, match="state root"):
+        supervisor.run()
+    assert not events
+
+
+def test_shared_supervisor_rejects_injected_delegation(tmp_path, monkeypatch):
+    supervisor, _, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+    supervisor.config.forecast.env["LOTO_GPU_DELEGATED_FD"] = "3"
+    with pytest.raises(ExclusiveGpuError, match="externally supplied"):
+        supervisor.run()
+    assert not events
+
+
+@pytest.mark.parametrize("timeout", [None, float("inf")])
+def test_shared_supervisor_requires_timeout(tmp_path, monkeypatch, timeout):
+    supervisor, _, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+    supervisor.config.forecast.timeout_seconds = timeout
+    with pytest.raises(ExclusiveGpuError, match="bounded forecast timeout"):
+        supervisor.run()
+    assert not events
+
+
+def test_shared_supervisor_failed_forecast_restores_under_lease(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(
+        tmp_path, monkeypatch, [sys.executable, "-c", "raise SystemExit(7)"]
+    )
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert result["forecast_exit_code"] == 7
+    assert result["qwen_restored"] and result["gate_reopened"]
+    assert events.index("stop") < events.index("start") < events.index("gate_open")
+    with manager.acquire("gpu:0", timeout_seconds=1):
+        pass
+
+
+def test_shared_supervisor_probe_exception_reaps_child(tmp_path, monkeypatch):
+    supervisor, manager, _ = _make_supervisor(
+        tmp_path, monkeypatch, [sys.executable, "-c", "import time; time.sleep(30)"]
+    )
+    running = supervisor.runtime.running
+    failed = False
+
+    def fail_probe():
+        nonlocal failed
+        if not failed and any(event["event"] == "forecast_started" for event in supervisor.events):
+            failed = True
+            raise RuntimeError("synthetic monitor failure")
+        return running()
+
+    monkeypatch.setattr(supervisor.runtime, "running", fail_probe)
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert "synthetic monitor failure" in result["failure"]
+    assert result["qwen_restored"] and result["gate_reopened"]
+    pids = [event["pid"] for event in supervisor.events if event["event"] == "forecast_started"]
+    assert len(pids) == 1
+    with pytest.raises(ChildProcessError):
+        os.waitpid(pids[0], os.WNOHANG)
+    with manager.acquire("gpu:0", timeout_seconds=1):
+        pass
+
+
+def test_shared_supervisor_blocks_restore_on_failed_free_check(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(
+        tmp_path, monkeypatch, [sys.executable, "-c", "raise SystemExit(7)"]
+    )
+    wait_free = supervisor.gpu.wait_free
+    calls = 0
+
+    def fail_free():
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            raise RuntimeError("GPU still busy")
+        return wait_free()
+
+    monkeypatch.setattr(supervisor.gpu, "wait_free", fail_free)
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert "GPU still busy" in result["failure"]
+    assert not result["qwen_restored"] and not result["gate_reopened"]
+    assert "start" not in events and "gate_open" not in events
+    assert not result["shared_handoff_verified"]
+    assert manager.gpu_handoff_marker.is_file()
+    with pytest.raises(GpuHandoffBlocked), manager.acquire("gpu:0", timeout_seconds=0.1):
+        pytest.fail("unsafe handoff was admitted")
+
+
+def test_shared_supervisor_uncertain_stop_does_not_reopen_gate(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+
+    def fail_stop():
+        raise RuntimeError("stop outcome unknown")
+
+    monkeypatch.setattr(supervisor.runtime, "stop", fail_stop)
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert "LLM stop outcome is unverified" in result["failure"]
+    assert not result["qwen_restored"] and not result["gate_reopened"]
+    assert "gate_closed" in events and "gate_open" not in events
+    assert manager.gpu_handoff_marker.is_file()
+
+
+def test_shared_supervisor_timeout_reaps_child_before_restore(tmp_path, monkeypatch):
+    supervisor, manager, _ = _make_supervisor(
+        tmp_path, monkeypatch, [sys.executable, "-c", "import time; time.sleep(30)"]
+    )
+    supervisor.config.forecast.timeout_seconds = 0.1
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert "forecast command exceeded timeout" in result["failure"]
+    assert result["qwen_restored"] and result["gate_reopened"]
+    pids = [event["pid"] for event in supervisor.events if event["event"] == "forecast_started"]
+    assert len(pids) == 1
+    with pytest.raises(ChildProcessError):
+        os.waitpid(pids[0], os.WNOHANG)
+    with manager.acquire("gpu:0", timeout_seconds=1):
+        pass
+
+
+def test_shared_supervisor_rejects_adaptive_mode(tmp_path, monkeypatch):
+    supervisor, _, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+    supervisor.config.residency.mode = "auto"
+    with pytest.raises(ExclusiveGpuError, match="does not support adaptive residency"):
+        supervisor.run()
+    assert not events
+
+
+def test_legacy_supervisor_does_not_delegate_or_acquire_common_lock(tmp_path, monkeypatch):
+    command = (
+        "import os; "
+        "assert 'LOTO_GPU_DELEGATED_FD' not in os.environ; "
+        "assert 'LOTO_GPU_DELEGATED_PARENT_PID' not in os.environ"
+    )
+    supervisor, _, events = _make_supervisor(
+        tmp_path, monkeypatch, [sys.executable, "-c", command], shared_gpu_lease=False
+    )
+    result = supervisor.run()
+    assert result["status"] == "PASS"
+    assert result["qwen_restored"] and result["gate_reopened"]
+    assert events.count("gpu_free") == 2
+
+
+def test_shared_supervisor_blocks_on_unknown_initial_runtime(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+    monkeypatch.setattr(
+        supervisor.runtime,
+        "identity_snapshot",
+        lambda: SimpleNamespace(running=False, body_sha256=""),
+    )
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert "LLM runtime observation is unavailable" in result["failure"]
+    assert not events
+    assert manager.gpu_handoff_marker.is_file()
+
+
+def test_shared_supervisor_blocks_on_residual_compute_pid(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+    monkeypatch.setattr(supervisor.gpu, "processes", lambda **_: [object()])
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert "GPU compute processes remain" in result["failure"]
+    assert not result["qwen_restored"] and not result["gate_reopened"]
+    assert "start" not in events
+    assert manager.gpu_handoff_marker.is_file()
+
+
+def test_shared_supervisor_requires_gate(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+    monkeypatch.setattr(supervisor, "gate", None)
+    with pytest.raises(ExclusiveGpuError, match="monitored request gate"):
+        supervisor.run()
+    assert not events
+    assert not manager.gpu_handoff_marker.exists()
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        {"state": "OPEN", "in_flight": 0},
+        {"state": "CLOSED", "in_flight": 1},
+        {"state": "CLOSED", "in_flight": False},
+    ],
+)
+def test_shared_supervisor_rejects_unverified_gate_close(tmp_path, monkeypatch, status):
+    supervisor, manager, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+    monkeypatch.setattr(supervisor.gate, "status", lambda: status)
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert "stop" not in events
+    assert not result["gate_reopened"]
+    assert manager.gpu_handoff_marker.is_file()
+
+
+def test_shared_supervisor_rejects_unverified_gate_reopen(tmp_path, monkeypatch):
+    supervisor, manager, _ = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+    monkeypatch.setattr(supervisor.gate, "open", lambda: None)
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert result["qwen_restored"]
+    assert not result["gate_reopened"]
+    assert not result["shared_handoff_verified"]
+    assert manager.gpu_handoff_marker.is_file()

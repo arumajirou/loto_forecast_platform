@@ -17,6 +17,10 @@ class ResourceLeaseTimeout(TimeoutError):
     pass
 
 
+class GpuHandoffBlocked(RuntimeError):
+    """An unverified GPU handoff requires operator reconciliation."""
+
+
 class FileResourceLeaseManager:
     """Cross-process advisory leases for model loading and exclusive writers on Linux."""
 
@@ -70,8 +74,23 @@ class FileResourceLeaseManager:
         handle.flush()
         os.fsync(handle.fileno())
 
+    @property
+    def gpu_handoff_marker(self) -> Path:
+        return self.root / "gpu_0.handoff.json"
+
+    def _require_no_gpu_handoff(self, resource: str) -> None:
+        if self._safe_name(resource) != self._safe_name("gpu:0"):
+            return
+        try:
+            self.gpu_handoff_marker.lstat()
+        except FileNotFoundError:
+            return
+        raise GpuHandoffBlocked("unverified GPU handoff; operator reconciliation required")
+
     @contextmanager
     def _held(self, handle: IO[str], resource: str) -> Iterator[None]:
+        # Check before replacing lock metadata. On rejection, close releases flock.
+        self._require_no_gpu_handoff(resource)
         # Closing the descriptor releases the kernel lock even if metadata I/O fails.
         try:
             self._record(handle, resource)
