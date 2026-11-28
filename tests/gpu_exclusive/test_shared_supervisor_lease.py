@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import ctypes
 import os
+import signal
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -432,3 +435,123 @@ def test_shared_supervisor_rejects_unbounded_cleanup(tmp_path, monkeypatch, fiel
         supervisor.run()
     assert not events
     assert not manager.gpu_handoff_marker.exists()
+
+
+@pytest.fixture
+def orphan_marker(tmp_path):
+    # Adopt only the synthetic test orphan and restore the previous setting.
+    libc = ctypes.CDLL(None, use_errno=True)
+    previous = ctypes.c_int()
+    assert libc.prctl(37, ctypes.byref(previous), 0, 0, 0) == 0
+    assert libc.prctl(36, 1, 0, 0, 0) == 0
+    marker = tmp_path / "orphan-pid.txt"
+    try:
+        yield marker
+    finally:
+        try:
+            if marker.exists():
+                pid = int(marker.read_text(encoding="utf-8"))
+                try:
+                    waited, _ = os.waitpid(pid, os.WNOHANG)
+                    if waited == 0:
+                        os.kill(pid, signal.SIGKILL)
+                        deadline = time.monotonic() + 3
+                        while time.monotonic() < deadline:
+                            waited, _ = os.waitpid(pid, os.WNOHANG)
+                            if waited == pid:
+                                break
+                            time.sleep(0.02)
+                        assert waited == pid, "test orphan cleanup timed out"
+                except ChildProcessError:
+                    pass
+        finally:
+            assert libc.prctl(36, previous.value, 0, 0, 0) == 0
+
+
+_GROUP_CHILD = """
+import os, signal, sys, time
+from pathlib import Path
+marker = Path(sys.argv[1])
+reader, writer = os.pipe()
+pid = os.fork()
+if pid == 0:
+    os.close(reader)
+    if sys.argv[2] == "other-group":
+        os.setpgid(0, 0)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    marker.write_text(str(os.getpid()))
+    os.write(writer, b'1')
+    os.close(writer)
+    time.sleep(30)
+else:
+    os.close(writer)
+    assert os.read(reader, 1) == b'1'
+    os.close(reader)
+    if sys.argv[2] == 'timeout':
+        time.sleep(30)
+"""
+
+
+def _assert_group_child_killed(marker):
+    pid = int(marker.read_text(encoding="utf-8"))
+    waited, status = os.waitpid(pid, os.WNOHANG)
+    assert waited == pid
+    assert os.WIFSIGNALED(status)
+    assert os.WTERMSIG(status) == signal.SIGKILL
+
+
+def test_shared_supervisor_cleans_orphan_and_retains_marker(tmp_path, monkeypatch, orphan_marker):
+    command = [sys.executable, "-c", _GROUP_CHILD, str(orphan_marker), "exit"]
+    supervisor, manager, events = _make_supervisor(tmp_path, monkeypatch, command)
+    supervisor.config.forecast.terminate_grace_seconds = 0.2
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    _assert_group_child_killed(orphan_marker)
+    assert "leader exited leaving live session members" in result["failure"]
+    assert "start" not in events and "gate_open" not in events
+    assert manager.gpu_handoff_marker.exists()
+
+
+def test_shared_supervisor_timeout_cleans_stubborn_group(tmp_path, monkeypatch, orphan_marker):
+    command = [sys.executable, "-c", _GROUP_CHILD, str(orphan_marker), "timeout"]
+    supervisor, manager, events = _make_supervisor(tmp_path, monkeypatch, command)
+    supervisor.config.forecast.timeout_seconds = 2
+    supervisor.config.forecast.terminate_grace_seconds = 0.2
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    _assert_group_child_killed(orphan_marker)
+    assert "forecast command exceeded timeout" in result["failure"]
+    assert result["qwen_restored"] and result["gate_reopened"]
+    assert events.index("start") < events.index("gate_open")
+    assert not manager.gpu_handoff_marker.exists()
+
+
+def test_shared_supervisor_inspection_failure_reaps_leader(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+
+    def fail_scan(_):
+        raise OSError("synthetic procfs failure")
+
+    monkeypatch.setattr(supervisor, "_shared_session_members", fail_scan)
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert "synthetic procfs failure" in result["failure"]
+    assert "start" not in events and "gate_open" not in events
+    assert manager.gpu_handoff_marker.exists()
+    pids = [row["pid"] for row in supervisor.events if row["event"] == "forecast_started"]
+    assert len(pids) == 1
+    with pytest.raises(ChildProcessError):
+        os.waitpid(pids[0], os.WNOHANG)
+
+
+def test_shared_supervisor_blocks_on_other_group_in_session(tmp_path, monkeypatch, orphan_marker):
+    command = [sys.executable, "-c", _GROUP_CHILD, str(orphan_marker), "other-group"]
+    supervisor, manager, events = _make_supervisor(tmp_path, monkeypatch, command)
+    supervisor.config.forecast.terminate_grace_seconds = 0.2
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert "session cleanup is unverified" in result["failure"]
+    assert "start" not in events and "gate_open" not in events
+    assert manager.gpu_handoff_marker.exists()
+    pid = int(orphan_marker.read_text(encoding="utf-8"))
+    assert os.waitpid(pid, os.WNOHANG) == (0, 0)

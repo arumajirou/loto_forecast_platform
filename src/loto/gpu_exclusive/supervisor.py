@@ -110,6 +110,83 @@ class ExclusiveGpuSupervisor:
             proc.kill()
         proc.wait(timeout=grace_seconds)
 
+    @staticmethod
+    def _shared_exit_status(proc: subprocess.Popen[str]) -> int | None:
+        # Keep the session leader unreaped until group cleanup is complete.
+        # Its unreaped PID prevents reuse of the numeric group identity.
+        info = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if info is None or info.si_pid == 0:
+            return None
+        if info.si_code == os.CLD_EXITED:
+            return info.si_status
+        return -info.si_status
+
+    @staticmethod
+    def _shared_session_members(leader: int) -> dict[int, int]:
+        """Live members of the original session, excluding its pinned leader."""
+        members: dict[int, int] = {}
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdecimal() or int(entry.name) == leader:
+                continue
+            try:
+                raw = (entry / "stat").read_text(encoding="utf-8", errors="replace")
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+            fields = raw.rsplit(")", 1)[1].split()
+            state, group, session = fields[0], int(fields[2]), int(fields[3])
+            if session == leader and state not in {"Z", "X", "x"}:
+                members[int(entry.name)] = group
+        return members
+
+    def _signal_shared_group(self, proc: subprocess.Popen[str], sig: int) -> None:
+        self._shared_exit_status(proc)
+        if os.getpgid(proc.pid) != proc.pid or os.getsid(proc.pid) != proc.pid:
+            raise ExclusiveGpuError("forecast group identity is unverified")
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            pass
+
+    def _finish_shared_forecast(self, proc: subprocess.Popen[str]) -> None:
+        """Bounded cleanup of the original group while its leader is waitable.
+
+        This does not certify descendants that created a separate session.
+        Unverified cleanup or a child left behind after normal leader exit
+        retains the persistent handoff marker for operator reconciliation.
+        """
+        grace = self.config.forecast.terminate_grace_seconds
+        try:
+            status = self._shared_exit_status(proc)
+            members = self._shared_session_members(proc.pid)
+            residual_after_exit = status is not None and bool(members)
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                if status is not None and not members:
+                    break
+                if status is None or proc.pid in members.values():
+                    self._signal_shared_group(proc, sig)
+                deadline = time.monotonic() + grace
+                while time.monotonic() < deadline:
+                    status = self._shared_exit_status(proc)
+                    members = self._shared_session_members(proc.pid)
+                    if status is not None and not members:
+                        break
+                    time.sleep(max(0.0, min(0.02, deadline - time.monotonic())))
+            status = self._shared_exit_status(proc)
+            members = self._shared_session_members(proc.pid)
+            if status is None or members:
+                raise ExclusiveGpuError("shared forecast session cleanup is unverified")
+        except BaseException:
+            # Inspection failure must not leave the known leader running.
+            # Preserve the marker; only signal the still-pinned original group.
+            self._signal_shared_group(proc, signal.SIGKILL)
+            raise
+        finally:
+            # This is the only reaping point. Do not signal the group afterwards.
+            proc.wait(timeout=grace)
+        if residual_after_exit:
+            raise ExclusiveGpuError("forecast leader exited leaving live session members")
+        self._shared_cleanup_complete = True
+
     @contextmanager
     def _shared_lease_scope(self) -> Iterator[None]:
         if not self._shared_gpu_lease:
@@ -248,13 +325,18 @@ class ExclusiveGpuSupervisor:
                 self._record("forecast_started", pid=proc.pid, command=self.config.forecast.command)
                 while True:
                     self._monitor_shared_gate()
-                    return_code = proc.poll()
+                    return_code = (
+                        self._shared_exit_status(proc) if self._shared_gpu_lease else proc.poll()
+                    )
                     if return_code is not None:
                         self._record("forecast_exited", return_code=return_code)
                         return return_code
                     if self.config.monitor_qwen_during_forecast and self._runtime_running():
                         self._record("qwen_reappeared_during_forecast", forecast_pid=proc.pid)
-                        self._terminate_process(proc, self.config.forecast.terminate_grace_seconds)
+                        if not self._shared_gpu_lease:
+                            self._terminate_process(
+                                proc, self.config.forecast.terminate_grace_seconds
+                            )
                         raise QwenReloadedDuringForecast(
                             "Qwen became reachable while forecast owned the GPU; "
                             "a gate bypass or background client likely reloaded it"
@@ -262,23 +344,15 @@ class ExclusiveGpuSupervisor:
                     timeout = self.config.forecast.timeout_seconds
                     if timeout is not None and time.monotonic() - started > timeout:
                         self._record("forecast_timeout", timeout_seconds=timeout)
-                        self._terminate_process(proc, self.config.forecast.terminate_grace_seconds)
+                        if not self._shared_gpu_lease:
+                            self._terminate_process(
+                                proc, self.config.forecast.terminate_grace_seconds
+                            )
                         raise ExclusiveGpuError(f"forecast command exceeded timeout={timeout}s")
                     time.sleep(min(self.config.qwen.poll_interval_seconds, 1.0))
             finally:
                 if self._shared_gpu_lease:
-                    if proc.poll() is None:
-                        self._terminate_process(proc, self.config.forecast.terminate_grace_seconds)
-                    if proc.poll() is None:
-                        raise ExclusiveGpuError("shared forecast child was not reaped")
-                    # A direct-child contract cannot certify an extant group.
-                    # Never signal a group after its leader has been reaped.
-                    try:
-                        os.killpg(proc.pid, 0)
-                    except ProcessLookupError:
-                        self._shared_cleanup_complete = True
-                    else:
-                        raise ExclusiveGpuError("shared forecast process group remains live")
+                    self._finish_shared_forecast(proc)
 
     def run(self) -> dict[str, Any]:
         with self._shared_lease_scope():
