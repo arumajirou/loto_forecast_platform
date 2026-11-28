@@ -1,7 +1,6 @@
 #!/usr/bin/env python
 from __future__ import annotations
 
-import importlib.util
 import json
 import subprocess
 import sys
@@ -11,6 +10,7 @@ from types import ModuleType
 from typing import Any
 
 from loto.models.catalog_full import build_catalog
+from loto.orchestration import resource_aware_broad_campaign_impl
 from loto.orchestration.process_observer import run_monitored_process
 from loto.orchestration.weighted_resource_scheduler import (
     WeightedResourceLease,
@@ -19,20 +19,13 @@ from loto.orchestration.weighted_resource_scheduler import (
     weighted_runtime_resource_class,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
-BASE_RUNNER = ROOT / "scripts" / "run_resource_aware_broad_campaign.py"
 DEFAULT_BASE_GPU_SLOT_MIB = 2048
 _ACTIVE_TASK = threading.local()
 
 
 def _load_base_runner() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("loto_weighted_base_runner", BASE_RUNNER)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load base runner: {BASE_RUNNER}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    # The script wrapper re-exports main, whose globals belong to the implementation.
+    return resource_aware_broad_campaign_impl
 
 
 def _has_option(argv: list[str], option: str) -> bool:
@@ -167,6 +160,17 @@ class _SubprocessProxy:
 def _install_observation_hooks(base: ModuleType) -> None:
     dynamic_base: Any = base
     original_run_task = dynamic_base._run_task
+    original_run_process = dynamic_base._run_process
+
+    def observed_run_process(
+        *args: Any, **kwargs: Any
+    ) -> tuple[int | None, str, str, bool, dict[str, Any]]:
+        # Preserve env, timeout and process-tree termination in the base runner.
+        outcome = original_run_process(*args, **kwargs)
+        pid = outcome[4].get("root_pid")
+        if isinstance(pid, int) and pid > 0:
+            _attach_child_pid(pid)
+        return outcome
 
     def observed_run_task(*args: Any, **kwargs: Any) -> dict[str, Any]:
         try:
@@ -189,7 +193,7 @@ def _install_observation_hooks(base: ModuleType) -> None:
 
     dynamic_base.ResourceScheduler = ObservedWeightedResourceScheduler
     dynamic_base.runtime_resource_class = weighted_runtime_resource_class
-    dynamic_base.subprocess = _SubprocessProxy()
+    dynamic_base._run_process = observed_run_process
     dynamic_base._run_task = observed_run_task
 
 
@@ -200,10 +204,23 @@ def main(argv: list[str] | None = None) -> int:
     # then replace only scheduling/process-observation hooks. Model/evaluation semantics
     # remain the existing audited campaign implementation.
     configure_weighted_profiles(build_catalog())
-    _install_observation_hooks(base)
-
-    resolved_argv = _inject_weighted_defaults(list(sys.argv[1:] if argv is None else argv))
-    return int(base.main(resolved_argv))
+    original_hooks = (
+        base.ResourceScheduler,
+        base.runtime_resource_class,
+        base._run_process,
+        base._run_task,
+    )
+    try:
+        _install_observation_hooks(base)
+        resolved_argv = _inject_weighted_defaults(list(sys.argv[1:] if argv is None else argv))
+        return int(base.main(resolved_argv))
+    finally:
+        (
+            base.ResourceScheduler,
+            base.runtime_resource_class,
+            base._run_process,
+            base._run_task,
+        ) = original_hooks
 
 
 if __name__ == "__main__":

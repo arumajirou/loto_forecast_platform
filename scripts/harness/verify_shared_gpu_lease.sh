@@ -39,6 +39,7 @@ SOURCES=(
     src/loto/orchestration/resource_scheduler_impl.py
     src/loto/orchestration/weighted_resource_scheduler.py
     src/loto/orchestration/resource_aware_broad_campaign_impl.py
+    scripts/run_weighted_resource_aware_broad_campaign.py
 )
 TESTS=(
     tests/harness/test_resources.py
