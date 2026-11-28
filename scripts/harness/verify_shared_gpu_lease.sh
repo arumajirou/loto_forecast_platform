@@ -75,7 +75,7 @@ run() {
 run ruff "$PY" -m ruff check "${SOURCES[@]}" "${TESTS[@]}"
 run format "$PY" -m ruff format --check "${SOURCES[@]}" "${TESTS[@]}"
 run mypy "$PY" -m mypy --cache-dir "$OUT/mypy-cache" "${SOURCES[@]}"
-run pytest "$PY" -m pytest -q -p no:cacheprovider --basetemp "$OUT/pytest-tmp" "${TESTS[@]}"
+run pytest "$PY" -m pytest -q -rs -p no:cacheprovider --basetemp "$OUT/pytest-tmp" "${TESTS[@]}"
 [[ $(git rev-parse HEAD) == "$EXPECTED" ]]
 [[ -z $(git status --porcelain --untracked-files=normal) ]]
 exit "$FAILED"

@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import signal
 import sys
 from pathlib import Path
 
@@ -177,11 +178,15 @@ def test_weighted_cli_hooks_actual_runner_and_preserves_process_env(monkeypatch,
 
 
 def test_base_spawn_hook_failure_reaps_child(tmp_path) -> None:
-    psutil = pytest.importorskip("psutil")
     children = []
+    pids = []
+    if os.name != "posix":
+        psutil = pytest.importorskip("psutil")
 
     def fail(pid):
-        children.append(psutil.Process(pid))
+        pids.append(pid)
+        if os.name != "posix":
+            children.append(psutil.Process(pid))
         raise RuntimeError("spawn hook failed")
 
     with pytest.raises(RuntimeError, match="spawn hook failed"):
@@ -192,5 +197,17 @@ def test_base_spawn_hook_failure_reaps_child(tmp_path) -> None:
             timeout_seconds=5,
             on_start=fail,
         )
-    assert len(children) == 1
-    assert not children[0].is_running()
+    assert len(pids) == 1
+    if os.name == "posix":
+        # waitpid raises once the child has already been reaped by the runner.
+        try:
+            pid, _ = os.waitpid(pids[0], os.WNOHANG)
+        except ChildProcessError:
+            return
+        if pid == 0:
+            os.kill(pids[0], signal.SIGKILL)
+            os.waitpid(pids[0], 0)
+        pytest.fail("runner left an unreaped child")
+    else:
+        assert len(children) == 1
+        assert not children[0].is_running()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
@@ -10,7 +11,8 @@ from loto.orchestration import process_observer as observer
 
 
 def test_sampler_cpu_child_is_observed_without_gpu_queries(monkeypatch):
-    pytest.importorskip("psutil")
+    if not sys.platform.startswith("linux"):
+        pytest.importorskip("psutil")
     monkeypatch.setattr(
         observer,
         "_query_gpu_process_memory",
@@ -73,3 +75,18 @@ def test_sampler_rejects_invalid_parameters():
         observer.LiveProcessSampler(0, query_gpu=False)
     with pytest.raises(ValueError):
         observer.LiveProcessSampler(1, query_gpu=False, poll_interval=float("nan"))
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux procfs contract")
+def test_procfs_fallback_includes_live_child_without_psutil(monkeypatch):
+    monkeypatch.setitem(sys.modules, "psutil", None)
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]) as child:
+        try:
+            nodes, rss = observer._sample_process_tree(os.getpid())
+            by_pid = {node.pid: node for node in nodes}
+            assert child.pid in by_pid
+            assert by_pid[child.pid].ppid == os.getpid()
+            assert rss is not None and rss > 0
+        finally:
+            child.terminate()
+            child.wait(timeout=5)

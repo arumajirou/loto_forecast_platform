@@ -4,6 +4,7 @@ import math
 import os
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -69,11 +70,56 @@ class MonitoredProcessResult:
     observation: ProcessObservation
 
 
+def _sample_procfs_tree(root_pid: int) -> tuple[list[ProcessTreeNode], float | None]:
+    """Linux fallback when psutil is unavailable; sample only readable live nodes."""
+    if not sys.platform.startswith("linux"):
+        return [ProcessTreeNode(pid=root_pid, ppid=None, name=None)], None
+
+    page_size = os.sysconf("SC_PAGE_SIZE")
+    entries: dict[int, tuple[ProcessTreeNode, int]] = {}
+    children: dict[int, list[int]] = {}
+    # Snapshot readable process records: task/<tid>/children is kernel-optional.
+    for path in Path("/proc").glob("[0-9]*"):
+        try:
+            pid = int(path.name)
+            raw = (path / "stat").read_text(encoding="utf-8", errors="replace")
+            # comm is parenthesized and may itself contain spaces or parentheses.
+            prefix, separator, suffix = raw.rpartition(")")
+            fields = suffix.split()
+            if not separator or len(fields) < 22 or fields[0] in {"Z", "X", "x"}:
+                continue
+            parent = int(fields[1])
+            pages = int(fields[21])  # /proc/PID/stat field 24 (RSS in pages).
+            name = prefix.partition("(")[2]
+            entries[pid] = (ProcessTreeNode(pid=pid, ppid=parent, name=name), max(0, pages))
+            children.setdefault(parent, []).append(pid)
+        except (OSError, ValueError):
+            continue
+
+    nodes: list[ProcessTreeNode] = []
+    rss_bytes = 0
+    seen: set[int] = set()
+    pending = [root_pid]
+    while pending:
+        pid = pending.pop()
+        if pid in seen or pid not in entries:
+            continue
+        seen.add(pid)
+        node, pages = entries[pid]
+        nodes.append(node)
+        rss_bytes += pages * page_size
+        pending.extend(children.get(pid, []))
+
+    if not nodes:
+        return [ProcessTreeNode(pid=root_pid, ppid=None, name=None)], None
+    return nodes, rss_bytes / 1024**2
+
+
 def _sample_process_tree(root_pid: int) -> tuple[list[ProcessTreeNode], float | None]:
     try:
         import psutil
     except ImportError:
-        return [ProcessTreeNode(pid=root_pid, ppid=None, name=None)], None
+        return _sample_procfs_tree(root_pid)
 
     try:
         root = psutil.Process(root_pid)
