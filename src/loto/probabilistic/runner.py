@@ -380,7 +380,7 @@ def run_probabilistic(config: ProbabilisticRunConfig) -> dict[str, Any]:
     )
 
     def execute(trial: Any, resource: str) -> TrialResult:
-        if config.scheduling_policy == "legacy":
+        if resource == "gpu" or config.scheduling_policy == "legacy":
             with legacy_scheduler.lease(resource):
                 return run_trial(
                     trial=trial,

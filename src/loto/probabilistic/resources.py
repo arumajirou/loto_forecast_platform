@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import os
 import threading
+import time
 from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+GPU_LEASE_TIMEOUT_SECONDS = 300.0
 
 GPU_CAPABLE_BACKENDS = frozenset(
     {
@@ -29,11 +34,19 @@ class ProbabilisticResourcePolicy:
     gpu_backends: tuple[str, ...] = tuple(sorted(GPU_CAPABLE_BACKENDS))
     native_device: str = "auto"
 
+    def __post_init__(self) -> None:
+        if not 1 <= self.outer_workers <= 8:
+            raise ValueError("outer_workers must be in [1, 8]")
+        if not 1 <= self.max_heavy_cpu_jobs <= 8:
+            raise ValueError("heavy CPU jobs must be in [1, 8]")
+        if not 0 <= self.max_gpu_jobs <= 1:
+            raise ValueError("max_gpu_jobs must be zero or one")
+
     def limit_for(self, resource_class: str) -> int:
         if resource_class == "gpu":
             return self.max_gpu_jobs
         if resource_class == "heavy_cpu":
-            return self.max_heavy_cpu_jobs
+            return min(self.max_heavy_cpu_jobs, self.outer_workers)
         return self.outer_workers
 
     def effective_resource(self, trial: Any) -> str:
@@ -53,8 +66,9 @@ class ProbabilisticResourceScheduler:
 
     def __init__(self, policy: ProbabilisticResourcePolicy):
         self.policy = policy
+        self._total = threading.BoundedSemaphore(policy.outer_workers)
         self._light = threading.BoundedSemaphore(policy.outer_workers)
-        self._heavy = threading.BoundedSemaphore(policy.max_heavy_cpu_jobs)
+        self._heavy = threading.BoundedSemaphore(min(policy.max_heavy_cpu_jobs, policy.outer_workers))
         self._gpu = threading.BoundedSemaphore(max(1, policy.max_gpu_jobs))
 
     @contextmanager
@@ -67,11 +81,32 @@ class ProbabilisticResourceScheduler:
             semaphore = self._heavy
         else:
             semaphore = self._light
-        semaphore.acquire()
+        deadline = time.monotonic() + GPU_LEASE_TIMEOUT_SECONDS
+        if not self._total.acquire(timeout=GPU_LEASE_TIMEOUT_SECONDS):
+            raise TimeoutError("probabilistic worker admission timed out")
+        acquired = False
         try:
-            yield
+            remaining = max(0.0, deadline - time.monotonic())
+            acquired = semaphore.acquire(timeout=remaining)
+            if not acquired:
+                raise TimeoutError("probabilistic resource admission timed out")
+            if resource_class != "gpu":
+                yield
+                return
+            # CPU-only imports remain available on hosts without Linux flock.
+            from loto.harness.resources.leases import FileResourceLeaseManager
+
+            state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+            manager = FileResourceLeaseManager((state / "loto-harness" / "leases").resolve())
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("probabilistic GPU admission timed out")
+            with manager.acquire("gpu:0", timeout_seconds=remaining):
+                yield
         finally:
-            semaphore.release()
+            if acquired:
+                semaphore.release()
+            self._total.release()
 
 
 class ResourceAwareDispatcher:

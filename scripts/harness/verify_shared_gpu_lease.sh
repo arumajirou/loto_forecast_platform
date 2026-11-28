@@ -30,8 +30,20 @@ export XDG_STATE_HOME="$OUT/state"
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 export RUFF_CACHE_DIR="$OUT/ruff-cache"
 mkdir -p "$XDG_STATE_HOME"
-SOURCES=(src/loto/harness/resources/admission.py src/loto/harness/resources/leases.py src/loto/harness/resources/scheduler.py)
-TESTS=(tests/harness/test_resources.py tests/harness/test_shared_admission.py tests/harness/test_admission_order.py)
+SOURCES=(
+    src/loto/harness/resources/admission.py
+    src/loto/harness/resources/leases.py
+    src/loto/harness/resources/scheduler.py
+    src/loto/probabilistic/resources.py
+    src/loto/probabilistic/runner.py
+)
+TESTS=(
+    tests/harness/test_resources.py
+    tests/harness/test_shared_admission.py
+    tests/harness/test_admission_order.py
+    tests/harness/test_probabilistic_shared_lease.py
+    tests/probabilistic/test_resource_dispatcher.py
+)
 for path in "${SOURCES[@]}" "${TESTS[@]}"; do
     git ls-files --error-unmatch "$path" >/dev/null
     [[ $(git hash-object "$path") == $(git rev-parse "HEAD:$path") ]]
