@@ -11,7 +11,6 @@ import pytest
 from loto.harness.resources.delegation import parent_gpu_lease
 from loto.harness.resources.leases import FileResourceLeaseManager, ResourceLeaseTimeout
 
-
 _CHILD = """
 import sys, time
 from pathlib import Path
@@ -147,8 +146,9 @@ admission.release(lease, lambda _: None)
             timeout=5,
         )
         assert result.returncode == 0, result.stderr
-        with pytest.raises(ResourceLeaseTimeout), FileResourceLeaseManager(root).acquire(
-            "gpu:0", timeout_seconds=0.1
+        with (
+            pytest.raises(ResourceLeaseTimeout),
+            FileResourceLeaseManager(root).acquire("gpu:0", timeout_seconds=0.1),
         ):
             pytest.fail("parent GPU lock was released by child admission")
     with FileResourceLeaseManager(root).acquire("gpu:0", timeout_seconds=1):
