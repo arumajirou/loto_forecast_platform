@@ -35,8 +35,10 @@ def test_failed_acquire_releases_shared_lock(monkeypatch, tmp_path):
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     admission = SharedGpuAdmission()
+
     def fail(_):
         raise RuntimeError("local failure")
+
     with pytest.raises(RuntimeError, match="local failure"):
         admission.acquire(True, 0.5, fail)
     root = tmp_path / "loto-harness" / "leases"

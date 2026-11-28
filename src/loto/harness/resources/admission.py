@@ -58,9 +58,7 @@ class SharedGpuAdmission(Generic[T]):
                 self._gpu_waiters.remove(ticket)
                 self._gpu_condition.notify_all()
 
-    def acquire(
-        self, requires_gpu: bool, timeout: float, local_acquire: Callable[[float], T]
-    ) -> T:
+    def acquire(self, requires_gpu: bool, timeout: float, local_acquire: Callable[[float], T]) -> T:
         self._verify_owner()
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("admission timeout must be finite and positive")
