@@ -97,6 +97,9 @@ def test_weighted_cli_hooks_actual_runner_and_preserves_process_env(monkeypatch,
     original_process = impl._run_process
     original_task = impl._run_task
     original_subprocess = impl.subprocess
+    runtime_workdir = tmp_path / "runtime-workdir"
+    runtime_workdir.mkdir()
+    observation_path = tmp_path / "PROCESS_OBSERVATION.json"
     monkeypatch.setattr(module, "build_catalog", lambda: [])
     monkeypatch.setattr(module, "configure_weighted_profiles", lambda _: None)
 
@@ -112,8 +115,12 @@ def test_weighted_cli_hooks_actual_runner_and_preserves_process_env(monkeypatch,
         try:
             env = dict(os.environ, LOTO_WEIGHTED_TEST="preserved")
             rc, stdout, _, timed_out, termination = impl._run_process(
-                [sys.executable, "-c", "import os; print(os.environ['LOTO_WEIGHTED_TEST'])"],
-                cwd=tmp_path,
+                [
+                    sys.executable,
+                    "-c",
+                    "import os,time; time.sleep(0.5); print(os.environ['LOTO_WEIGHTED_TEST'])",
+                ],
+                cwd=runtime_workdir,
                 env=env,
                 timeout_seconds=5,
             )
@@ -122,15 +129,27 @@ def test_weighted_cli_hooks_actual_runner_and_preserves_process_env(monkeypatch,
             assert termination["tree_cleanup_complete"] is True
             assert lease.child_pid == termination["root_pid"]
             assert lease.child_pid > 0
+            evidence = json.loads(observation_path.read_text(encoding="utf-8"))
+            assert evidence["child_pid"] == lease.child_pid
+            assert evidence["sample_count"] >= 1
+            assert evidence["gpu_sample_count"] == 0
+            assert evidence["returncode"] == 0
+            assert not evidence["timed_out"]
             rc, _, _, timed_out, termination = impl._run_process(
                 [sys.executable, "-c", "import time; time.sleep(30)"],
-                cwd=tmp_path,
+                cwd=runtime_workdir,
                 env=env,
                 timeout_seconds=1,
             )
             assert rc is None and timed_out
             assert termination["tree_cleanup_complete"] is True
             assert lease.child_pid == termination["root_pid"]
+            evidence = json.loads(observation_path.read_text(encoding="utf-8"))
+            assert evidence["child_pid"] == lease.child_pid
+            assert evidence["sample_count"] >= 1
+            assert evidence["gpu_sample_count"] == 0
+            assert evidence["timed_out"]
+            assert evidence["returncode"] is None
         finally:
             scheduler.release(lease)
             del module._ACTIVE_TASK.lease
@@ -155,3 +174,23 @@ def test_weighted_cli_hooks_actual_runner_and_preserves_process_env(monkeypatch,
     assert impl.runtime_resource_class is original_classifier
     assert impl._run_process is original_process
     assert impl._run_task is original_task
+
+
+def test_base_spawn_hook_failure_reaps_child(tmp_path) -> None:
+    psutil = pytest.importorskip("psutil")
+    children = []
+
+    def fail(pid):
+        children.append(psutil.Process(pid))
+        raise RuntimeError("spawn hook failed")
+
+    with pytest.raises(RuntimeError, match="spawn hook failed"):
+        impl._run_process(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            cwd=tmp_path,
+            env=os.environ.copy(),
+            timeout_seconds=5,
+            on_start=fail,
+        )
+    assert len(children) == 1
+    assert not children[0].is_running()

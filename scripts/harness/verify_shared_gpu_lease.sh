@@ -39,6 +39,7 @@ SOURCES=(
     src/loto/orchestration/resource_scheduler_impl.py
     src/loto/orchestration/weighted_resource_scheduler.py
     src/loto/orchestration/resource_aware_broad_campaign_impl.py
+    src/loto/orchestration/process_observer.py
     scripts/run_weighted_resource_aware_broad_campaign.py
 )
 TESTS=(
@@ -52,6 +53,7 @@ TESTS=(
     tests/test_weighted_resource_scheduler.py
     tests/test_resource_aware_broad_campaign.py
     tests/test_weighted_runtime_observation.py
+    tests/test_live_process_sampler.py
     tests/test_gpu_capacity_contract.py
     tests/test_weighted_capacity_contract.py
     tests/test_broad_gpu_capacity_integration.py

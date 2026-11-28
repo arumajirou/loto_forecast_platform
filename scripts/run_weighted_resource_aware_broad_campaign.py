@@ -7,11 +7,11 @@ import sys
 import threading
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, cast
 
 from loto.models.catalog_full import build_catalog
 from loto.orchestration import resource_aware_broad_campaign_impl
-from loto.orchestration.process_observer import run_monitored_process
+from loto.orchestration.process_observer import LiveProcessSampler, run_monitored_process
 from loto.orchestration.weighted_resource_scheduler import (
     WeightedResourceLease,
     WeightedResourceScheduler,
@@ -163,14 +163,40 @@ def _install_observation_hooks(base: ModuleType) -> None:
     original_run_process = dynamic_base._run_process
 
     def observed_run_process(
-        *args: Any, **kwargs: Any
+        command: list[str],
+        *,
+        cwd: Path,
+        env: dict[str, str],
+        timeout_seconds: int,
     ) -> tuple[int | None, str, str, bool, dict[str, Any]]:
-        # Preserve env, timeout and process-tree termination in the base runner.
-        outcome = original_run_process(*args, **kwargs)
-        pid = outcome[4].get("root_pid")
-        if isinstance(pid, int) and pid > 0:
+        lease: WeightedResourceLease | None = getattr(_ACTIVE_TASK, "lease", None)
+        if lease is None:
+            return original_run_process(command, cwd=cwd, env=env, timeout_seconds=timeout_seconds)
+
+        query_gpu = lease.kind != "cpu"
+        sampler: LiveProcessSampler | None = None
+        outcome: tuple[int | None, str, str, bool, dict[str, Any]] | None = None
+
+        def on_start(pid: int) -> None:
+            nonlocal sampler
             _attach_child_pid(pid)
-        return outcome
+            sampler = LiveProcessSampler(pid, query_gpu=query_gpu)
+
+        try:
+            outcome = cast(
+                tuple[int | None, str, str, bool, dict[str, Any]],
+                original_run_process(
+                    command, cwd=cwd, env=env, timeout_seconds=timeout_seconds, on_start=on_start
+                ),
+            )
+            return outcome
+        finally:
+            if sampler is not None:
+                observation = sampler.finish(
+                    returncode=outcome[0] if outcome is not None else None,
+                    timed_out=outcome[3] if outcome is not None else False,
+                ).to_dict()
+                dynamic_base._atomic_json(cwd.parent / "PROCESS_OBSERVATION.json", observation)
 
     def observed_run_task(*args: Any, **kwargs: Any) -> dict[str, Any]:
         try:

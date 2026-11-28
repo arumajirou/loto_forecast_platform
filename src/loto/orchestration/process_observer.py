@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import math
 import os
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -140,6 +142,91 @@ def _query_gpu_process_memory(
             # WSL may expose the compute PID while reporting used_memory as N/A.
             continue
     return True, matched_pids, matched_memory
+
+
+class LiveProcessSampler:
+    """Attach observations to an existing child without taking ownership of it.
+
+    The caller owns the process and its lease. Stop and collect the sampler only
+    after the caller has finished its process cleanup. GPU queries are optional.
+    """
+
+    def __init__(self, pid: int, *, query_gpu: bool, poll_interval: float = 0.2):
+        if pid <= 0 or not math.isfinite(poll_interval) or poll_interval <= 0:
+            raise ValueError("invalid process sampling parameters")
+        self.pid = pid
+        self.query_gpu = query_gpu
+        self.poll_interval = poll_interval
+        self.started_at = time.time()
+        self._nodes = {pid: ProcessTreeNode(pid=pid, ppid=os.getpid(), name=None)}
+        self._rss: float | None = None
+        self._gpu_peak: float | None = None
+        self._gpu_by_pid: dict[int, float] = {}
+        self._gpu_pids: set[int] = set()
+        self._sample_count = 0
+        self._gpu_sample_count = 0
+        self._error: Exception | None = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._sample_loop, daemon=True)
+        self._thread.start()
+
+    def _sample_loop(self) -> None:
+        try:
+            while not self._stop.is_set():
+                nodes, rss = _sample_process_tree(self.pid)
+                self._sample_count += 1
+                self._nodes.update((node.pid, node) for node in nodes)
+                if rss is not None and math.isfinite(rss) and rss >= 0:
+                    self._rss = rss if self._rss is None else max(self._rss, rss)
+                # Use only the current live tree, never previously observed PIDs.
+                if self.query_gpu and rss is not None and not self._stop.is_set():
+                    current_pids = {node.pid for node in nodes}
+                    available, pids, memory = _query_gpu_process_memory(current_pids)
+                    if available:
+                        self._gpu_sample_count += 1
+                        self._gpu_pids.update(pids & current_pids)
+                        valid = {
+                            pid: value
+                            for pid, value in memory.items()
+                            if pid in current_pids
+                            and pid in pids
+                            and math.isfinite(value)
+                            and value >= 0
+                        }
+                        for pid, value in valid.items():
+                            self._gpu_by_pid[pid] = max(self._gpu_by_pid.get(pid, 0.0), value)
+                        if valid:
+                            total = sum(valid.values())
+                            self._gpu_peak = (
+                                total if self._gpu_peak is None else max(self._gpu_peak, total)
+                            )
+                self._stop.wait(self.poll_interval)
+        except Exception as exc:
+            self._error = exc
+
+    def finish(self, *, returncode: int | None, timed_out: bool) -> ProcessObservation:
+        self._stop.set()
+        # The existing nvidia-smi query has a five-second timeout.
+        self._thread.join(timeout=7)
+        if self._thread.is_alive():
+            raise TimeoutError("process sampler did not stop within seven seconds")
+        if self._error is not None:
+            raise RuntimeError("process sampling failed") from self._error
+        return ProcessObservation(
+            child_pid=self.pid,
+            process_tree=tuple(self._nodes[pid] for pid in sorted(self._nodes)),
+            peak_rss_mib=self._rss,
+            gpu_pids=tuple(sorted(self._gpu_pids)),
+            peak_gpu_memory_mib=self._gpu_peak,
+            gpu_peak_memory_by_pid_mib=dict(self._gpu_by_pid),
+            gpu_attribution_available=self._gpu_sample_count > 0,
+            sample_count=self._sample_count,
+            gpu_sample_count=self._gpu_sample_count,
+            timed_out=timed_out,
+            returncode=returncode,
+            started_at=self.started_at,
+            ended_at=time.time(),
+        )
 
 
 def _terminate_process_tree(proc: subprocess.Popen[bytes]) -> None:
