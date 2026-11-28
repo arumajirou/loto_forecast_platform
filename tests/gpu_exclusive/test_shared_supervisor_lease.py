@@ -558,9 +558,7 @@ def test_shared_supervisor_blocks_on_other_group_in_session(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("shared_gpu_lease", [False, True])
-def test_result_write_failure_releases_owned_legacy_lock(
-    tmp_path, monkeypatch, shared_gpu_lease
-):
+def test_result_write_failure_releases_owned_legacy_lock(tmp_path, monkeypatch, shared_gpu_lease):
     supervisor, manager, _ = _make_supervisor(
         tmp_path, monkeypatch, [sys.executable, "-V"], shared_gpu_lease=shared_gpu_lease
     )
