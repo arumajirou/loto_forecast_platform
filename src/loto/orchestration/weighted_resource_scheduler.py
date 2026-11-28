@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from loto.harness.resources.admission import SharedGpuAdmission
 from loto.models.catalog_full import ModelEntry
 from loto.orchestration.resource_scheduler import ResourcePolicy
 
@@ -48,8 +49,13 @@ class WeightedGpuProfile:
             raise ValueError("capacity_slots must be >= 1 for a GPU profile")
         if self.exclusive:
             return capacity_slots
-        requested = int(self.slots or 1)
-        return min(capacity_slots, max(1, requested))
+        requested = max(1, int(self.slots or 1))
+        if requested > capacity_slots:
+            raise ValueError(
+                f"insufficient GPU reservation capacity: {self.name} requires "
+                f"{requested} slots, available {capacity_slots}"
+            )
+        return requested
 
     def to_dict(self, *, capacity_slots: int | None = None) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -176,6 +182,7 @@ class WeightedResourceLease:
     scheduler_pid: int = field(default_factory=os.getpid)
     child_pid: int | None = None
     released_at: float | None = None
+    gpu_device_index: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -189,26 +196,38 @@ class WeightedResourceLease:
             "started_at": self.started_at,
             "released_at": self.released_at,
             "slots": self.slots,
+            "gpu_device_index": self.gpu_device_index,
         }
 
 
 class WeightedResourceScheduler:
     """Slot-weighted CPU/GPU admission controller.
 
-    ``max_parallel_gpu_models`` from ``ResourcePolicy`` is treated as the number of
-    resolved *base GPU slots*. With a 2 GiB base slot on the tested 16 GiB GPU, the
-    current resource plan resolves six safe slots after the configured safety margin.
-    LIGHT/MEDIUM/HEAVY jobs consume 1/2/3 slots respectively; EXCLUSIVE consumes all.
+    GPU job admission is exclusive. Reservation slots are independent of job count.
+    Legacy policies without an explicit reservation capacity retain their old slot
+    accounting. LIGHT/MEDIUM/HEAVY jobs use 1/2/3 slots; EXCLUSIVE reserves the
+    selected physical device's capacity, not a sum across different devices.
     """
 
     def __init__(self, policy: ResourcePolicy):
-        if policy.max_parallel_cpu_models < 1:
-            raise ValueError("max_parallel_cpu_models must be >= 1")
+        if not 1 <= policy.max_parallel_cpu_models <= 8:
+            raise ValueError("max_parallel_cpu_models must be in [1, 8]")
         if policy.max_parallel_gpu_models < 0:
             raise ValueError("max_parallel_gpu_models must be >= 0")
         self.policy = policy
+        self._admission = SharedGpuAdmission[WeightedResourceLease]()
         self._cpu = threading.BoundedSemaphore(policy.max_parallel_cpu_models)
-        self._gpu = threading.BoundedSemaphore(max(1, policy.max_parallel_gpu_models))
+        capacity = policy.effective_gpu_reservation_slots
+        if capacity < 0 or bool(capacity) != bool(policy.effective_gpu_job_limit):
+            raise ValueError("GPU job enablement and reservation capacity disagree")
+        device_slots = policy.gpu_device_slots or ((capacity,) if capacity else ())
+        if any(slot < 0 for slot in device_slots) or sum(device_slots) != capacity:
+            raise ValueError("invalid GPU reservation device capacity")
+        self._gpu_device_index = (
+            max(range(len(device_slots)), key=device_slots.__getitem__) if capacity else None
+        )
+        self._gpu_capacity_slots = max(device_slots, default=0)
+        self._gpu = threading.BoundedSemaphore(max(1, self._gpu_capacity_slots))
         self._exclusive_gpu_gate = threading.Lock()
         self._lock = threading.Lock()
         self._leases: list[WeightedResourceLease] = []
@@ -217,7 +236,7 @@ class WeightedResourceScheduler:
 
     @property
     def gpu_capacity_slots(self) -> int:
-        return self.policy.max_parallel_gpu_models
+        return self._gpu_capacity_slots
 
     def _profile_for_lease(self, lease_id: str, *, exclusive_gpu: bool) -> WeightedGpuProfile:
         if exclusive_gpu:
@@ -241,7 +260,10 @@ class WeightedResourceScheduler:
                 check=False,
             )
             if proc.returncode == 0 and proc.stdout.strip():
-                free_vram_mib = int(proc.stdout.strip().splitlines()[0])
+                rows = proc.stdout.strip().splitlines()
+                index = self._gpu_device_index
+                if index is not None and index < len(rows):
+                    free_vram_mib = int(rows[index])
         except Exception:
             free_vram_mib = None
 
@@ -251,7 +273,9 @@ class WeightedResourceScheduler:
         with self._lock:
             active_gpu_slots = self._active_gpu_slots
             active_gpu_leases = self._active_gpu_leases
-        enough_slots = active_gpu_slots + requested_slots <= self.gpu_capacity_slots
+        enough_slots = (
+            active_gpu_leases == 0 and active_gpu_slots + requested_slots <= self.gpu_capacity_slots
+        )
         enough_vram = (
             free_vram_mib is None
             or estimated is None
@@ -264,6 +288,8 @@ class WeightedResourceScheduler:
             "running_gpu_leases": active_gpu_leases,
             "running_gpu_slots": active_gpu_slots,
             "gpu_capacity_slots": self.gpu_capacity_slots,
+            "gpu_device_index": self._gpu_device_index,
+            "max_parallel_gpu_models": self.policy.effective_gpu_job_limit,
             "requested_slots": requested_slots,
             "safety_margin_mib": self.policy.gpu_memory_safety_margin_mib,
             "decision": "AVAILABLE" if enough_slots and enough_vram else "WAITING_FOR_GPU_RESOURCE",
@@ -285,6 +311,28 @@ class WeightedResourceScheduler:
             raise
 
     def acquire(
+        self,
+        *,
+        requires_gpu: bool,
+        lease_id: str,
+        timeout: float | None = None,
+        exclusive_gpu: bool = False,
+    ) -> WeightedResourceLease:
+        if requires_gpu and self.gpu_capacity_slots == 0:
+            raise RuntimeError("GPU trial requested but GPU capacity slots are 0")
+        lease_timeout = timeout if timeout is not None else self.policy.timeout_seconds
+        return self._admission.acquire(
+            requires_gpu,
+            lease_timeout,
+            lambda remaining: self._acquire_local(
+                requires_gpu=requires_gpu,
+                lease_id=lease_id,
+                timeout=remaining,
+                exclusive_gpu=exclusive_gpu,
+            ),
+        )
+
+    def _acquire_local(
         self,
         *,
         requires_gpu: bool,
@@ -331,6 +379,7 @@ class WeightedResourceScheduler:
             resource_profile=profile.name,
             started_at=time.time(),
             slots=slots,
+            gpu_device_index=self._gpu_device_index,
         )
         with self._lock:
             self._active_gpu_slots += slots
@@ -339,6 +388,9 @@ class WeightedResourceScheduler:
         return lease
 
     def release(self, lease: WeightedResourceLease) -> None:
+        self._admission.release(lease, self._release_local)
+
+    def _release_local(self, lease: WeightedResourceLease) -> None:
         lease.released_at = time.time()
         if lease.kind == "cpu":
             self._cpu.release()

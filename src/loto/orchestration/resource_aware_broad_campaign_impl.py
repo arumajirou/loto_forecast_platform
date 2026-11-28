@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
@@ -324,6 +325,7 @@ def _run_process(
     cwd: Path,
     env: dict[str, str],
     timeout_seconds: int,
+    on_start: Callable[[int], None] | None = None,
 ) -> tuple[int | None, str, str, bool, dict[str, Any]]:
     popen_kwargs: dict[str, Any] = {}
     if os.name == "posix":
@@ -340,6 +342,8 @@ def _run_process(
         **popen_kwargs,
     )
     try:
+        if on_start is not None:
+            on_start(proc.pid)
         stdout, stderr = proc.communicate(timeout=timeout_seconds)
         return (
             proc.returncode,
@@ -366,6 +370,16 @@ def _run_process(
             True,
             termination,
         )
+    except BaseException:
+        # A failed spawn hook or interrupted wait must not leave a live child.
+        try:
+            _terminate_process_tree(proc)
+        finally:
+            if proc.stdout is not None:
+                proc.stdout.close()
+            if proc.stderr is not None:
+                proc.stderr.close()
+        raise
 
 
 def _blocked_gpu_result(task: MatrixTask, case_dir: Path) -> dict[str, Any]:
@@ -676,6 +690,7 @@ def main(argv: list[str] | None = None) -> int:
         gpu_memory_safety_margin_mib=plan.safety_margin_mib,
         timeout_seconds=max(args.timeout, args.timellm_timeout),
         gpu_device_slots=plan.gpu_device_slots,
+        gpu_reservation_slots=plan.gpu_reservation_slots,
     )
     scheduler = ResourceScheduler(policy)
 

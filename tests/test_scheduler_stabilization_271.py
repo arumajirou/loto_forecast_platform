@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from loto.harness.resources.leases import ResourceLeaseTimeout
 from loto.orchestration.resource_aware_broad_campaign_impl import _run_process
 from loto.orchestration.resource_scheduler import (
     ResourcePolicy,
@@ -34,13 +35,15 @@ def test_multi_gpu_plan_preserves_physical_device_slots() -> None:
         safety_margin_mib=2048,
     )
 
-    assert plan.parallel_cpu_models == 1
-    assert plan.parallel_gpu_models == 2
+    assert plan.parallel_cpu_models == 2
+    assert plan.parallel_gpu_models == 1
     assert plan.gpu_device_slots == (1, 1)
+    assert plan.gpu_reservation_slots == 2
     assert plan.executor_mode == "shared_outer_pool"
 
 
-def test_multi_gpu_regular_leases_map_to_different_physical_devices() -> None:
+def test_multi_gpu_regular_leases_are_exclusive_and_rotate_devices(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     scheduler = ResourceScheduler(
         ResourcePolicy(
             max_parallel_cpu_models=1,
@@ -51,13 +54,17 @@ def test_multi_gpu_regular_leases_map_to_different_physical_devices() -> None:
     )
 
     first = scheduler.acquire(requires_gpu=True, lease_id="first")
+    try:
+        assert first.gpu_device_indices == (first.gpu_device_index,)
+        with pytest.raises(ResourceLeaseTimeout):
+            scheduler.acquire(requires_gpu=True, lease_id="overlap", timeout=0.03)
+    finally:
+        scheduler.release(first)
     second = scheduler.acquire(requires_gpu=True, lease_id="second")
     try:
         assert {first.gpu_device_index, second.gpu_device_index} == {0, 1}
-        assert first.gpu_device_indices == (first.gpu_device_index,)
         assert second.gpu_device_indices == (second.gpu_device_index,)
     finally:
-        scheduler.release(first)
         scheduler.release(second)
 
 

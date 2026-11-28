@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import subprocess
 import time
 from dataclasses import dataclass
@@ -147,77 +148,108 @@ class NvidiaSmiProbe:
     def __init__(self, config: GpuProbeConfig) -> None:
         self.config = config
 
-    def snapshot(self) -> GpuSnapshot:
-        result = subprocess.run(
-            [
-                "nvidia-smi",
-                "--query-gpu=index,uuid,memory.used,memory.free,memory.total",
-                "--format=csv,noheader,nounits",
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        for line in result.stdout.splitlines():
-            fields = [item.strip() for item in line.split(",")]
-            if len(fields) != 5:
-                continue
-            index = int(fields[0])
-            if index == self.config.index:
-                return GpuSnapshot(
-                    index=index,
-                    uuid=fields[1],
-                    memory_used_mib=int(fields[2]),
-                    memory_free_mib=int(fields[3]),
-                    memory_total_mib=int(fields[4]),
-                )
-        raise AdapterError(f"nvidia-smi did not report GPU index {self.config.index}")
+    def _query(self, query: str, *, deadline: float | None = None) -> str:
+        timeout = 5.0
+        if deadline is not None:
+            if not math.isfinite(deadline):
+                raise AdapterError("GPU probe deadline must be finite")
+            timeout = min(timeout, deadline - time.monotonic())
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise AdapterError("GPU probe deadline elapsed")
+        try:
+            result = subprocess.run(
+                ["nvidia-smi", query, "--format=csv,noheader,nounits"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
+            raise AdapterError(f"nvidia-smi query failed: {type(exc).__name__}") from exc
+        if deadline is not None and time.monotonic() >= deadline:
+            raise AdapterError("GPU probe deadline elapsed")
+        return result.stdout
 
-    def processes(self, *, gpu_uuid: str | None = None) -> list[GpuProcessSnapshot]:
-        target_uuid = gpu_uuid or self.snapshot().uuid
-        result = subprocess.run(
-            [
-                "nvidia-smi",
-                "--query-compute-apps=gpu_uuid,pid,process_name,used_gpu_memory",
-                "--format=csv,noheader,nounits",
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
+    def snapshot(self, *, deadline: float | None = None) -> GpuSnapshot:
+        output = self._query(
+            "--query-gpu=index,uuid,memory.used,memory.free,memory.total", deadline=deadline
+        )
+        matches: list[GpuSnapshot] = []
+        for line in output.splitlines():
+            if not line.strip():
+                continue
+            fields = [item.strip() for item in line.split(",")]
+            try:
+                if len(fields) != 5:
+                    raise ValueError("unexpected field count")
+                index = int(fields[0])
+                used, free, total = map(int, fields[2:])
+                if index < 0 or not fields[1] or min(used, free) < 0 or total <= 0:
+                    raise ValueError("invalid GPU values")
+                if used > total or free > total:
+                    raise ValueError("invalid GPU memory")
+            except ValueError as exc:
+                raise AdapterError("malformed nvidia-smi GPU output") from exc
+            if index == self.config.index:
+                matches.append(GpuSnapshot(index, fields[1], used, free, total))
+        if len(matches) != 1:
+            raise AdapterError(
+                f"nvidia-smi did not report exactly one GPU index {self.config.index}"
+            )
+        return matches[0]
+
+    def processes(
+        self, *, gpu_uuid: str | None = None, deadline: float | None = None
+    ) -> list[GpuProcessSnapshot]:
+        target_uuid = gpu_uuid or self.snapshot(deadline=deadline).uuid
+        output = self._query(
+            "--query-compute-apps=gpu_uuid,pid,process_name,used_gpu_memory", deadline=deadline
         )
         rows: list[GpuProcessSnapshot] = []
-        for line in result.stdout.splitlines():
-            fields = [item.strip() for item in line.split(",")]
-            if len(fields) != 4 or fields[0] != target_uuid:
+        for line in output.splitlines():
+            if not line.strip():
                 continue
-            used: int | None
+            fields = [item.strip() for item in line.split(",")]
             try:
-                used = int(fields[3])
-            except ValueError:
-                used = None
-            rows.append(
-                GpuProcessSnapshot(
-                    gpu_uuid=fields[0],
-                    pid=int(fields[1]),
-                    process_name=fields[2],
-                    used_memory_mib=used,
-                )
-            )
+                if len(fields) != 4 or not fields[0] or not fields[2]:
+                    raise ValueError("invalid process fields")
+                pid = int(fields[1])
+                if pid <= 0:
+                    raise ValueError("invalid process PID")
+                used: int | None = None
+                if fields[3] not in {"[N/A]", "N/A", "[Not Supported]"}:
+                    used = int(fields[3])
+                    if used < 0:
+                        raise ValueError("negative process memory")
+            except ValueError as exc:
+                raise AdapterError("malformed nvidia-smi process output") from exc
+            if fields[0] == target_uuid:
+                rows.append(GpuProcessSnapshot(fields[0], pid, fields[2], used))
         return rows
 
+    def _deadline(self) -> float:
+        timeout = self.config.free_timeout_seconds
+        interval = self.config.poll_interval_seconds
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise AdapterError("GPU free timeout must be finite and positive")
+        if not math.isfinite(interval) or interval <= 0:
+            raise AdapterError("GPU poll interval must be finite and positive")
+        return time.monotonic() + timeout
+
     def wait_free(self) -> GpuSnapshot:
-        deadline = time.monotonic() + self.config.free_timeout_seconds
+        deadline = self._deadline()
         stable = 0
         latest: GpuSnapshot | None = None
         while time.monotonic() < deadline:
-            latest = self.snapshot()
+            latest = self.snapshot(deadline=deadline)
             if latest.memory_used_mib <= self.config.max_memory_used_mib_when_free:
                 stable += 1
-                if stable >= self.config.stable_samples:
+                if stable >= self.config.stable_samples and time.monotonic() < deadline:
                     return latest
             else:
                 stable = 0
-            time.sleep(self.config.poll_interval_seconds)
+            remaining = deadline - time.monotonic()
+            time.sleep(max(0.0, min(self.config.poll_interval_seconds, remaining)))
         raise AdapterError(
             "GPU did not become stably free below "
             f"{self.config.max_memory_used_mib_when_free} MiB; latest={latest}"
@@ -230,21 +262,26 @@ class NvidiaSmiProbe:
         baseline_pids: set[int],
         tolerance_mib: int,
     ) -> GpuSnapshot:
-        deadline = time.monotonic() + self.config.free_timeout_seconds
+        deadline = self._deadline()
         stable = 0
         latest: GpuSnapshot | None = None
         while time.monotonic() < deadline:
-            latest = self.snapshot()
-            current_pids = {process.pid for process in self.processes(gpu_uuid=baseline.uuid)}
+            latest = self.snapshot(deadline=deadline)
+            if latest.uuid != baseline.uuid:
+                raise AdapterError("GPU identity changed during baseline verification")
+            current_pids = {
+                process.pid for process in self.processes(gpu_uuid=baseline.uuid, deadline=deadline)
+            }
             memory_ok = latest.memory_used_mib <= baseline.memory_used_mib + tolerance_mib
             pids_ok = current_pids == baseline_pids
             if memory_ok and pids_ok:
                 stable += 1
-                if stable >= self.config.stable_samples:
+                if stable >= self.config.stable_samples and time.monotonic() < deadline:
                     return latest
             else:
                 stable = 0
-            time.sleep(self.config.poll_interval_seconds)
+            remaining = deadline - time.monotonic()
+            time.sleep(max(0.0, min(self.config.poll_interval_seconds, remaining)))
         raise AdapterError(
             "GPU did not return to coexist baseline; "
             f"baseline_used={baseline.memory_used_mib}, latest={latest}, "
