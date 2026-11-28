@@ -270,8 +270,7 @@ class NvidiaSmiProbe:
             if latest.uuid != baseline.uuid:
                 raise AdapterError("GPU identity changed during baseline verification")
             current_pids = {
-                process.pid
-                for process in self.processes(gpu_uuid=baseline.uuid, deadline=deadline)
+                process.pid for process in self.processes(gpu_uuid=baseline.uuid, deadline=deadline)
             }
             memory_ok = latest.memory_used_mib <= baseline.memory_used_mib + tolerance_mib
             pids_ok = current_pids == baseline_pids
