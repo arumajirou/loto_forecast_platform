@@ -36,6 +36,9 @@ SOURCES=(
     src/loto/harness/resources/scheduler.py
     src/loto/probabilistic/resources.py
     src/loto/probabilistic/runner.py
+    src/loto/orchestration/resource_scheduler_impl.py
+    src/loto/orchestration/weighted_resource_scheduler.py
+    src/loto/orchestration/resource_aware_broad_campaign_impl.py
 )
 TESTS=(
     tests/harness/test_resources.py
@@ -43,6 +46,14 @@ TESTS=(
     tests/harness/test_admission_order.py
     tests/harness/test_probabilistic_shared_lease.py
     tests/probabilistic/test_resource_dispatcher.py
+    tests/test_resource_scheduler_planning.py
+    tests/test_scheduler_stabilization_271.py
+    tests/test_weighted_resource_scheduler.py
+    tests/test_resource_aware_broad_campaign.py
+    tests/test_weighted_runtime_observation.py
+    tests/test_gpu_capacity_contract.py
+    tests/test_weighted_capacity_contract.py
+    tests/test_broad_gpu_capacity_integration.py
 )
 for path in "${SOURCES[@]}" "${TESTS[@]}"; do
     git ls-files --error-unmatch "$path" >/dev/null

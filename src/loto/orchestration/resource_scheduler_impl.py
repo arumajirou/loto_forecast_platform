@@ -7,6 +7,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from loto.harness.resources.admission import SharedGpuAdmission
+
 __all__ = [
     "ResolvedResourcePlan",
     "ResourceLease",
@@ -31,6 +33,20 @@ class ResourcePolicy:
     retry_count: int = 0
     retry_backoff: float = 2.0
     gpu_device_slots: tuple[int, ...] = ()
+    gpu_reservation_slots: int | None = None
+
+    @property
+    def effective_gpu_reservation_slots(self) -> int:
+        # Legacy callers used max_parallel_gpu_models as reservation capacity.
+        return (
+            self.max_parallel_gpu_models
+            if self.gpu_reservation_slots is None
+            else self.gpu_reservation_slots
+        )
+
+    @property
+    def effective_gpu_job_limit(self) -> int:
+        return min(1, self.max_parallel_gpu_models)
 
 
 @dataclass(frozen=True)
@@ -63,6 +79,10 @@ class ResolvedResourcePlan:
     gpu_device_slots: tuple[int, ...] = ()
     executor_mode: str = "shared_outer_pool"
 
+    @property
+    def gpu_reservation_slots(self) -> int:
+        return sum(self.gpu_device_slots)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "parallel_cpu_models": self.parallel_cpu_models,
@@ -73,6 +93,7 @@ class ResolvedResourcePlan:
             "safety_margin_mib": self.safety_margin_mib,
             "outer_worker_cap": self.outer_worker_cap,
             "gpu_device_slots": list(self.gpu_device_slots),
+            "gpu_reservation_slots": self.gpu_reservation_slots,
             "executor_mode": self.executor_mode,
         }
 
@@ -163,8 +184,8 @@ def resolve_resource_plan(
     capacity remains attached to explicit physical device indexes; aggregate capacity
     is never silently treated as GPU-0 capacity.
     """
-    if outer_worker_cap < 1:
-        raise ValueError("outer_worker_cap must be >= 1")
+    if not 1 <= outer_worker_cap <= 8:
+        raise ValueError("outer_worker_cap must be in [1, 8]")
     if cpus_per_trial < 1:
         raise ValueError("cpus_per_trial must be >= 1")
     if ram_per_cpu_job_mib < 1:
@@ -198,11 +219,11 @@ def resolve_resource_plan(
         cpu_workers = 1
     else:
         # Reserve at least one outer slot for CPU work in the mixed broad campaign.
-        gpu_workers = min(raw_gpu_workers, outer_worker_cap - 1)
+        gpu_workers = 1
         cpu_workers = min(cpu_capacity, outer_worker_cap - gpu_workers)
 
-    gpu_device_slots = _limit_gpu_device_slots(per_gpu_slots, gpu_workers)
-    gpu_workers = sum(gpu_device_slots)
+    # Memory reservation capacity is not authorization to run concurrent GPU jobs.
+    gpu_device_slots = tuple(per_gpu_slots)
     return ResolvedResourcePlan(
         parallel_cpu_models=cpu_workers,
         parallel_gpu_models=gpu_workers,
@@ -259,20 +280,24 @@ class ResourceLease:
 
 class ResourceScheduler:
     def __init__(self, policy: ResourcePolicy):
-        if policy.max_parallel_cpu_models < 1:
-            raise ValueError("max_parallel_cpu_models must be >= 1")
+        if not 1 <= policy.max_parallel_cpu_models <= 8:
+            raise ValueError("max_parallel_cpu_models must be in [1, 8]")
         if policy.max_parallel_gpu_models < 0:
             raise ValueError("max_parallel_gpu_models must be >= 0")
         self.policy = policy
+        self._admission = SharedGpuAdmission[ResourceLease]()
         self._cpu = threading.BoundedSemaphore(policy.max_parallel_cpu_models)
 
+        capacity = policy.effective_gpu_reservation_slots
+        if capacity < 0 or bool(capacity) != bool(policy.effective_gpu_job_limit):
+            raise ValueError("GPU job enablement and reservation capacity disagree")
         device_slots = policy.gpu_device_slots
-        if not device_slots and policy.max_parallel_gpu_models > 0:
-            device_slots = (policy.max_parallel_gpu_models,)
+        if not device_slots and capacity > 0:
+            device_slots = (capacity,)
         if any(slots < 0 for slots in device_slots):
             raise ValueError("gpu_device_slots must be >= 0")
-        if sum(device_slots) != policy.max_parallel_gpu_models:
-            raise ValueError("sum(gpu_device_slots) must equal max_parallel_gpu_models")
+        if sum(device_slots) != capacity:
+            raise ValueError("sum(gpu_device_slots) must equal reservation capacity")
 
         self._gpu_device_slots = tuple(device_slots)
         self._gpu_devices: tuple[threading.BoundedSemaphore | None, ...] = tuple(
@@ -282,6 +307,7 @@ class ResourceScheduler:
         self._lock = threading.Lock()
         self._leases: list[ResourceLease] = []
         self._active_gpu_trials = 0
+        self._active_gpu_reserved_slots = 0
         self._active_gpu_by_device = [0 for _ in device_slots]
         self._next_gpu_device = 0
 
@@ -307,7 +333,8 @@ class ResourceScheduler:
         with self._lock:
             active_gpu_trials = self._active_gpu_trials
             active_by_device = list(self._active_gpu_by_device)
-        enough_slots = active_gpu_trials < self.policy.max_parallel_gpu_models
+            reserved_slots = self._active_gpu_reserved_slots
+        enough_slots = active_gpu_trials == 0 and self.policy.max_parallel_gpu_models > 0
         enough_vram = True
         if free_vram_mib is not None and estimated is not None:
             enough_vram = any(
@@ -319,8 +346,10 @@ class ResourceScheduler:
             "reserved_vram_mib": estimated,
             "running_gpu_trials": active_gpu_trials,
             "running_gpu_trials_by_device": active_by_device,
+            "running_gpu_reserved_slots": reserved_slots,
             "gpu_device_slots": list(self._gpu_device_slots),
-            "max_parallel_gpu_models": self.policy.max_parallel_gpu_models,
+            "max_parallel_gpu_models": self.policy.effective_gpu_job_limit,
+            "gpu_reservation_slots": self.policy.effective_gpu_reservation_slots,
             "estimated_vram_mib": estimated,
             "safety_margin_mib": self.policy.gpu_memory_safety_margin_mib,
             "decision": "AVAILABLE" if enough_slots and enough_vram else "WAITING_FOR_GPU_RESOURCE",
@@ -339,6 +368,7 @@ class ResourceScheduler:
                 with self._lock:
                     self._next_gpu_device = (device_index + 1) % max(1, device_count)
                     self._active_gpu_trials += 1
+                    self._active_gpu_reserved_slots += 1
                     self._active_gpu_by_device[device_index] += 1
                 return device_index
             remaining = deadline - time.monotonic()
@@ -347,6 +377,28 @@ class ResourceScheduler:
             time.sleep(min(0.01, remaining))
 
     def acquire(
+        self,
+        *,
+        requires_gpu: bool,
+        lease_id: str,
+        timeout: float | None = None,
+        exclusive_gpu: bool = False,
+    ) -> ResourceLease:
+        if requires_gpu and self.policy.effective_gpu_job_limit == 0:
+            raise RuntimeError("GPU trial requested but max_parallel_gpu_models is 0")
+        lease_timeout = timeout if timeout is not None else self.policy.timeout_seconds
+        return self._admission.acquire(
+            requires_gpu,
+            lease_timeout,
+            lambda remaining: self._acquire_local(
+                requires_gpu=requires_gpu,
+                lease_id=lease_id,
+                timeout=remaining,
+                exclusive_gpu=exclusive_gpu,
+            ),
+        )
+
+    def _acquire_local(
         self,
         *,
         requires_gpu: bool,
@@ -392,9 +444,9 @@ class ResourceScheduler:
                 gpu_device_indices=tuple(acquired_devices),
             )
             with self._lock:
-                self._active_gpu_trials += lease.slots
-                for device_index in acquired_devices:
-                    self._active_gpu_by_device[device_index] += 1
+                self._active_gpu_trials += 1
+                self._active_gpu_reserved_slots += lease.slots
+                self._active_gpu_by_device[acquired_devices[0]] += 1
                 self._leases.append(lease)
             return lease
 
@@ -430,14 +482,20 @@ class ResourceScheduler:
         return lease
 
     def release(self, lease: ResourceLease) -> None:
+        self._admission.release(lease, self._release_local)
+
+    def _release_local(self, lease: ResourceLease) -> None:
         lease.released_at = time.time()
         if lease.kind == "gpu-exclusive":
             with self._lock:
-                self._active_gpu_trials = max(0, self._active_gpu_trials - lease.slots)
-                for device_index in lease.gpu_device_indices:
-                    self._active_gpu_by_device[device_index] = max(
-                        0, self._active_gpu_by_device[device_index] - 1
-                    )
+                self._active_gpu_trials = max(0, self._active_gpu_trials - 1)
+                self._active_gpu_reserved_slots -= lease.slots
+                device_index = lease.gpu_device_index
+                if device_index is None:
+                    raise RuntimeError("exclusive GPU lease is missing gpu_device_index")
+                self._active_gpu_by_device[device_index] = max(
+                    0, self._active_gpu_by_device[device_index] - 1
+                )
             for device_index in lease.gpu_device_indices:
                 semaphore = self._gpu_devices[device_index]
                 assert semaphore is not None
@@ -449,6 +507,7 @@ class ResourceScheduler:
                 raise RuntimeError("GPU lease is missing gpu_device_index")
             with self._lock:
                 self._active_gpu_trials = max(0, self._active_gpu_trials - 1)
+                self._active_gpu_reserved_slots -= lease.slots
                 self._active_gpu_by_device[device_index] = max(
                     0, self._active_gpu_by_device[device_index] - 1
                 )

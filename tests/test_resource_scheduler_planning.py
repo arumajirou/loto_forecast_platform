@@ -30,8 +30,10 @@ def test_resolve_resource_plan_uses_cpu_ram_and_vram_capacity() -> None:
         safety_margin_mib=2048,
     )
 
-    assert plan.parallel_gpu_models == 2
-    assert plan.parallel_cpu_models == 6
+    assert plan.parallel_gpu_models == 1
+    assert plan.parallel_cpu_models == 7
+    assert plan.gpu_reservation_slots == 2
+    assert plan.gpu_device_slots == (2,)
     assert plan.parallel_exclusive_gpu_models == 1
     assert plan.parallel_cpu_models + plan.parallel_gpu_models <= 8
 

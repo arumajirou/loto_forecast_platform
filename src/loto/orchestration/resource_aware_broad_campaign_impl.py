@@ -676,6 +676,7 @@ def main(argv: list[str] | None = None) -> int:
         gpu_memory_safety_margin_mib=plan.safety_margin_mib,
         timeout_seconds=max(args.timeout, args.timellm_timeout),
         gpu_device_slots=plan.gpu_device_slots,
+        gpu_reservation_slots=plan.gpu_reservation_slots,
     )
     scheduler = ResourceScheduler(policy)
 
