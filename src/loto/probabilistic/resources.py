@@ -68,7 +68,9 @@ class ProbabilisticResourceScheduler:
         self.policy = policy
         self._total = threading.BoundedSemaphore(policy.outer_workers)
         self._light = threading.BoundedSemaphore(policy.outer_workers)
-        self._heavy = threading.BoundedSemaphore(min(policy.max_heavy_cpu_jobs, policy.outer_workers))
+        self._heavy = threading.BoundedSemaphore(
+            min(policy.max_heavy_cpu_jobs, policy.outer_workers)
+        )
         self._gpu = threading.BoundedSemaphore(max(1, policy.max_gpu_jobs))
 
     @contextmanager
