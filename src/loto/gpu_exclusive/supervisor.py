@@ -42,6 +42,9 @@ class ExclusiveGpuSupervisor:
         self._shared_state_root: Path | None = None
         self._shared_cleanup_complete = True
         self._shared_safe_to_release = False
+        self._shared_gpu_uuid: str | None = None
+        self._shared_gate_failed = False
+        self._shared_identity_failed = False
         self.runtime = HttpRuntime(config.qwen)
         self.gpu = NvidiaSmiProbe(config.gpu)
         self.gate = ExternalGate(config.gate) if config.gate is not None else None
@@ -129,6 +132,12 @@ class ExclusiveGpuSupervisor:
         timeout = self.config.forecast.timeout_seconds
         if timeout is None or not math.isfinite(timeout) or timeout <= 0:
             raise ExclusiveGpuError("shared GPU handoff requires a bounded forecast timeout")
+        for duration in (
+            self.config.forecast.terminate_grace_seconds,
+            self.config.qwen.poll_interval_seconds,
+        ):
+            if not math.isfinite(duration) or duration <= 0:
+                raise ExclusiveGpuError("shared GPU handoff requires bounded cleanup and polling")
         reserved = {"LOTO_GPU_DELEGATED_FD", "LOTO_GPU_DELEGATED_PARENT_PID"}
         if reserved.intersection(os.environ) or reserved.intersection(self.config.forecast.env):
             raise ExclusiveGpuError("nested or externally supplied GPU delegation is forbidden")
@@ -149,6 +158,9 @@ class ExclusiveGpuSupervisor:
             self._shared_state_root = state
             self._shared_cleanup_complete = True
             self._shared_safe_to_release = False
+            self._shared_gpu_uuid = None
+            self._shared_gate_failed = False
+            self._shared_identity_failed = False
             try:
                 yield
             finally:
@@ -178,10 +190,26 @@ class ExclusiveGpuSupervisor:
             if type(in_flight) is not int or in_flight != 0:
                 raise ExclusiveGpuError("closed request gate has unverified in-flight requests")
 
+    def _monitor_shared_gate(self) -> None:
+        if self._shared_gpu_lease:
+            try:
+                self._verify_shared_gate("CLOSED")
+            except BaseException:
+                # A later successful readback cannot establish uninterrupted closure.
+                self._shared_gate_failed = True
+                raise
+
     def _wait_gpu_free(self) -> GpuSnapshot:
         snapshot = self.gpu.wait_free()
-        if self._shared_gpu_lease and self.gpu.processes(gpu_uuid=snapshot.uuid):
-            raise ExclusiveGpuError("GPU compute processes remain")
+        if self._shared_gpu_lease:
+            if not snapshot.uuid or (
+                self._shared_gpu_uuid is not None and snapshot.uuid != self._shared_gpu_uuid
+            ):
+                self._shared_identity_failed = True
+                raise ExclusiveGpuError("GPU identity changed during shared handoff")
+            if self.gpu.processes(gpu_uuid=snapshot.uuid):
+                raise ExclusiveGpuError("GPU compute processes remain")
+            self._shared_gpu_uuid = snapshot.uuid
         return snapshot
 
     def _run_forecast(self) -> int:
@@ -196,6 +224,7 @@ class ExclusiveGpuSupervisor:
             env["LOTO_GPU_DELEGATED_FD"] = str(self._shared_lease_fd)
             env["LOTO_GPU_DELEGATED_PARENT_PID"] = str(os.getpid())
             popen_kwargs["pass_fds"] = (self._shared_lease_fd,)
+            self._monitor_shared_gate()
         stdout_path = self.config.output_dir / "forecast.stdout.log"
         stderr_path = self.config.output_dir / "forecast.stderr.log"
         with (
@@ -218,6 +247,7 @@ class ExclusiveGpuSupervisor:
                 started = time.monotonic()
                 self._record("forecast_started", pid=proc.pid, command=self.config.forecast.command)
                 while True:
+                    self._monitor_shared_gate()
                     return_code = proc.poll()
                     if return_code is not None:
                         self._record("forecast_exited", return_code=return_code)
@@ -329,6 +359,10 @@ class ExclusiveGpuSupervisor:
                         raise ExclusiveGpuError("gate close outcome is unverified")
                     if gate_closed:
                         self._verify_shared_gate("CLOSED")
+                    if self._shared_identity_failed:
+                        raise ExclusiveGpuError("GPU identity continuity is unverified")
+                    if self._shared_gate_failed:
+                        raise ExclusiveGpuError("request gate continuity is unverified")
                     if not self._shared_cleanup_complete:
                         raise ExclusiveGpuError("forecast cleanup is unverified")
                     if qwen_stop_attempted and not qwen_stopped:

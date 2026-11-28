@@ -370,3 +370,65 @@ def test_shared_supervisor_rejects_unverified_gate_reopen(tmp_path, monkeypatch)
     assert not result["gate_reopened"]
     assert not result["shared_handoff_verified"]
     assert manager.gpu_handoff_marker.is_file()
+
+
+def test_shared_supervisor_gate_interruption_latches_failure(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(
+        tmp_path, monkeypatch, [sys.executable, "-c", "import time; time.sleep(30)"]
+    )
+    original = supervisor.gate.status
+    interrupted = False
+
+    def status():
+        nonlocal interrupted
+        if not interrupted and any(row["event"] == "forecast_started" for row in supervisor.events):
+            interrupted = True
+            return {"state": "OPEN", "in_flight": 1}
+        return original()
+
+    monkeypatch.setattr(supervisor.gate, "status", status)
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert "gate continuity is unverified" in result["failure"]
+    assert "start" not in events and "gate_open" not in events
+    assert manager.gpu_handoff_marker.is_file()
+    pids = [row["pid"] for row in supervisor.events if row["event"] == "forecast_started"]
+    assert len(pids) == 1
+    with pytest.raises(ChildProcessError):
+        os.waitpid(pids[0], os.WNOHANG)
+
+
+def test_shared_supervisor_rejects_gpu_uuid_change(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+    original = supervisor.gpu.wait_free
+    calls = 0
+
+    def wait_free():
+        nonlocal calls
+        calls += 1
+        snapshot = original()
+        if calls == 2:
+            snapshot.uuid = "different-gpu"
+        return snapshot
+
+    monkeypatch.setattr(supervisor.gpu, "wait_free", wait_free)
+    monkeypatch.setattr(supervisor.gpu, "processes", lambda **_: [])
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert "GPU identity changed" in result["failure"]
+    assert "GPU identity continuity is unverified" in result["failure"]
+    assert "start" not in events and "gate_open" not in events
+    assert manager.gpu_handoff_marker.is_file()
+
+
+@pytest.mark.parametrize("field", ["terminate_grace_seconds", "poll_interval_seconds"])
+def test_shared_supervisor_rejects_unbounded_cleanup(tmp_path, monkeypatch, field):
+    supervisor, manager, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+    if field == "terminate_grace_seconds":
+        supervisor.config.forecast.terminate_grace_seconds = float("inf")
+    else:
+        supervisor.config.qwen.poll_interval_seconds = float("inf")
+    with pytest.raises(ExclusiveGpuError, match="bounded cleanup and polling"):
+        supervisor.run()
+    assert not events
+    assert not manager.gpu_handoff_marker.exists()
