@@ -555,3 +555,99 @@ def test_shared_supervisor_blocks_on_other_group_in_session(tmp_path, monkeypatc
     assert manager.gpu_handoff_marker.exists()
     pid = int(orphan_marker.read_text(encoding="utf-8"))
     assert os.waitpid(pid, os.WNOHANG) == (0, 0)
+
+
+@pytest.mark.parametrize("shared_gpu_lease", [False, True])
+def test_result_write_failure_releases_owned_legacy_lock(
+    tmp_path, monkeypatch, shared_gpu_lease
+):
+    supervisor, manager, _ = _make_supervisor(
+        tmp_path, monkeypatch, [sys.executable, "-V"], shared_gpu_lease=shared_gpu_lease
+    )
+    target = supervisor.config.output_dir / "result.json"
+    original = type(target).write_text
+
+    def write_text(path, *args, **kwargs):
+        if path == target:
+            raise OSError("synthetic result write failure")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(type(target), "write_text", write_text)
+    with pytest.raises(OSError, match="synthetic result write failure"):
+        supervisor.run()
+    assert not supervisor.config.lock_path.exists()
+    if shared_gpu_lease:
+        assert manager.gpu_handoff_marker.is_file()
+        with pytest.raises(GpuHandoffBlocked), manager.acquire("gpu:0", timeout_seconds=0.1):
+            pytest.fail("failed result persistence cleared marker")
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_legacy_lock_write_failure_closes_owned_fd(tmp_path, monkeypatch, partial):
+    supervisor, _, _ = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+    written = []
+
+    def fail_write(fd, data):
+        written.append(fd)
+        if partial:
+            return len(data) - 1
+        raise OSError("synthetic lock write failure")
+
+    monkeypatch.setattr(os, "write", fail_write)
+    try:
+        with pytest.raises(OSError, match="lock"):
+            supervisor._acquire_lock()
+        assert len(written) == 1
+        assert not supervisor.config.lock_path.exists()
+        with pytest.raises(OSError):
+            os.fstat(written[0])
+    finally:
+        for fd in written:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def test_legacy_release_preserves_replacement_lock(tmp_path, monkeypatch):
+    supervisor, _, _ = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
+    fd = supervisor._acquire_lock()
+    path = supervisor.config.lock_path
+    path.unlink()
+    path.write_text("replacement owner", encoding="utf-8")
+    with pytest.raises(ExclusiveGpuError, match="lock identity changed"):
+        supervisor._release_lock(fd)
+    assert path.read_text(encoding="utf-8") == "replacement owner"
+    with pytest.raises(OSError):
+        os.fstat(fd)
+
+
+@pytest.mark.parametrize("shared_gpu_lease", [False, True])
+def test_unverified_state_failure_retains_guard_and_closes_fd(
+    tmp_path, monkeypatch, shared_gpu_lease
+):
+    supervisor, manager, events = _make_supervisor(
+        tmp_path, monkeypatch, [sys.executable, "-V"], shared_gpu_lease=shared_gpu_lease
+    )
+    acquired = []
+    acquire = supervisor._acquire_lock
+
+    def acquire_lock():
+        fd = acquire()
+        acquired.append(fd)
+        return fd
+
+    def fail_state():
+        raise OSError("synthetic state write failure")
+
+    monkeypatch.setattr(supervisor, "_acquire_lock", acquire_lock)
+    monkeypatch.setattr(supervisor, "_write_state", fail_state)
+    with pytest.raises(OSError, match="synthetic state write failure"):
+        supervisor.run()
+    assert not events
+    assert supervisor.config.lock_path.is_file()
+    assert len(acquired) == 1
+    with pytest.raises(OSError):
+        os.fstat(acquired[0])
+    if shared_gpu_lease:
+        assert manager.gpu_handoff_marker.is_file()

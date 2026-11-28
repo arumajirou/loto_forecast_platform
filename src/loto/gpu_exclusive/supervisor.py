@@ -14,7 +14,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -84,12 +84,29 @@ class ExclusiveGpuSupervisor:
             raise ExclusiveGpuError(
                 f"GPU exclusive lock already exists: {self.config.lock_path}"
             ) from exc
-        os.write(fd, f"pid={os.getpid()}\nstarted_at_utc={self._now()}\n".encode())
+        try:
+            data = f"pid={os.getpid()}\nstarted_at_utc={self._now()}\n".encode()
+            if os.write(fd, data) != len(data):
+                raise OSError("incomplete GPU exclusive lock write")
+        except BaseException:
+            self._release_lock(fd)
+            raise
         return fd
 
     def _release_lock(self, fd: int) -> None:
-        os.close(fd)
-        self.config.lock_path.unlink(missing_ok=True)
+        # Keep the inode pinned until unlink; never remove a known replacement.
+        # This is a cooperating-writer contract, not a hostile directory sandbox.
+        try:
+            owned = os.fstat(fd)
+            try:
+                current = self.config.lock_path.lstat()
+            except FileNotFoundError:
+                return
+            if (owned.st_dev, owned.st_ino) != (current.st_dev, current.st_ino):
+                raise ExclusiveGpuError("GPU exclusive lock identity changed")
+            self.config.lock_path.unlink()
+        finally:
+            os.close(fd)
 
     @staticmethod
     def _terminate_process(proc: subprocess.Popen[str], grace_seconds: float) -> None:
@@ -360,6 +377,24 @@ class ExclusiveGpuSupervisor:
 
     def _run_handoff(self) -> dict[str, Any]:
         lock_fd = self._acquire_lock()
+        release_allowed = False
+
+        def confirm_release() -> None:
+            nonlocal release_allowed
+            release_allowed = True
+
+        try:
+            result = self._run_handoff_locked(confirm_release)
+            confirm_release()
+            return result
+        finally:
+            if release_allowed:
+                self._release_lock(lock_fd)
+            else:
+                # An exceptional, unverified outcome keeps the legacy guard.
+                os.close(lock_fd)
+
+    def _run_handoff_locked(self, confirm_release: Callable[[], None]) -> dict[str, Any]:
         qwen_initially_running = False
         qwen_stopped = False
         qwen_stop_attempted = False
@@ -508,9 +543,12 @@ class ExclusiveGpuSupervisor:
             }
             if self._shared_gpu_lease:
                 result["shared_handoff_verified"] = self._shared_safe_to_release
+            # A result-write failure after verified success must not leak the lock.
+            # Before that point an exceptional exit retains the guard.
+            if success and (not self._shared_gpu_lease or self._shared_safe_to_release):
+                confirm_release()
             (self.config.output_dir / "result.json").write_text(
                 json.dumps(result, indent=2, ensure_ascii=False, default=str) + "\n",
                 encoding="utf-8",
             )
-            self._release_lock(lock_fd)
         return result
