@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import fcntl
 import json
+import math
 import os
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO
@@ -20,7 +22,7 @@ class FileResourceLeaseManager:
 
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root)
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
 
     @staticmethod
     def _safe_name(resource: str) -> str:
@@ -28,6 +30,57 @@ class FileResourceLeaseManager:
         if not normalized or normalized in {".", ".."}:
             raise ValueError("invalid resource name")
         return normalized[:200]
+
+    @staticmethod
+    def _validate_wait(timeout_seconds: float, poll_seconds: float) -> None:
+        if not all(math.isfinite(v) and v > 0 for v in (timeout_seconds, poll_seconds)):
+            raise ValueError("lease timeout and poll interval must be finite and positive")
+
+    @staticmethod
+    def _try_lock(handle: IO[str]) -> bool:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        return True
+
+    @staticmethod
+    def _record(handle: IO[str], resource: str, *, released: bool = False) -> None:
+        record: dict[str, object] = {
+            "resource": resource,
+            "pid": os.getpid(),
+            "released_at" if released else "acquired_at": datetime.now(UTC).isoformat(),
+        }
+        if not released:
+            handle.seek(0)
+            try:
+                previous = json.load(handle)
+            except (ValueError, UnicodeError):
+                previous = None
+            if isinstance(previous, dict) and "acquired_at" in previous:
+                if "released_at" not in previous:
+                    record["previous_unreleased"] = {
+                        "pid": previous.get("pid"),
+                        "acquired_at": previous.get("acquired_at"),
+                    }
+        handle.seek(0)
+        handle.truncate()
+        json.dump(record, handle, sort_keys=True)
+        handle.write("\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+    @contextmanager
+    def _held(self, handle: IO[str], resource: str) -> Iterator[None]:
+        # Closing the descriptor releases the kernel lock even if metadata I/O fails.
+        try:
+            self._record(handle, resource)
+            yield
+        finally:
+            try:
+                self._record(handle, resource, released=True)
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
     @contextmanager
     def acquire(
@@ -37,52 +90,35 @@ class FileResourceLeaseManager:
         timeout_seconds: float = 300,
         poll_seconds: float = 0.1,
     ) -> Iterator[Path]:
-        if timeout_seconds <= 0 or poll_seconds <= 0:
-            raise ValueError("lease timeout and poll interval must be positive")
+        self._validate_wait(timeout_seconds, poll_seconds)
         path = self.root / f"{self._safe_name(resource)}.lock"
-        handle: IO[str] = path.open("a+", encoding="utf-8")
         deadline = time.monotonic() + timeout_seconds
-        acquired = False
-        try:
+        with path.open("a+", encoding="utf-8") as handle:
             while time.monotonic() < deadline:
-                try:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    acquired = True
-                    break
-                except BlockingIOError:
-                    time.sleep(poll_seconds)
-            if not acquired:
-                raise ResourceLeaseTimeout(f"resource lease timed out: {resource}")
-            handle.seek(0)
-            handle.truncate()
-            json.dump(
-                {
-                    "resource": resource,
-                    "pid": os.getpid(),
-                    "acquired_at": datetime.now(UTC).isoformat(),
-                },
-                handle,
-                sort_keys=True,
-            )
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-            yield path
-        finally:
-            if acquired:
-                handle.seek(0)
-                handle.truncate()
-                handle.write(
-                    json.dumps(
-                        {
-                            "resource": resource,
-                            "pid": os.getpid(),
-                            "released_at": datetime.now(UTC).isoformat(),
-                        },
-                        sort_keys=True,
-                    )
-                    + "\n"
-                )
-                handle.flush()
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            handle.close()
+                if self._try_lock(handle):
+                    with self._held(handle, resource):
+                        yield path
+                    return
+                time.sleep(max(0.0, min(poll_seconds, deadline - time.monotonic())))
+            raise ResourceLeaseTimeout(f"resource lease timed out: {resource}")
+
+    @asynccontextmanager
+    async def acquire_async(
+        self,
+        resource: str,
+        *,
+        timeout_seconds: float = 300,
+        poll_seconds: float = 0.01,
+    ) -> AsyncIterator[Path]:
+        """Wait without blocking the event loop or creating an orphan lock thread."""
+        self._validate_wait(timeout_seconds, poll_seconds)
+        path = self.root / f"{self._safe_name(resource)}.lock"
+        deadline = time.monotonic() + timeout_seconds
+        with path.open("a+", encoding="utf-8") as handle:
+            while time.monotonic() < deadline:
+                if self._try_lock(handle):
+                    with self._held(handle, resource):
+                        yield path
+                    return
+                await asyncio.sleep(max(0.0, min(poll_seconds, deadline - time.monotonic())))
+            raise ResourceLeaseTimeout(f"resource lease timed out: {resource}")

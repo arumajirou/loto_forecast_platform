@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# CPU-only local verification of the shared lease foundation (Issue #413).
+set -Eeuo pipefail
+umask 077
+if [[ $# != 2 ]]; then
+    echo 'usage: bash scripts/harness/verify_shared_gpu_lease.sh EXPECTED_SHA ABSOLUTE_PYTHON' >&2
+    exit 2
+fi
+EXPECTED=$1
+PY=$2
+[[ "$EXPECTED" =~ ^[0-9a-f]{40}$ && "$PY" = /* && -x "$PY" ]]
+ROOT=$(git rev-parse --show-toplevel)
+cd "$ROOT"
+[[ $(git rev-parse HEAD) == "$EXPECTED" ]]
+[[ -z $(git status --porcelain --untracked-files=normal) ]]
+OUT=$(mktemp -d "${TMPDIR:-/tmp}/loto-shared-lease-XXXXXXXX")
+[[ "$OUT" != "$ROOT"/* ]]
+finish() {
+    rc=$?
+    printf '%s\n' "$rc" > "$OUT/exitcode.txt"
+    (cd "$OUT" && sha256sum *.log *.exit head.txt exitcode.txt > SHA256SUMS) || true
+    printf '\nRUN_DIR=%s\nEXIT_CODE=%s\n' "$OUT" "$rc"
+}
+trap finish EXIT
+printf '%s\n' "$EXPECTED" > "$OUT/head.txt"
+export PYTHONPATH="$ROOT/src"
+export PYTHONDONTWRITEBYTECODE=1
+export CUDA_VISIBLE_DEVICES=""
+export XDG_STATE_HOME="$OUT/state"
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export RUFF_CACHE_DIR="$OUT/ruff-cache"
+mkdir -p "$XDG_STATE_HOME"
+SOURCES=(src/loto/harness/resources/admission.py src/loto/harness/resources/leases.py src/loto/harness/resources/scheduler.py)
+TESTS=(tests/harness/test_resources.py tests/harness/test_shared_admission.py tests/harness/test_admission_order.py)
+for path in "${SOURCES[@]}" "${TESTS[@]}"; do
+    git ls-files --error-unmatch "$path" >/dev/null
+    [[ $(git hash-object "$path") == $(git rev-parse "HEAD:$path") ]]
+done
+FAILED=0
+run() {
+    local name=$1 rc=0
+    shift
+    printf '\n=== %s ===\n' "$name"
+    timeout --kill-after=15s 1200s "$@" > "$OUT/$name.log" 2>&1 || rc=$?
+    printf '%s\n' "$rc" > "$OUT/$name.exit"
+    printf '%s EXIT_CODE=%s\n' "$name" "$rc"
+    if (( rc != 0 )); then FAILED=1; fi
+}
+run ruff "$PY" -m ruff check "${SOURCES[@]}" "${TESTS[@]}"
+run format "$PY" -m ruff format --check "${SOURCES[@]}" "${TESTS[@]}"
+run mypy "$PY" -m mypy --cache-dir "$OUT/mypy-cache" "${SOURCES[@]}"
+run pytest "$PY" -m pytest -q -p no:cacheprovider --basetemp "$OUT/pytest-tmp" "${TESTS[@]}"
+[[ $(git rev-parse HEAD) == "$EXPECTED" ]]
+[[ -z $(git status --porcelain --untracked-files=normal) ]]
+exit "$FAILED"
