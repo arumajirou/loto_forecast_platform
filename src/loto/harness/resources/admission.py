@@ -19,11 +19,21 @@ class SharedGpuAdmission(Generic[T]):
     """Hold the common GPU lock from admission through local release.
 
     This is a cooperating, same-user, same-state-root contract, not an OS GPU
-    sandbox or a parent/child delegation mechanism. Keep local scheduler
+    sandbox. Explicit direct-child delegation is opt-in. Keep local scheduler
     policies and VRAM reservation accounting intact.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self, *, delegated_fd: int | None = None, delegated_parent_pid: int | None = None
+    ) -> None:
+        if (delegated_fd is None) != (delegated_parent_pid is None):
+            raise ValueError("delegation requires both the inherited FD and parent PID")
+        if delegated_fd is not None and delegated_fd < 3:
+            raise ValueError("invalid delegated FD")
+        if delegated_parent_pid is not None and delegated_parent_pid <= 1:
+            raise ValueError("invalid delegation parent PID")
+        self._delegated_fd = delegated_fd
+        self._delegated_parent_pid = delegated_parent_pid
         self._pid = os.getpid()
         self._guard = threading.Lock()
         self._active: dict[int, tuple[T, ExitStack]] = {}
@@ -76,7 +86,20 @@ class SharedGpuAdmission(Generic[T]):
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("shared GPU admission deadline elapsed")
-                stack.enter_context(manager.acquire("gpu:0", timeout_seconds=remaining))
+                if self._delegated_fd is None:
+                    stack.enter_context(manager.acquire("gpu:0", timeout_seconds=remaining))
+                else:
+                    from loto.harness.resources.delegation import delegated_gpu_slot
+
+                    assert self._delegated_parent_pid is not None
+                    stack.enter_context(
+                        delegated_gpu_slot(
+                            manager.root,
+                            self._delegated_fd,
+                            parent_pid=self._delegated_parent_pid,
+                            timeout_seconds=remaining,
+                        )
+                    )
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError("local admission deadline elapsed")

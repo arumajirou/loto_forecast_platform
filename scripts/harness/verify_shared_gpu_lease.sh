@@ -32,6 +32,7 @@ export RUFF_CACHE_DIR="$OUT/ruff-cache"
 mkdir -p "$XDG_STATE_HOME"
 SOURCES=(
     src/loto/harness/resources/admission.py
+    src/loto/harness/resources/delegation.py
     src/loto/harness/resources/leases.py
     src/loto/harness/resources/scheduler.py
     src/loto/probabilistic/resources.py
@@ -45,6 +46,7 @@ SOURCES=(
 TESTS=(
     tests/harness/test_resources.py
     tests/harness/test_shared_admission.py
+    tests/harness/test_gpu_lease_delegation.py
     tests/harness/test_admission_order.py
     tests/harness/test_probabilistic_shared_lease.py
     tests/probabilistic/test_resource_dispatcher.py
