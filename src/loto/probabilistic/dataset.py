@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +55,8 @@ def _resolve_columns(frame: pd.DataFrame, geometry: GameGeometry) -> list[str]:
             ]
         )
     lower_map = {str(col).lower(): str(col) for col in frame.columns}
+    if len(lower_map) != len(frame.columns):
+        raise ValueError("ambiguous case-insensitive column names")
     for group in candidates:
         resolved = [lower_map.get(col.lower()) for col in group]
         if all(resolved):
@@ -70,11 +74,37 @@ def _resolve_columns(frame: pd.DataFrame, geometry: GameGeometry) -> list[str]:
 
 def _resolve_named_columns(frame: pd.DataFrame, names: Sequence[str]) -> list[str]:
     lower_map = {str(col).lower(): str(col) for col in frame.columns}
+    if len(lower_map) != len(frame.columns):
+        raise ValueError("ambiguous case-insensitive column names")
     resolved = [lower_map.get(str(name).lower()) for name in names]
     if not all(resolved):
         missing = [name for name, value in zip(names, resolved, strict=True) if value is None]
         raise ValueError(f"draw order columns are missing: {missing}")
     return [str(value) for value in resolved]
+
+
+def _validated_integer_matrix(frame: pd.DataFrame, geometry: GameGeometry) -> np.ndarray:
+    """Validate exact integer values and bounds before any integer conversion."""
+    result = np.empty(frame.shape, dtype=int)
+    for index, value in np.ndenumerate(frame.to_numpy(dtype=object)):
+        if isinstance(value, (bool, np.bool_)) or not isinstance(
+            value, (int, float, np.integer, np.floating, Decimal, str)
+        ):
+            raise ValueError(f"invalid result integer at {index}")
+        if isinstance(value, str) and not re.fullmatch(r"[+-]?\d+(?:\.\d+)?", value.strip()):
+            raise ValueError(f"invalid result integer at {index}")
+        try:
+            number = Decimal(str(value).strip())
+        except InvalidOperation as exc:
+            raise ValueError(f"invalid result integer at {index}") from exc
+        if (
+            not number.is_finite()
+            or not geometry.value_min <= number <= geometry.value_max
+            or number != number.to_integral_value()
+        ):
+            raise ValueError(f"invalid result integer or out-of-range value at {index}")
+        result[index] = int(number)
+    return result
 
 
 def _candidate_indicator(values: np.ndarray, geometry: GameGeometry) -> np.ndarray:
@@ -97,7 +127,7 @@ def _validated_draw_order(
     if len(columns) != geometry.positions:
         raise ValueError(f"draw order requires {geometry.positions} columns, got {len(columns)}")
     resolved = _resolve_named_columns(frame, columns)
-    ordered = frame[resolved].to_numpy(dtype=int)
+    ordered = _validated_integer_matrix(frame[resolved], geometry)
     for index, (ordered_row, sorted_row) in enumerate(zip(ordered, values, strict=True)):
         if len(set(ordered_row.tolist())) != geometry.positions:
             raise ValueError(f"draw order row {index} contains duplicates")
@@ -142,7 +172,7 @@ def bundle_from_frame(
     target = frame[columns].copy()
     if target.isna().any().any():
         raise ValueError("target columns contain nulls")
-    values = target.to_numpy(dtype=int)
+    values = _validated_integer_matrix(target, geometry)
     for row in values:
         geometry.validate_outcome(row.tolist())
 
