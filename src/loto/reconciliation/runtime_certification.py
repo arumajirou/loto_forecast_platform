@@ -69,10 +69,8 @@ class RuntimeCertificationConfig(BaseModel):
             raise ValueError("games must not contain duplicates")
         for game in games:
             geometry = geometry_for(game)
-            if geometry.family != "select":
-                raise ValueError(
-                    f"{game}: HierarchicalForecast number hierarchy requires select family"
-                )
+            if geometry.family == "digits":
+                raise ValueError(f"{game}: number hierarchy requires select family or sections")
         return games
 
 
@@ -278,7 +276,7 @@ def _build_inputs(
     actuals = hierarchy.summing_matrix @ actual_bottom
     fitted = actuals + rng.normal(0.0, 0.05, size=actuals.shape)
 
-    evidence = {
+    evidence: dict[str, object] = {
         "base_forecasts": _array_evidence(base),
         "insample_actuals": _array_evidence(actuals),
         "insample_forecasts": _array_evidence(fitted),
@@ -346,7 +344,7 @@ def _run_case(
     config: RuntimeCertificationConfig,
     installed_version: str,
 ) -> dict[str, object]:
-    kwargs: dict[str, object] = {}
+    kwargs: dict[str, Any] = {}
     if method == "ERM":
         kwargs["insample_actuals"] = inputs.actuals
         kwargs["insample_forecasts"] = inputs.fitted

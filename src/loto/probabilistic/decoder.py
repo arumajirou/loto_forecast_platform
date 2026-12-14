@@ -20,6 +20,14 @@ def _validate_positional_probabilities(
 ) -> np.ndarray:
     probs = np.asarray(probabilities, dtype=float)
     expected = (geometry.positions, geometry.universe_size)
+    if geometry.family == "sections":
+        mask = np.array([geometry.candidate_mask(i) for i in range(geometry.positions)])
+        if probs.shape == (geometry.positions, geometry.slot_width):
+            dense = np.zeros(expected)
+            dense[mask] = probs.ravel()
+            probs = dense
+        elif probs.shape == expected and np.any(probs[~mask] != 0):
+            raise ValueError("probability outside section")
     if probs.shape != expected:
         raise ValueError(f"expected {expected}, got {probs.shape}")
     if not np.isfinite(probs).all():
@@ -27,7 +35,7 @@ def _validate_positional_probabilities(
     if np.any(probs < 0):
         raise ValueError("probabilities must be non-negative")
     totals = probs.sum(axis=1)
-    if np.any(totals <= 0):
+    if not np.isfinite(totals).all() or np.any(totals <= 0):
         raise ValueError("each positional probability row must have positive mass")
     return probs / totals[:, None]
 
@@ -45,11 +53,13 @@ def build_within_tau_utility(
     callers may provide probability masses that are proportional rather than exactly summing to
     one, but negative/non-finite/zero-mass rows are rejected.
     """
-    if tau < 0:
+    if type(tau) is not int or tau < 0:
         raise ValueError("tau must be >= 0")
     probs = _validate_positional_probabilities(probabilities, geometry)
+    width = geometry.universe_size
+    tau = min(tau, width - 1)
     kernel = np.ones(2 * tau + 1, dtype=float)
-    return np.vstack([np.convolve(row, kernel, mode="same") for row in probs])
+    return np.vstack([np.convolve(row, kernel, mode="full")[tau : tau + width] for row in probs])
 
 
 def _decode_increasing_additive(scores: np.ndarray, geometry: GameGeometry) -> list[int]:
@@ -98,6 +108,25 @@ def decode_select_distribution(
     ``MAP`` preserves the existing maximum-log-probability constrained decode.
     ``WITHIN_TAU`` maximises expected positional Hit@±``tau`` while keeping the output legal.
     """
+    if geometry.family == "sections":
+        probs = _validate_positional_probabilities(probabilities, geometry)
+        scores = (
+            probs
+            if DecodeObjective(objective) == DecodeObjective.MAP
+            else build_within_tau_utility(probs, geometry, tau=tau)
+        )
+        domain = np.array(geometry.values)
+        result = []
+        for i, row in enumerate(scores):
+            # Fixed tie break by expected squared error, then numerical order.
+            values = np.array(geometry.slot_values(i))
+            utilities = row[values - geometry.value_min]
+            # Limit tolerance to accumulation noise. Zero never ties a positive MAP.
+            eps = 8 * np.finfo(float).eps
+            best = values[np.isclose(utilities, utilities.max(), rtol=eps, atol=0)]
+            mse = ((best[:, None] - domain) ** 2) @ probs[i]
+            result.append(int(best[np.isclose(mse, mse.min(), rtol=eps, atol=0)][0]))
+        return result
     if geometry.family != "select":
         raise ValueError("decode_select_distribution requires a select-family geometry")
     resolved = DecodeObjective(objective)
@@ -139,6 +168,8 @@ def decode_select_positions(probabilities: np.ndarray, geometry: GameGeometry) -
     :func:`decode_select_distribution` with ``objective=\"within_tau\"`` for Hit@±tau decoding.
     """
     probs = np.asarray(probabilities, dtype=float)
+    if geometry.family == "sections":
+        return decode_select_distribution(probs, geometry)
     if probs.shape != (geometry.positions, geometry.universe_size):
         # Candidate inclusion distribution: select the top-k candidates. This compatibility path
         # is intentionally left unchanged and is not a positional Hit@±tau decoder.

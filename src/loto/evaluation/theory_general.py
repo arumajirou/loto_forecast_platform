@@ -8,7 +8,7 @@ For ``select`` games the ``p``-th smallest of ``k`` values drawn without replace
 which is exact in :class:`fractions.Fraction` arithmetic. For ``digits`` games each slot is
 independent uniform on ``0..9``, so the pmf is flat and every bound is closed-form.
 
-Three bounds are reported per game because they are *not* simultaneously attainable:
+For sections, each slot is uniform on its own interval. Three bounds are reported:
 
 ``median``   minimises expected absolute error per slot (the MAE floor)
 ``mean``     minimises expected squared error per slot (the MSE floor)
@@ -35,6 +35,14 @@ __all__ = [
 
 def position_pmf(geometry: GameGeometry) -> dict[int, dict[int, Fraction]]:
     """Exact per-slot pmf. Keys are 1-based slots; inner keys are game values."""
+    if geometry.family == "sections":
+        return {
+            i + 1: {
+                v: Fraction(int(ok), geometry.slot_width)
+                for v, ok in zip(geometry.values, geometry.candidate_mask(i), strict=True)
+            }
+            for i in range(geometry.positions)
+        }
     if geometry.family == "digits":
         uniform = Fraction(1, geometry.universe_size)
         return {
@@ -57,15 +65,17 @@ def position_pmf(geometry: GameGeometry) -> dict[int, dict[int, Fraction]]:
 
 
 def _mae(row: dict[int, Fraction], center: int) -> Fraction:
-    return sum(p * abs(v - center) for v, p in row.items())
+    return sum((p * abs(v - center) for v, p in row.items()), Fraction(0))
 
 
 def _mse(row: dict[int, Fraction], center: int) -> Fraction:
-    return sum(p * (v - center) ** 2 for v, p in row.items())
+    return sum((p * (v - center) ** 2 for v, p in row.items()), Fraction(0))
 
 
 def _window(row: dict[int, Fraction], center: int, tau: int) -> Fraction:
-    return sum(row.get(v, Fraction(0)) for v in range(center - tau, center + tau + 1))
+    return sum(
+        (row.get(v, Fraction(0)) for v in range(center - tau, center + tau + 1)), Fraction(0)
+    )
 
 
 @dataclass(frozen=True)
@@ -97,9 +107,19 @@ class TheoryBounds:
     legal_tau: bool
     single_ticket_probability: float
 
+    @property
+    def rmse_floor(self) -> float:
+        return self.mse_floor**0.5
+
+    @property
+    def all_positions_within_tau(self) -> float | None:
+        return None if self.family == "select" else self.within_tau_ceiling**self.positions
+
     def to_dict(self) -> dict[str, object]:
         return {
             "game": self.game,
+            "rmse_floor": self.rmse_floor,
+            "all_positions_within_tau": self.all_positions_within_tau,
             "family": self.family,
             "positions": self.positions,
             "universe_size": self.universe_size,
@@ -137,7 +157,7 @@ def theoretical_bounds(game: str | GameGeometry, tau: int = 1) -> TheoryBounds:
 
     for slot in range(1, geometry.positions + 1):
         row = pmf[slot]
-        values = sorted(row)
+        values = sorted(v for v in row if row[v])
 
         cumulative = Fraction(0)
         median = values[-1]
@@ -166,7 +186,7 @@ def theoretical_bounds(game: str | GameGeometry, tau: int = 1) -> TheoryBounds:
     expected_hits = (
         geometry.positions**2 / geometry.universe_size
         if geometry.family == "select"
-        else geometry.positions / geometry.universe_size
+        else geometry.positions / geometry.slot_width
     )
     return TheoryBounds(
         game=geometry.key,

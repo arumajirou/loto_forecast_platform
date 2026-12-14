@@ -1,5 +1,7 @@
 """End-to-end research run: every stage wired, every game supported."""
 
+from typing import Any
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -18,7 +20,9 @@ def _synthetic(game: str, n: int = 220, seed: int = 7) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     rows = []
     for i in range(n):
-        if g.family == "select":
+        if g.family == "sections":
+            v = [int(rng.choice(g.slot_values(j))) for j in range(g.positions)]
+        elif g.family == "select":
             v = sorted(
                 rng.choice(
                     np.arange(g.value_min, g.value_max + 1), size=g.positions, replace=False
@@ -31,7 +35,7 @@ def _synthetic(game: str, n: int = 220, seed: int = 7) -> pd.DataFrame:
 
 
 def _cfg(game: str, **kw) -> ResearchConfig:
-    base = dict(
+    base: dict[str, Any] = dict(
         game=game,
         folds=4,
         test_size=10,

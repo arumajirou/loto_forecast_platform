@@ -94,8 +94,8 @@ class Hierarchy:
 
 def build_number_hierarchy(geometry: GameGeometry) -> Hierarchy:
     """Total -> parity -> decade -> individual number, for a ``select`` game."""
-    if geometry.family != "select":
-        raise ValueError("number hierarchy is defined for select-family games only")
+    if geometry.family == "digits":
+        raise ValueError("number hierarchy is defined for select-family or section games only")
     values = list(geometry.values)
     n = len(values)
 
@@ -137,7 +137,7 @@ def _projection(hierarchy: Hierarchy, method: str, residuals: np.ndarray | None)
         p[:, 0] = 1.0 / n_bottom
         return p
     if method == "ols":
-        w_inv = np.eye(hierarchy.n_total)
+        w_inv: np.ndarray = np.eye(hierarchy.n_total)
     elif method == "wls_struct":
         w_inv = np.diag(1.0 / s.sum(axis=1))
     elif method == "mint_shrink":
