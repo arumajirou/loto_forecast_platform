@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "document_version": "4.1",
+  "status_snapshot": "4.3",
+  "date": "2026-11-28",
+  "repository": "arumajirou/loto_forecast_platform",
+  "branch": "docs/unified-platform-design-v41",
+  "base_commit": "8af95b2be18280589cbbb13aa1fc32dfb793767c",
+  "scope": "documentation only",
+  "source_documents": [
+    {
+      "path": "BASIC_DESIGN.md",
+      "document_id": "LOTO-BD-041"
+    },
+    {
+      "path": "DETAILED_DESIGN.md",
+      "document_id": "LOTO-DD-041"
+    },
+    {
+      "path": "IMPLEMENTATION_PLAN.md",
+      "document_id": "LOTO-IP-041"
+    },
+    {
+      "path": "TEST_PLAN.md",
+      "document_id": "LOTO-QA-041"
+    }
+  ],
+  "public_edit": {
+    "BASIC_DESIGN.md": [
+      "非公開監査先の識別情報",
+      "非公開研究先の識別情報",
+      "内部revision・証跡・旧進捗",
+      "非公開リンク"
+    ],
+    "DETAILED_DESIGN.md": [
+      "旧進捗",
+      "非公開DB識別子・件数",
+      "研究資産件数"
+    ],
+    "IMPLEMENTATION_PLAN.md": [
+      "内部スクリプトHash・ローカル情報",
+      "非公開研究件数",
+      "旧進捗・非公開証跡"
+    ],
+    "TEST_PLAN.md": [
+      "ローカルパス・旧障害ログ",
+      "非公開証跡・旧進捗"
+    ]
+  },
+  "files": [
+    {
+      "path": "BASIC_DESIGN.md",
+      "bytes": 5748,
+      "sha256": "d33af71090973e5ef0d93399a2b94a1f208bc5425bb6f0c5e62e569cae954b8d"
+    },
+    {
+      "path": "DETAILED_DESIGN.md",
+      "bytes": 8782,
+      "sha256": "5668c5db3eeb84631dc35030185124a1cb1fa2a88d3c373a46f60c66c78c3dbd"
+    },
+    {
+      "path": "IMPLEMENTATION_PLAN.md",
+      "bytes": 6853,
+      "sha256": "aca2e575ed112944d55830132c3e14622f392533e81a7e09c46bea88df22ce89"
+    },
+    {
+      "path": "TEST_PLAN.md",
+      "bytes": 5636,
+      "sha256": "72b1ff856eef42c14a35d56a2a49373ecb4f1aecbcc221a9c11f92ae6ca086a9"
+    },
+    {
+      "path": "README.md",
+      "bytes": 1671,
+      "sha256": "3309b8371651586f11b6b28a9916a54714da0707af67e491aaf3d71810fd1813"
+    },
+    {
+      "path": "CURRENT_STATUS.md",
+      "bytes": 1628,
+      "sha256": "7c11d89c03a260ff8719e0d70cc0491e47d6d7bc81224787592c9f24351a4be2"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "bytes": 666,
+      "sha256": "9ef26864a31e3cc618f4399efbc29975ce780566943b1a2069d6067660feee54"
+    }
+  ],
+  "integrity": "SHA256SUMS includes manifest and seven Markdown files; self excluded",
+  "verification": "static content review and supplemental secret pattern screening; no dedicated scanner or application test executed",
+  "formal_acceptance": "0/48 (reported, unchanged)"
+}
