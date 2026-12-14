@@ -19,7 +19,7 @@ concurrency:
 jobs:
   test:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: [self-hosted, Linux, X64, loto-ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 120
 
     defaults:
@@ -31,13 +31,13 @@ jobs:
       UV_PYTHON: "3.13"
 
     steps:
-      - name: Verify expected self-hosted runner
+      - name: Verify expected hosted Linux runner
         run: |
           set -Eeuo pipefail
           echo "runner_name=$RUNNER_NAME"
           echo "runner_os=$RUNNER_OS"
           echo "runner_arch=$RUNNER_ARCH"
-          test "$RUNNER_NAME" = "az-loto-gpu"
+          test "$RUNNER_ENVIRONMENT" = "github-hosted"
           test "$RUNNER_OS" = "Linux"
           test "$RUNNER_ARCH" = "X64"
 

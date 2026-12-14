@@ -47,6 +47,10 @@ jobs:
       LOTO_REQUIRE_REAL_PARAMETER_ADAPTERS: "1"
 
     steps:
+      - name: Verify GitHub-hosted runner
+        shell: bash
+        run: test "$RUNNER_ENVIRONMENT" = "github-hosted"
+
       - name: Checkout focused paths without persistent credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         env:

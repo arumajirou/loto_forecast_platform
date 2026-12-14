@@ -24,7 +24,7 @@ jobs:
   verify:
     name: Snapshot and fail-closed contract
     if: ${{ github.actor == github.repository_owner }}
-    runs-on: [self-hosted, Linux, X64, loto-ci]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
 
     defaults:
@@ -36,10 +36,10 @@ jobs:
       UV_PYTHON: "3.13"
 
     steps:
-      - name: Verify expected self-hosted runner
+      - name: Verify expected hosted Linux runner
         run: |
           set -Eeuo pipefail
-          test "$RUNNER_NAME" = "az-loto-gpu"
+          test "$RUNNER_ENVIRONMENT" = "github-hosted"
           test "$RUNNER_OS" = "Linux"
           test "$RUNNER_ARCH" = "X64"
 
