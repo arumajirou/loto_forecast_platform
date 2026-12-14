@@ -46,14 +46,32 @@ class EngineeringLoop:
 
         async def execute(phase: LoopPhase, callback: PhaseCallback) -> dict:
             nonlocal sequence
-            payload = await callback(task, iteration)
+            try:
+                raw = await callback(task, iteration)
+                if not isinstance(raw, dict):
+                    raise ValueError("callback must return a mapping")
+                payload = dict(raw)
+                explicit_ok = payload.get("ok") is True
+                status = HarnessStatus(
+                    payload.get(
+                        "status", HarnessStatus.VERIFIED if explicit_ok else HarnessStatus.FAILED
+                    )
+                )
+                evidence = payload.get("evidence")
+                if evidence is not None and not isinstance(evidence, dict):
+                    raise ValueError("callback evidence must be a mapping")
+                payload["ok"] = explicit_ok and status == HarnessStatus.VERIFIED
+                if not payload["ok"] and status == HarnessStatus.VERIFIED:
+                    status = HarnessStatus.FAILED
+            except Exception as exc:
+                # Exception details may contain sensitive command or provider data.
+                status = HarnessStatus.FAILED
+                payload = {
+                    "ok": False,
+                    "summary": f"{phase.value} callback failed: {type(exc).__name__}",
+                    "failure_signature": f"{phase.value}:{type(exc).__name__}",
+                }
             sequence += 1
-            status_value = payload.get("status", HarnessStatus.VERIFIED)
-            status = (
-                status_value
-                if isinstance(status_value, HarnessStatus)
-                else HarnessStatus(str(status_value))
-            )
             events.append(
                 LoopEvent(
                     sequence=sequence,
@@ -65,6 +83,20 @@ class EngineeringLoop:
             )
             return payload
 
+        async def fail_after_change(signature: str | None = None) -> LoopResult:
+            state.transition(LoopPhase.ROLLBACK)
+            rollback = await execute(LoopPhase.ROLLBACK, self.callbacks.rollback)
+            if rollback.get("ok") is not True:
+                state.transition(LoopPhase.FAILED)
+            return LoopResult(
+                task_id=task.task_id,
+                status=HarnessStatus.FAILED,
+                final_phase=state.phase,
+                iterations=iteration,
+                events=events,
+                failure_signature=signature,
+            )
+
         for phase, callback in [
             (LoopPhase.OBSERVE, self.callbacks.observe),
             (LoopPhase.DIAGNOSE, self.callbacks.diagnose),
@@ -74,7 +106,7 @@ class EngineeringLoop:
             if state.phase != phase:
                 state.transition(phase)
             payload = await execute(phase, callback)
-            if payload.get("ok", True) is not True:
+            if payload.get("ok") is not True:
                 return LoopResult(
                     task_id=task.task_id,
                     status=HarnessStatus.FAILED,
@@ -95,17 +127,8 @@ class EngineeringLoop:
                 raise LoopLimitReached("wall-clock limit reached")
             iteration += 1
             change = await execute(LoopPhase.CHANGE, self.callbacks.change)
-            if change.get("ok", True) is not True:
-                state.transition(LoopPhase.ROLLBACK)
-                await execute(LoopPhase.ROLLBACK, self.callbacks.rollback)
-                return LoopResult(
-                    task_id=task.task_id,
-                    status=HarnessStatus.FAILED,
-                    final_phase=LoopPhase.ROLLBACK,
-                    iterations=iteration,
-                    events=events,
-                    failure_signature=change.get("failure_signature"),
-                )
+            if change.get("ok") is not True:
+                return await fail_after_change(str(change.get("failure_signature") or "") or None)
 
             state.transition(LoopPhase.LOCAL_TEST)
             test = await execute(LoopPhase.LOCAL_TEST, self.callbacks.local_test)
@@ -114,16 +137,7 @@ class EngineeringLoop:
                 signatures[signature] += 1
             if test.get("ok", False) is not True:
                 if signature and signatures[signature] >= task.limits.max_same_failure_repeats:
-                    state.transition(LoopPhase.ROLLBACK)
-                    await execute(LoopPhase.ROLLBACK, self.callbacks.rollback)
-                    return LoopResult(
-                        task_id=task.task_id,
-                        status=HarnessStatus.FAILED,
-                        final_phase=LoopPhase.ROLLBACK,
-                        iterations=iteration,
-                        events=events,
-                        failure_signature=signature,
-                    )
+                    return await fail_after_change(signature)
                 state.transition(LoopPhase.REPAIR)
                 sequence += 1
                 events.append(
@@ -139,7 +153,9 @@ class EngineeringLoop:
                 continue
 
             state.transition(LoopPhase.MEASURE)
-            await execute(LoopPhase.MEASURE, self.callbacks.measure)
+            measure = await execute(LoopPhase.MEASURE, self.callbacks.measure)
+            if measure.get("ok") is not True:
+                return await fail_after_change(str(measure.get("failure_signature") or "") or None)
             state.transition(LoopPhase.REVIEW)
             review = await execute(LoopPhase.REVIEW, self.callbacks.review)
             if review.get("ok", False) is not True:
@@ -188,12 +204,4 @@ class EngineeringLoop:
             )
             state.transition(LoopPhase.CHANGE)
 
-        state.transition(LoopPhase.ROLLBACK)
-        await execute(LoopPhase.ROLLBACK, self.callbacks.rollback)
-        return LoopResult(
-            task_id=task.task_id,
-            status=HarnessStatus.FAILED,
-            final_phase=LoopPhase.ROLLBACK,
-            iterations=iteration,
-            events=events,
-        )
+        return await fail_after_change()
