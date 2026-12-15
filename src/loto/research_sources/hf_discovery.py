@@ -1,4 +1,5 @@
 """Adapt existing HF audit reports into non-executable research candidates."""
+
 from __future__ import annotations
 
 import re
@@ -19,7 +20,8 @@ class HFCandidate:
 
 
 def candidates_from_audit(
-    report: dict[str, Any], registry: ResearchSourceRegistry,
+    report: dict[str, Any],
+    registry: ResearchSourceRegistry,
 ) -> tuple[HFCandidate, ...]:
     """Consume audit_hf_models.py schema v1; do not load or fetch model weights."""
     if report.get("schema_version") != 1 or report.get("status") != "PASS":
@@ -27,9 +29,12 @@ def candidates_from_audit(
     rows = report.get("results")
     if not isinstance(rows, list) or not rows or len(rows) > 60:
         raise ValueError("invalid audit result count")
-    if (report.get("expected_models") != len(rows)
+    if (
+        report.get("expected_models") != len(rows)
         or report.get("audited_models") != len(rows)
-        or report.get("failed_models") != 0 or report.get("errors") != []):
+        or report.get("failed_models") != 0
+        or report.get("errors") != []
+    ):
         raise ValueError("inconsistent audit summary")
     existing: dict[SourceKey, set[str]] = {}
     for record in registry.records:
@@ -60,8 +65,12 @@ def candidates_from_audit(
             relation = "EXISTING_REVISION"
         else:
             relation = "NEW_REVISION"
-        blockers = ["LICENSE_REVIEW_REQUIRED", "RUNTIME_NOT_CERTIFIED",
-                    "CAPABILITY_NOT_CERTIFIED", "ARTIFACT_HASH_NOT_VERIFIED"]
+        blockers = [
+            "LICENSE_REVIEW_REQUIRED",
+            "RUNTIME_NOT_CERTIFIED",
+            "CAPABILITY_NOT_CERTIFIED",
+            "ARTIFACT_HASH_NOT_VERIFIED",
+        ]
         for name in ("private", "gated_required", "disabled", "trust_remote_code_candidate"):
             if row.get(name) is not False:
                 blockers.append(name.upper() + "_REVIEW_REQUIRED")

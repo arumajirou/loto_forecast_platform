@@ -1,4 +1,5 @@
 """Durable bounded discovery steps; caller supplies a private single-writer directory."""
+
 from __future__ import annotations
 
 import json
@@ -76,10 +77,15 @@ def advance_discovery(
         if expected_digest is not None:
             raise ValueError("checkpoint missing")
         state = {
-            "manifest": manifest, "visited": [], "failures": [],
-            "pending": [{"key": key, "depth": 0, "attempts": 0, "retry_at": 0.0}
-                        for key in seed_records],
-            "status": "READY", "truncated": False, "requests": 0,
+            "manifest": manifest,
+            "visited": [],
+            "failures": [],
+            "pending": [
+                {"key": key, "depth": 0, "attempts": 0, "retry_at": 0.0} for key in seed_records
+            ],
+            "status": "READY",
+            "truncated": False,
+            "requests": 0,
         }
     pending = state["pending"]
     visited = state["visited"]
@@ -122,13 +128,23 @@ def advance_discovery(
             for child_record in children:
                 if child_record not in scheduled:
                     scheduled.append(child_record)
-                    pending.append({"key": child_record, "depth": item["depth"] + 1,
-                                    "attempts": 0, "retry_at": 0.0})
+                    pending.append(
+                        {
+                            "key": child_record,
+                            "depth": item["depth"] + 1,
+                            "attempts": 0,
+                            "retry_at": 0.0,
+                        }
+                    )
     visited.append(item["key"])
     pending.pop(0)
     state["status"] = (
-        "SOURCE_BUDGET" if pending and len(visited) >= budget.max_sources
-        else "READY" if pending else "EXPANSION_LIMIT" if state["truncated"]
+        "SOURCE_BUDGET"
+        if pending and len(visited) >= budget.max_sources
+        else "READY"
+        if pending
+        else "EXPANSION_LIMIT"
+        if state["truncated"]
         else "EXHAUSTED"
     )
     return state, _save(path, state)

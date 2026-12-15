@@ -1,4 +1,5 @@
 """Bounded, deterministic research traversal; discovery never certifies runtime."""
+
 from __future__ import annotations
 
 import re
@@ -45,8 +46,11 @@ class DiscoveryBudget:
     max_experiments: int = 12
 
     def __post_init__(self) -> None:
-        for value, limit in ((self.max_depth, 3), (self.max_sources, 60),
-                             (self.max_experiments, 12)):
+        for value, limit in (
+            (self.max_depth, 3),
+            (self.max_sources, 60),
+            (self.max_experiments, 12),
+        ):
             if type(value) is not int or not 1 <= value <= limit:
                 raise ValueError("research budget exceeds policy")
 

@@ -17,7 +17,10 @@ def test_resume_and_deduplication(tmp_path: Path) -> None:
     state, digest = advance_discovery(path, (SEED,), lambda _: [child, child, SEED])
     assert len(state["pending"]) == 1
     state, _ = advance_discovery(
-        path, (SEED,), lambda _: [SEED], expected_digest=digest,
+        path,
+        (SEED,),
+        lambda _: [SEED],
+        expected_digest=digest,
     )
     assert len(state["visited"]) == 2
     assert state["status"] == "EXHAUSTED"
@@ -31,15 +34,23 @@ def test_retry_budget_survives_resume(tmp_path: Path) -> None:
         calls.append(key)
         raise TransientDiscoveryError(10)
 
-    state, digest = advance_discovery(path, (SEED,), expand, now=lambda: 100.)
+    state, digest = advance_discovery(path, (SEED,), expand, now=lambda: 100.0)
     assert state["status"] == "RETRY_WAIT"
     state, digest = advance_discovery(
-        path, (SEED,), expand, expected_digest=digest, now=lambda: 105.,
+        path,
+        (SEED,),
+        expand,
+        expected_digest=digest,
+        now=lambda: 105.0,
     )
     assert len(calls) == 1
-    for moment in (110., 120.):
+    for moment in (110.0, 120.0):
         state, digest = advance_discovery(
-            path, (SEED,), expand, expected_digest=digest, now=lambda moment=moment: moment,
+            path,
+            (SEED,),
+            expand,
+            expected_digest=digest,
+            now=lambda moment=moment: moment,
         )
     assert len(calls) == state["requests"] == 3
     assert state["status"] == "EXHAUSTED"
@@ -68,11 +79,17 @@ def test_source_budget_survives_resume(tmp_path: Path) -> None:
     path = tmp_path / "cursor.json"
     budget = DiscoveryBudget(max_sources=1)
     state, digest = advance_discovery(
-        path, (SEED,), lambda _: [SourceKey("github", "fixture/child")], budget=budget,
+        path,
+        (SEED,),
+        lambda _: [SourceKey("github", "fixture/child")],
+        budget=budget,
     )
     assert state["status"] == "SOURCE_BUDGET"
     state, _ = advance_discovery(
-        path, (SEED,), lambda _: pytest.fail("budget exceeded"),
-        budget=budget, expected_digest=digest,
+        path,
+        (SEED,),
+        lambda _: pytest.fail("budget exceeded"),
+        budget=budget,
+        expected_digest=digest,
     )
     assert state["requests"] == 1
