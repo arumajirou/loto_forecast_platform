@@ -208,8 +208,9 @@ def bundle_from_frame(
             geometry=geometry,
         )
 
-    id_columns = [col for col in frame.columns
-                  if str(col).lower() in {"draw_no", "draw", "round", "id"}]
+    id_columns = [
+        col for col in frame.columns if str(col).lower() in {"draw_no", "draw", "round", "id"}
+    ]
     if len(id_columns) > 1:
         raise ValueError("ambiguous draw ID columns")
     if id_columns:
@@ -223,11 +224,18 @@ def bundle_from_frame(
             raise ValueError("duplicate draw ID")
     else:
         draw_ids = tuple(str(i + 1) for i in range(len(frame)))
-    version = data_version or f"{game}-frame-{stable_hash({
-        'values': values.tolist(), 'draw_ids': draw_ids,
-        'draw_order': draw_order.tolist() if draw_order is not None else None,
-        'draw_order_verified': draw_order_verified,
-    })}"
+    if data_version:
+        version = data_version
+    else:
+        frame_hash = stable_hash(
+            {
+                "values": values.tolist(),
+                "draw_ids": draw_ids,
+                "draw_order": draw_order.tolist() if draw_order is not None else None,
+                "draw_order_verified": draw_order_verified,
+            }
+        )
+        version = f"{game}-frame-{frame_hash}"
     feature_set_hash = stable_hash({"columns": columns, "rows": len(frame), "game": game})
     normalized = frame.copy()
     normalized = normalized.rename(
