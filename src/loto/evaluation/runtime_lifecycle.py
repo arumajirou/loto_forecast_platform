@@ -2,6 +2,7 @@
 
 Adapters are trusted in-process components, not a security sandbox.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -77,8 +78,10 @@ def execute_series(
     try:
         identity = adapter.load(manifest)
         if identity != RuntimeIdentity(
-            manifest.model_revision, manifest.device,
-            manifest.environment_hash, manifest.parameter_hash,
+            manifest.model_revision,
+            manifest.device,
+            manifest.environment_hash,
+            manifest.parameter_hash,
         ):
             raise ValueError("runtime identity mismatch")
         stages.append("LOADED")

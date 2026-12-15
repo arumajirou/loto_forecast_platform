@@ -1,4 +1,5 @@
 """Explicit single-series MLForecast CPU routes."""
+
 from __future__ import annotations
 
 import os
@@ -33,10 +34,13 @@ class MLForecastSeriesRuntime:
 
     @property
     def parameter_hash(self) -> str:
-        return canonical_sha256({
-            "model": self.spec.model_id, "lags": self.lags,
-            "params": self._params(),
-        })
+        return canonical_sha256(
+            {
+                "model": self.spec.model_id,
+                "lags": self.lags,
+                "params": self._params(),
+            }
+        )
 
     def _params(self) -> dict[str, Any]:
         params = dict(self.spec.default_params)
@@ -53,8 +57,12 @@ class MLForecastSeriesRuntime:
 
     def describe(self) -> RuntimeCapability:
         return RuntimeCapability(
-            self.spec.model_id, self.revision, tuple(known_games()),
-            ("univariate",), ("cpu",), 60,
+            self.spec.model_id,
+            self.revision,
+            tuple(known_games()),
+            ("univariate",),
+            ("cpu",),
+            60,
         )
 
     def load(self, manifest: RuntimeManifest) -> RuntimeIdentity:
@@ -80,20 +88,29 @@ class MLForecastSeriesRuntime:
         else:
             raise ValueError("catalog class mismatch")
         self._runtime = MLForecast(
-            models={self.spec.model_id: estimator}, freq=1,
-            lags=list(self.lags), num_threads=1,
+            models={self.spec.model_id: estimator},
+            freq=1,
+            lags=list(self.lags),
+            num_threads=1,
         )
         self._horizon = manifest.horizon
         return RuntimeIdentity(
-            self.revision, "cpu", self.environment_hash, self.parameter_hash,
+            self.revision,
+            "cpu",
+            self.environment_hash,
+            self.parameter_hash,
         )
 
     def fit(self, history: NDArray[np.float64]) -> None:
         if self._runtime is None or len(history) <= max(self.lags):
             raise ValueError("loaded model and sufficient history required")
-        frame = pd.DataFrame({
-            "unique_id": "series", "ds": np.arange(len(history)), "y": history,
-        })
+        frame = pd.DataFrame(
+            {
+                "unique_id": "series",
+                "ds": np.arange(len(history)),
+                "y": history,
+            }
+        )
         self._runtime.fit(frame)
         self._length = len(history)
 

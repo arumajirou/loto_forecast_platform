@@ -1,4 +1,5 @@
 """Single-series StatsForecast route using the existing catalog identities."""
+
 from __future__ import annotations
 
 import os
@@ -47,14 +48,18 @@ class StatsSeriesRuntime:
 
     @property
     def environment_hash(self) -> str:
-        return canonical_sha256({
-            name: version(name) for name in ("numpy", "pandas", "statsforecast")
-        })
+        return canonical_sha256(
+            {name: version(name) for name in ("numpy", "pandas", "statsforecast")}
+        )
 
     def describe(self) -> RuntimeCapability:
         return RuntimeCapability(
-            self.spec.model_id, self.revision, tuple(known_games()),
-            ("univariate",), ("cpu",), 60,
+            self.spec.model_id,
+            self.revision,
+            tuple(known_games()),
+            ("univariate",),
+            ("cpu",),
+            60,
         )
 
     def load(self, manifest: RuntimeManifest) -> RuntimeIdentity:
@@ -73,17 +78,22 @@ class StatsSeriesRuntime:
         self._runtime = StatsForecast(models=[model], freq=1, n_jobs=1)
         self._horizon = manifest.horizon
         return RuntimeIdentity(
-            self.revision, "cpu", self.environment_hash, self.parameter_hash,
+            self.revision,
+            "cpu",
+            self.environment_hash,
+            self.parameter_hash,
         )
 
     def fit(self, history: NDArray[np.float64]) -> None:
         if self._runtime is None or len(history) < 2:
             raise ValueError("loaded model and sufficient history required")
-        frame = pd.DataFrame({
-            "unique_id": "series",
-            "ds": np.arange(len(history), dtype=np.int64),
-            "y": history,
-        })
+        frame = pd.DataFrame(
+            {
+                "unique_id": "series",
+                "ds": np.arange(len(history), dtype=np.int64),
+                "y": history,
+            }
+        )
         self._runtime.fit(df=frame)
         self._length = len(history)
 

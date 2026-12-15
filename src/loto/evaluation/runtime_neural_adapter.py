@@ -1,4 +1,5 @@
 """CPU single-series NeuralForecast routes, without automatic model substitution."""
+
 from __future__ import annotations
 
 import os
@@ -32,7 +33,12 @@ class NeuralSeriesRuntime:
     """Fixed CPU configuration; AutoModels and multivariate models are excluded."""
 
     def __init__(
-        self, model_id: str, revision: str, *, input_size: int = 16, max_steps: int = 20,
+        self,
+        model_id: str,
+        revision: str,
+        *,
+        input_size: int = 16,
+        max_steps: int = 20,
     ):
         if model_id not in NEURAL_ROUTES:
             raise ValueError("unsupported NeuralForecast route")
@@ -60,24 +66,38 @@ class NeuralSeriesRuntime:
 
     @property
     def parameter_hash(self) -> str:
-        return canonical_sha256({
-            "model": self.spec.model_id, "defaults": self._effective_defaults(),
-            "input_size": self.input_size, "max_steps": self.max_steps,
-            "h": 1, "loss": "MAE", "accelerator": "cpu", "devices": 1,
-            "precision": "32-true", "val_size": 0,
-        })
+        return canonical_sha256(
+            {
+                "model": self.spec.model_id,
+                "defaults": self._effective_defaults(),
+                "input_size": self.input_size,
+                "max_steps": self.max_steps,
+                "h": 1,
+                "loss": "MAE",
+                "accelerator": "cpu",
+                "devices": 1,
+                "precision": "32-true",
+                "val_size": 0,
+            }
+        )
 
     @property
     def environment_hash(self) -> str:
-        return canonical_sha256({
-            name: version(name)
-            for name in ("numpy", "pandas", "torch", "neuralforecast", "pytorch-lightning")
-        })
+        return canonical_sha256(
+            {
+                name: version(name)
+                for name in ("numpy", "pandas", "torch", "neuralforecast", "pytorch-lightning")
+            }
+        )
 
     def describe(self) -> RuntimeCapability:
         return RuntimeCapability(
-            self.spec.model_id, self.revision, tuple(known_games()),
-            ("univariate",), ("cpu",), 1,
+            self.spec.model_id,
+            self.revision,
+            tuple(known_games()),
+            ("univariate",),
+            ("cpu",),
+            1,
         )
 
     def load(self, manifest: RuntimeManifest) -> RuntimeIdentity:
@@ -97,22 +117,37 @@ class NeuralSeriesRuntime:
         cls = getattr(import_module("neuralforecast.models"), self.spec.class_name)
         params = self._effective_defaults()
         params.update(
-            h=1, input_size=self.input_size, max_steps=self.max_steps,
-            loss=MAE(), random_seed=manifest.seed, accelerator="cpu", devices=1,
-            precision="32-true", early_stop_patience_steps=-1,
-            logger=False, enable_checkpointing=False, enable_progress_bar=False,
+            h=1,
+            input_size=self.input_size,
+            max_steps=self.max_steps,
+            loss=MAE(),
+            random_seed=manifest.seed,
+            accelerator="cpu",
+            devices=1,
+            precision="32-true",
+            early_stop_patience_steps=-1,
+            logger=False,
+            enable_checkpointing=False,
+            enable_progress_bar=False,
         )
         self._runtime = NeuralForecast(models=[cls(**params)], freq=1)
         return RuntimeIdentity(
-            self.revision, "cpu", self.environment_hash, self.parameter_hash,
+            self.revision,
+            "cpu",
+            self.environment_hash,
+            self.parameter_hash,
         )
 
     def fit(self, history: NDArray[np.float64]) -> None:
         if self._runtime is None or len(history) <= self.input_size:
             raise ValueError("loaded model and sufficient training history required")
-        frame = pd.DataFrame({
-            "unique_id": "series", "ds": np.arange(len(history)), "y": history,
-        })
+        frame = pd.DataFrame(
+            {
+                "unique_id": "series",
+                "ds": np.arange(len(history)),
+                "y": history,
+            }
+        )
         self._runtime.fit(df=frame, val_size=0)
         self._length = len(history)
 

@@ -1,4 +1,5 @@
 """Narrow CPU adapter reusing the existing sklearn RuntimeModel factory."""
+
 from __future__ import annotations
 
 import os
@@ -36,14 +37,18 @@ class RidgeLagRuntime:
 
     @property
     def environment_hash(self) -> str:
-        return canonical_sha256({
-            name: version(name) for name in ("numpy", "pandas", "scikit-learn")
-        })
+        return canonical_sha256(
+            {name: version(name) for name in ("numpy", "pandas", "scikit-learn")}
+        )
 
     def describe(self) -> RuntimeCapability:
         return RuntimeCapability(
-            "ridge-position", self.revision, tuple(known_games()),
-            ("univariate",), ("cpu",), 1,
+            "ridge-position",
+            self.revision,
+            tuple(known_games()),
+            ("univariate",),
+            ("cpu",),
+            1,
         )
 
     def load(self, manifest: RuntimeManifest) -> RuntimeIdentity:
@@ -58,7 +63,10 @@ class RidgeLagRuntime:
             raise RuntimeError("expected Ridge factory route unavailable")
         self._runtime = RuntimeModel(spec, {"alpha": self.alpha}, seed=manifest.seed)
         return RuntimeIdentity(
-            self.revision, "cpu", self.environment_hash, self.parameter_hash,
+            self.revision,
+            "cpu",
+            self.environment_hash,
+            self.parameter_hash,
         )
 
     def fit(self, history: NDArray[np.float64]) -> None:
@@ -69,7 +77,7 @@ class RidgeLagRuntime:
         windows = np.lib.stride_tricks.sliding_window_view(history, self.lag + 1)
         columns = [f"lag_{i}" for i in range(self.lag)]
         self._runtime.fit_position(pd.DataFrame(windows[:, :-1], columns=columns), windows[:, -1])
-        self._query = pd.DataFrame(history[-self.lag:].reshape(1, -1), columns=columns)
+        self._query = pd.DataFrame(history[-self.lag :].reshape(1, -1), columns=columns)
 
     def predict(self, horizon: int) -> NDArray[np.float64]:
         if horizon != 1 or self._runtime is None or self._query is None:

@@ -1,4 +1,5 @@
 """Fixed identity for a single development-only forecast execution."""
+
 from __future__ import annotations
 
 import re

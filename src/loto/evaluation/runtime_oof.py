@@ -3,6 +3,7 @@
 The caller supplies trusted chronological training slices and an actual reader.
 This is an orchestration contract, not independent data-access attestation.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -48,9 +49,20 @@ def evaluate_paired_oof(
         raise ValueError("empty OOF inventory")
     first = steps[0].manifest
     identity_fields = (
-        "game", "series_id", "model_id", "model_revision", "dataset",
-        "protocol_hash", "feature_hash", "environment_hash", "parameter_hash",
-        "git_commit", "mode", "development_rows", "device", "seed",
+        "game",
+        "series_id",
+        "model_id",
+        "model_revision",
+        "dataset",
+        "protocol_hash",
+        "feature_hash",
+        "environment_hash",
+        "parameter_hash",
+        "git_commit",
+        "mode",
+        "development_rows",
+        "device",
+        "seed",
     )
     previous = -1
     run_ids: set[str] = set()
@@ -98,12 +110,15 @@ def evaluate_paired_oof(
         m = step.manifest
         controls = predict_required_baselines(m, step.history)
         prediction = execute_series(
-            m, build(m), step.history[m.series_id].to_numpy(dtype=np.float64),
+            m,
+            build(m),
+            step.history[m.series_id].to_numpy(dtype=np.float64),
         )
         sealed = seal_runtime_prediction(directory, m, prediction)
         control_seals = {
             key: seal_prediction_record(
-                directory, stem=f"{m.run_id}-{key}",
+                directory,
+                stem=f"{m.run_id}-{key}",
                 record={
                     "manifest_hash": m.manifest_hash,
                     "baseline_id": key,
@@ -128,21 +143,29 @@ def evaluate_paired_oof(
         for key in REQUIRED_BASELINE_IDS:
             verify_sealed_prediction(control_seals[key])
             baseline_errors[key] = abs(actual - controls[key][slot])
-        rows.append({
-            "run_id": m.run_id, "fold_id": m.fold_id, "target_index": m.test_start,
-            "manifest_hash": m.manifest_hash, "prediction_sha256": sealed.record_sha256,
-            "history_sha256": canonical_sha256(step.history[columns].to_numpy().tolist()),
-            "baseline_sha256": {k: v.record_sha256 for k, v in control_seals.items()},
-            "metrics": metrics, "baseline_errors": baseline_errors,
-        })
+        rows.append(
+            {
+                "run_id": m.run_id,
+                "fold_id": m.fold_id,
+                "target_index": m.test_start,
+                "manifest_hash": m.manifest_hash,
+                "prediction_sha256": sealed.record_sha256,
+                "history_sha256": canonical_sha256(step.history[columns].to_numpy().tolist()),
+                "baseline_sha256": {k: v.record_sha256 for k, v in control_seals.items()},
+                "metrics": metrics,
+                "baseline_errors": baseline_errors,
+            }
+        )
+
     def aggregate(errors: list[float]) -> dict[str, float]:
         e = np.asarray(errors, dtype=float)
         return {
             "hit_at_1": float(np.mean(e <= 1)),
             "mae": float(np.mean(e)),
-            "mse": float(np.mean(e ** 2)),
-            "rmse": float(np.sqrt(np.mean(e ** 2))),
+            "mse": float(np.mean(e**2)),
+            "rmse": float(np.sqrt(np.mean(e**2))),
         }
+
     model_metrics = aggregate([row["metrics"]["mae"] for row in rows])
     baseline_metrics = {
         key: aggregate([row["baseline_errors"][key] for row in rows])
@@ -152,8 +175,10 @@ def evaluate_paired_oof(
         "schema_version": "paired-series-oof.v1",
         "inventory_hash": inventory_hash,
         "scope": "development_single_series_single_seed",
-        "series_id": first.series_id, "seed": first.seed,
-        "rows": rows, "metrics": model_metrics,
+        "series_id": first.series_id,
+        "seed": first.seed,
+        "rows": rows,
+        "metrics": model_metrics,
         "baselines": baseline_metrics,
         "hit_at_1_delta": {
             key: model_metrics["hit_at_1"] - value["hit_at_1"]
