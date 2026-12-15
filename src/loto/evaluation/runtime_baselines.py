@@ -1,4 +1,5 @@
 """One-step mandatory baseline suite using the existing campaign implementation."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -11,7 +12,8 @@ from loto.game.geometry import geometry_for
 
 
 def predict_required_baselines(
-    manifest: RuntimeManifest, history: pd.DataFrame,
+    manifest: RuntimeManifest,
+    history: pd.DataFrame,
 ) -> dict[str, tuple[int, ...]]:
     """Return every mandatory baseline for one draw from a training-only matrix.
 
@@ -41,8 +43,11 @@ def predict_required_baselines(
     result: dict[str, tuple[int, ...]] = {}
     for baseline_id in REQUIRED_BASELINE_IDS:
         values = _baseline_prediction(
-            baseline_id, history[columns].copy(), geometry,
-            seed=manifest.seed, target_index=manifest.test_start,
+            baseline_id,
+            history[columns].copy(),
+            geometry,
+            seed=manifest.seed,
+            target_index=manifest.test_start,
         )
         if values.shape != (geometry.positions,) or not np.isfinite(values).all():
             raise ValueError("invalid baseline prediction")

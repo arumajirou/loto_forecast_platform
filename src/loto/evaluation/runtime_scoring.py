@@ -1,4 +1,5 @@
 """Development-only series scoring after immutable prediction persistence."""
+
 from __future__ import annotations
 
 import hashlib
@@ -35,7 +36,12 @@ def seal_runtime_prediction(
 ) -> SealedPrediction:
     """Reuse existing OOF seal contract, binding the complete run identity."""
     if prediction.stages != (
-        "DESCRIBED", "LOADED", "FITTED", "PREDICTED", "VALIDATED", "UNLOADED",
+        "DESCRIBED",
+        "LOADED",
+        "FITTED",
+        "PREDICTED",
+        "VALIDATED",
+        "UNLOADED",
     ):
         raise ValueError("incomplete runtime lifecycle")
     values = _vector(prediction.values, manifest.horizon)
@@ -84,7 +90,7 @@ def score_sealed_series(
     verify_sealed_prediction(sealed)
     with np.errstate(over="raise", invalid="raise"):
         error = np.abs(actual - prediction)
-        mse = float(np.mean(error ** 2))
+        mse = float(np.mean(error**2))
         result = {
             "hit_at_1": float(np.mean(error <= 1)),
             "mae": float(np.mean(error)),

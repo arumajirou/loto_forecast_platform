@@ -15,15 +15,28 @@ def inputs(game: str):
     row = list(range(geometry.value_min, geometry.value_min + geometry.positions))
     frame = pd.DataFrame([row] * 20, columns=geometry.column_names())
     manifest = RuntimeManifest(
-        game=game, series_id=geometry.column_names()[0], model_id="fixture",
+        game=game,
+        series_id=geometry.column_names()[0],
+        model_id="fixture",
         model_revision="a" * 40,
         dataset=IdentityRef(identity="fixture", sha256="b" * 64),
-        protocol_hash="c" * 64, feature_hash="d" * 64,
-        environment_hash="e" * 64, parameter_hash="f" * 64,
-        git_commit="a" * 40, mode="univariate", fold_id="fold-1",
-        seed=42, train_start=0, train_end=20, test_start=20,
-        horizon=1, development_rows=21, device="cpu", cpu_count=1,
-        gpu_count=0, wall_time_seconds=60,
+        protocol_hash="c" * 64,
+        feature_hash="d" * 64,
+        environment_hash="e" * 64,
+        parameter_hash="f" * 64,
+        git_commit="a" * 40,
+        mode="univariate",
+        fold_id="fold-1",
+        seed=42,
+        train_start=0,
+        train_end=20,
+        test_start=20,
+        horizon=1,
+        development_rows=21,
+        device="cpu",
+        cpu_count=1,
+        gpu_count=0,
+        wall_time_seconds=60,
     )
     return manifest, frame
 
