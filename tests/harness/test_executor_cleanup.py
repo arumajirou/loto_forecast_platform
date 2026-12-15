@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import shutil
 import sys
 from pathlib import Path
 
@@ -77,7 +78,10 @@ def test_timeout_reaps_owned_group_and_preserves_output(
 ) -> None:
     monkeypatch.setattr(workspace, "_TERMINATION_GRACE_SECONDS", 0.2, raising=False)
     path = tmp_path / "pids"
-    runner = SafeCommandRunner([str(tmp_path)])
+    runner = SafeCommandRunner(
+        [str(tmp_path)],
+        allowed_commands=[(sys.executable, "-S", "-c", PARENT, str(path), CHILD, parent_mode)],
+    )
 
     async def run() -> None:
         result = await asyncio.wait_for(
@@ -103,7 +107,10 @@ def test_timeout_reaps_owned_group_and_preserves_output(
 def test_cancel_reaps_owned_group(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(workspace, "_TERMINATION_GRACE_SECONDS", 0.2, raising=False)
     path = tmp_path / "pids"
-    runner = SafeCommandRunner([str(tmp_path)])
+    runner = SafeCommandRunner(
+        [str(tmp_path)],
+        allowed_commands=[(sys.executable, "-S", "-c", PARENT, str(path), CHILD, "wait")],
+    )
 
     async def run() -> None:
         task = asyncio.create_task(
@@ -146,7 +153,11 @@ def test_nonpositive_timeout_rejected_before_spawn(tmp_path: Path, timeout: int)
 
 def test_normal_nonzero_exit_and_both_streams(tmp_path: Path) -> None:
     result = asyncio.run(
-        SafeCommandRunner([str(tmp_path)]).run(
+        SafeCommandRunner(
+            [str(tmp_path)],
+            allowed_commands=[(sys.executable, "-c",
+                               "import sys; print('out'); print('err', file=sys.stderr); sys.exit(7)")],
+        ).run(
             [
                 sys.executable,
                 "-c",
@@ -162,7 +173,13 @@ def test_normal_nonzero_exit_and_both_streams(tmp_path: Path) -> None:
 
 def test_environment_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SYNTHETIC_PRIVATE_CANARY", "fixture-only")
-    runner = SafeCommandRunner([str(tmp_path)])
+    runner = SafeCommandRunner(
+        [str(tmp_path)],
+        allowed_commands=[
+            (sys.executable, "-c", "import os; print(os.getenv('SYNTHETIC_PRIVATE_CANARY'))"),
+            (sys.executable, "-c", "pass"),
+        ],
+    )
     result = asyncio.run(runner.run(
         [sys.executable, "-c",
          "import os; print(os.getenv('SYNTHETIC_PRIVATE_CANARY'))"],
@@ -178,7 +195,13 @@ def test_environment_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_bounded_output(tmp_path: Path) -> None:
-    runner = SafeCommandRunner([str(tmp_path)], output_limit=128)
+    runner = SafeCommandRunner(
+        [str(tmp_path)], output_limit=128,
+        allowed_commands=[
+            (sys.executable, "-c",
+             "import sys; print('a'*200000); print('b'*200000, file=sys.stderr)"),
+        ],
+    )
     result = asyncio.run(runner.run(
         [sys.executable, "-c",
          "import sys; print('a'*200000); print('b'*200000, file=sys.stderr)"],
@@ -188,3 +211,29 @@ def test_bounded_output(tmp_path: Path) -> None:
     assert result.stdout == "a" * 128
     assert result.stderr == "b" * 128
     assert result.stdout_truncated and result.stderr_truncated
+
+
+def test_exact_argv_rejects_unapproved_command(tmp_path: Path) -> None:
+    runner = SafeCommandRunner(
+        [str(tmp_path)], allowed_commands=[(sys.executable, "-c", "pass")],
+    )
+    with pytest.raises(UnsafeOperation, match="argv allowlist"):
+        asyncio.run(runner.run(
+            [sys.executable, "-c", "pass", "extra"], cwd=str(tmp_path),
+        ))
+
+
+def test_changed_executable_rejected(tmp_path: Path) -> None:
+    target = tmp_path / ("fixture.exe" if os.name == "nt" else "fixture")
+    shutil.copy2(sys.executable, target)
+    command = (str(target), "-c", "pass")
+    runner = SafeCommandRunner([str(tmp_path)], allowed_commands=[command])
+    with target.open("ab") as stream:
+        stream.write(b"fixture modification")
+    with pytest.raises(UnsafeOperation, match="identity changed"):
+        asyncio.run(runner.run(list(command), cwd=str(tmp_path)))
+
+
+def test_relative_trusted_path_rejected(tmp_path: Path) -> None:
+    with pytest.raises(UnsafeOperation, match="absolute directories"):
+        SafeCommandRunner([str(tmp_path)], trusted_path=".")

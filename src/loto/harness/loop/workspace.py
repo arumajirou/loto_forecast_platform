@@ -4,8 +4,10 @@ import asyncio
 import math
 import os
 import re
+import shutil
 import signal
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,14 +37,72 @@ class CommandResult:
 
 class SafeCommandRunner:
     def __init__(
-        self, allowed_roots: list[str], default_timeout: int = 300,
-        *, output_limit: int = 4 * 1024 * 1024,
+        self,
+        allowed_roots: list[str],
+        default_timeout: int = 300,
+        *,
+        output_limit: int = 4 * 1024 * 1024,
+        allowed_commands: Iterable[tuple[str, ...]] | None = None,
+        trusted_path: str | None = None,
     ) -> None:
         if output_limit <= 0:
             raise UnsafeOperation("output limit must be positive")
         self.allowed_roots = allowed_roots
         self.default_timeout = default_timeout
         self.output_limit = output_limit
+        self._trusted_path = trusted_path if trusted_path is not None else os.defpath
+        if any(not Path(part).is_absolute() for part in self._trusted_path.split(os.pathsep)):
+            raise UnsafeOperation("trusted PATH must contain only absolute directories")
+        commands = allowed_commands if allowed_commands is not None else (
+            ("git", "rev-parse", "HEAD"),
+            ("git", "status", "--porcelain=v1"),
+            ("git", "diff", "--binary"),
+            ("git", "diff", "--cached", "--binary"),
+        )
+        self._commands: dict[tuple[str, ...], tuple[Path, str]] = {}
+        for command in commands:
+            if not command or not command[0]:
+                raise UnsafeOperation("empty allowed command")
+            name = command[0]
+            if Path(name).is_absolute():
+                executable = name
+            elif Path(name).name == name and os.name == "posix":
+                executable = shutil.which(name, path=self._trusted_path)
+            elif Path(name).name == name:
+                # Windows lookup may search cwd; explicitly inspect trusted directories.
+                executable = next(
+                    (str(candidate) for directory in self._trusted_path.split(os.pathsep)
+                     if (candidate := Path(directory) / (name if name.lower().endswith(".exe")
+                                                        else name + ".exe")).is_file()),
+                    None,
+                )
+            else:
+                executable = None
+            if executable is None:
+                raise UnsafeOperation("allowed executable not found")
+            try:
+                resolved = Path(executable).resolve(strict=True)
+                digest = sha256_bytes(resolved.read_bytes())
+            except OSError as exc:
+                raise UnsafeOperation("allowed executable unavailable") from exc
+            if os.name == "nt" and resolved.suffix.lower() != ".exe":
+                raise UnsafeOperation("only native Windows executables are allowed")
+            self._commands[command] = (resolved, digest)
+
+    def _authorized_executable(self, args: list[str]) -> str:
+        entry = self._commands.get(tuple(args))
+        if entry is None:
+            raise UnsafeOperation("command outside exact argv allowlist")
+        path, expected = entry
+        try:
+            if path.resolve(strict=True) != path:
+                raise UnsafeOperation("allowed executable path changed")
+            actual = sha256_bytes(path.read_bytes())
+        except OSError as exc:
+            raise UnsafeOperation("allowed executable unavailable") from exc
+        if actual != expected:
+            raise UnsafeOperation("allowed executable identity changed")
+        return str(path)
 
     async def run(
         self,
@@ -58,8 +118,9 @@ class SafeCommandRunner:
         if not math.isfinite(effective_timeout) or effective_timeout <= 0:
             raise UnsafeOperation("command timeout must be positive")
         resolved_cwd = ensure_allowed_path(cwd, self.allowed_roots)
+        executable = self._authorized_executable(args)
         allowed_env = {
-            "PATH", "LANG", "LC_ALL", "LC_CTYPE", "SYSTEMROOT", "WINDIR",
+            "LANG", "LC_ALL", "LC_CTYPE", "SYSTEMROOT", "WINDIR",
             "TEMP", "TMP", "TMPDIR", "TZ",
         }
         process_env = {key: value for key, value in os.environ.items()
@@ -69,16 +130,17 @@ class SafeCommandRunner:
                    for key in env):
                 raise UnsafeOperation("environment variable outside allowlist")
             process_env.update(env)
+        process_env["PATH"] = self._trusted_path
         process_env["GIT_CONFIG_NOSYSTEM"] = "1"
         process_env["GIT_CONFIG_GLOBAL"] = os.devnull
         process_env["GIT_TERMINAL_PROMPT"] = "0"
         process = await asyncio.create_subprocess_exec(
-            *args,
+            executable, *args[1:],
             cwd=resolved_cwd,
             env=process_env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
+            start_new_session=os.name == "posix",
         )
         async def drain(stream: asyncio.StreamReader) -> tuple[bytes, bool]:
             captured = bytearray()
