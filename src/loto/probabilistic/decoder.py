@@ -6,6 +6,7 @@ from functools import cache
 import numpy as np
 
 from loto.game.geometry import GameGeometry
+from loto.probabilistic.pmf import InvalidProbability, validate_mass
 
 
 class DecodeObjective(StrEnum):
@@ -20,29 +21,17 @@ def validate_positional_probabilities(
 ) -> np.ndarray:
     raw = np.asarray(probabilities)
     if raw.dtype.kind not in "fiu":
-        raise ValueError("probabilities must be real numeric")
-    with np.errstate(over="ignore", invalid="ignore"):
-        probs = raw.astype(float)
+        raise InvalidProbability("probabilities must be real numeric")
     expected = (geometry.positions, geometry.universe_size)
     if geometry.family == "sections":
         mask = np.array([geometry.candidate_mask(i) for i in range(geometry.positions)])
-        if probs.shape == (geometry.positions, geometry.slot_width):
-            dense = np.zeros(expected)
-            dense[mask] = probs.ravel()
-            probs = dense
-        elif probs.shape == expected and np.any(probs[~mask] != 0):
-            raise ValueError("probability outside section")
-    if probs.shape != expected:
-        raise ValueError(f"expected {expected}, got {probs.shape}")
-    if not np.isfinite(probs).all():
-        raise ValueError("probabilities must be finite")
-    if np.any(probs < 0):
-        raise ValueError("probabilities must be non-negative")
-    with np.errstate(over="ignore", invalid="ignore"):
-        totals = probs.sum(axis=1)
-    if not np.isfinite(totals).all() or np.any(totals <= 0):
-        raise ValueError("each positional probability row must have positive mass")
-    return probs / totals[:, None]
+        if raw.shape == (geometry.positions, geometry.slot_width):
+            dense = np.zeros(expected, dtype=raw.dtype)
+            dense[mask] = raw.ravel()
+            raw = dense
+        elif raw.shape == expected and np.any(raw[~mask] != 0):
+            raise InvalidProbability("probability outside section")
+    return validate_mass(raw, rank=2, classes=geometry.universe_size, positions=geometry.positions)
 
 
 def build_within_tau_utility(
@@ -58,13 +47,13 @@ def build_within_tau_utility(
     callers may provide probability masses that are proportional rather than exactly summing to
     one, but negative/non-finite/zero-mass rows are rejected.
     """
-    if type(tau) is not int or tau < 0:
-        raise ValueError("tau must be >= 0")
+    if isinstance(tau, bool) or not isinstance(tau, (int, np.integer)) or tau < 0:
+        raise ValueError("tau must be a nonnegative integer")
     probs = validate_positional_probabilities(probabilities, geometry)
-    width = geometry.universe_size
-    tau = min(tau, width - 1)
-    kernel = np.ones(2 * tau + 1, dtype=float)
-    return np.vstack([np.convolve(row, kernel, mode="full")[tau : tau + width] for row in probs])
+    tau = min(int(tau), geometry.universe_size - 1)
+    indexes = np.arange(geometry.universe_size)
+    mask = np.abs(indexes[:, None] - indexes[None, :]) <= tau
+    return probs @ mask.T
 
 
 def _decode_increasing_additive(scores: np.ndarray, geometry: GameGeometry) -> list[int]:
@@ -183,13 +172,10 @@ def decode_select_positions(probabilities: np.ndarray, geometry: GameGeometry) -
         # Candidate inclusion distribution: select the top-k candidates. This compatibility path
         # is intentionally left unchanged and is not a positional Hit@±tau decoder.
         if probs.ndim == 2 and probs.shape[0] == 1 and probs.shape[1] == geometry.universe_size:
-            if probs.dtype.kind not in "fiu" or not np.isfinite(probs).all() or np.any(probs < 0):
-                raise ValueError("invalid candidate mass")
-            with np.errstate(over="ignore", invalid="ignore"):
-                total = probs.astype(float).sum()
-            if not np.isfinite(total) or np.count_nonzero(probs) < geometry.positions:
-                raise ValueError("insufficient finite positive candidate mass")
-            chosen = np.argsort(-probs[0].astype(float), kind="stable")[:geometry.positions]
+            probs = validate_mass(probs, rank=2, classes=geometry.universe_size, positions=1)
+            if np.count_nonzero(probs[0]) < geometry.positions:
+                raise InvalidProbability("insufficient positive candidate mass")
+            chosen = np.argsort(-probs[0], kind="stable")[:geometry.positions]
             values = sorted((chosen + geometry.value_min).tolist())
             geometry.validate_outcome(values)
             return values
