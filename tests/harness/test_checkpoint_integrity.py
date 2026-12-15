@@ -11,7 +11,6 @@ import pytest
 from loto.harness.errors import UnsafeOperation
 from loto.harness.loop.workspace import CommandResult, GitCheckpointManager, SafeCommandRunner
 
-
 NAMES = ("HEAD.txt", "status.txt", "working.patch", "staged.patch")
 HEAD = "a" * 40
 
@@ -137,15 +136,20 @@ def test_resume_rejects_changed_artifact(tmp_path: Path) -> None:
     runner = FixtureRunner(tmp_path)
     result = checkpoint(runner, tmp_path, out)
     manager = GitCheckpointManager(runner)
-    assert manager.verify_checkpoint(str(out), expected_head=HEAD,
-                                     expected_manifest_sha256=result["manifest_sha256"]) == result
+    assert (
+        manager.verify_checkpoint(
+            str(out), expected_head=HEAD, expected_manifest_sha256=result["manifest_sha256"]
+        )
+        == result
+    )
     (Path(result["artifact_dir"]) / "status.txt").write_text("changed")
     with pytest.raises(UnsafeOperation, match="artifact hash"):
         manager.verify_checkpoint(str(out))
 
 
 def test_failed_pointer_publish_preserves_generation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     out = tmp_path / "checkpoint"
     runner = FixtureRunner(tmp_path)
@@ -170,7 +174,8 @@ def test_resume_rejects_wrong_trusted_hash(tmp_path: Path) -> None:
     checkpoint(runner, tmp_path, out)
     with pytest.raises(UnsafeOperation, match="trusted manifest"):
         GitCheckpointManager(runner).verify_checkpoint(
-            str(out), expected_manifest_sha256="0" * 64,
+            str(out),
+            expected_manifest_sha256="0" * 64,
         )
 
 
