@@ -3,6 +3,7 @@
 The caller must provide a private, single-writer output directory and retain
 the returned digest independently. Checkpoints contain private path names.
 """
+
 from __future__ import annotations
 
 import os
@@ -67,10 +68,15 @@ def advance_inventory(
         if payload["manifest"] != manifest:
             raise ValueError("checkpoint manifest mismatch")
         completed = tuple(
-            LegacyAsset(**(record | {
-                "missing_provenance": tuple(record["missing_provenance"]),
-                "invalid_provenance": tuple(record["invalid_provenance"]),
-            }))
+            LegacyAsset(
+                **(
+                    record
+                    | {
+                        "missing_provenance": tuple(record["missing_provenance"]),
+                        "invalid_provenance": tuple(record["invalid_provenance"]),
+                    }
+                )
+            )
             for record in payload["records"]
         )
         if type(payload["cursor"]) is not int or payload["cursor"] != len(completed):
@@ -79,14 +85,22 @@ def advance_inventory(
         raise ValueError("expected checkpoint missing")
 
     records = inventory_batch(
-        root, paths, completed=completed, batch_size=batch_size,
+        root,
+        paths,
+        completed=completed,
+        batch_size=batch_size,
         parse_limit=parse_limit,
     )
-    raw = canonical_json_bytes({
-        "manifest": manifest,
-        "cursor": len(records),
-        "records": [record.to_dict() for record in records],
-    }) + b"\n"
+    raw = (
+        canonical_json_bytes(
+            {
+                "manifest": manifest,
+                "cursor": len(records),
+                "records": [record.to_dict() for record in records],
+            }
+        )
+        + b"\n"
+    )
     if len(raw) > 128 * 1024 * 1024:
         raise ValueError("checkpoint size limit exceeded")
     atomic_write_bytes(target, raw)

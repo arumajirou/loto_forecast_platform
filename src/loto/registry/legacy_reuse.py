@@ -1,4 +1,5 @@
 """Fail-closed compatibility screening; never certifies or loads legacy models."""
+
 from __future__ import annotations
 
 import re
@@ -36,8 +37,14 @@ class ReuseContext:
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError("missing context identity")
-        for name in ("dataset_hash", "protocol_hash", "feature_hash",
-                     "environment_hash", "parameter_hash", "model_revision"):
+        for name in (
+            "dataset_hash",
+            "protocol_hash",
+            "feature_hash",
+            "environment_hash",
+            "parameter_hash",
+            "model_revision",
+        ):
             pattern = r"[0-9a-f]{40}|[0-9a-f]{64}" if name == "model_revision" else r"[0-9a-f]{64}"
             value = getattr(self, name)
             if not isinstance(value, str) or re.fullmatch(pattern, value) is None:
