@@ -36,12 +36,15 @@ def _save(path: Path, state: dict[str, Any]) -> str:
     return sha256_bytes(raw)
 
 
+_DEFAULT_BUDGET = DiscoveryBudget()
+
+
 def advance_discovery(
     path: Path,
     seeds: tuple[SourceKey, ...],
     expand: Callable[[SourceKey], Iterable[SourceKey]],
     *,
-    budget: DiscoveryBudget = DiscoveryBudget(),
+    budget: DiscoveryBudget = _DEFAULT_BUDGET,
     expected_digest: str | None = None,
     now: Callable[[], float] = time.time,
 ) -> tuple[dict[str, Any], str]:

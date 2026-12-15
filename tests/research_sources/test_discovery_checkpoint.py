@@ -39,7 +39,7 @@ def test_retry_budget_survives_resume(tmp_path: Path) -> None:
     assert len(calls) == 1
     for moment in (110., 120.):
         state, digest = advance_discovery(
-            path, (SEED,), expand, expected_digest=digest, now=lambda: moment,
+            path, (SEED,), expand, expected_digest=digest, now=lambda moment=moment: moment,
         )
     assert len(calls) == state["requests"] == 3
     assert state["status"] == "EXHAUSTED"

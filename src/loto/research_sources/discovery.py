@@ -59,11 +59,14 @@ class DiscoveryResult:
     stop_reason: str
 
 
+_DEFAULT_BUDGET = DiscoveryBudget()
+
+
 def discover(
     seeds: Iterable[SourceKey],
     expand: Callable[[SourceKey], Iterable[SourceKey]],
     *,
-    budget: DiscoveryBudget = DiscoveryBudget(),
+    budget: DiscoveryBudget = _DEFAULT_BUDGET,
 ) -> DiscoveryResult:
     """Breadth-first traversal with bounded attempts and canonical identities.
 

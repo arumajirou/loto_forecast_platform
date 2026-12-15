@@ -43,7 +43,9 @@ def candidates_from_audit(
     for row in rows:
         key = SourceKey("huggingface", row["repo_id"])
         revision = row["revision"]
-        if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision):
+        if not isinstance(revision, str) or not re.fullmatch(
+            r"[0-9a-f]{40}|[0-9a-f]{64}", revision
+        ):
             raise ValueError("unpinned audit revision")
         if row.get("source") != f"https://huggingface.co/{key.identifier}/tree/{revision}":
             raise ValueError("audit source identity mismatch")
