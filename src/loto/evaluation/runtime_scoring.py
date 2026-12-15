@@ -46,7 +46,9 @@ def seal_runtime_prediction(
             "schema_version": "runtime-series-prediction.v1",
             "manifest_hash": manifest.manifest_hash,
             "run_id": manifest.run_id,
-            "target_indexes": list(range(manifest.test_start, manifest.test_start + manifest.horizon)),
+            "target_indexes": list(
+                range(manifest.test_start, manifest.test_start + manifest.horizon)
+            ),
             "prediction": values.tolist(),
             "target_actual_included": False,
         },
