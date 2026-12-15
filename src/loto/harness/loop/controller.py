@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable
@@ -12,7 +13,6 @@ from ..contracts import (
     LoopResult,
     LoopTask,
 )
-from ..errors import LoopLimitReached
 from .state import LoopStateMachine
 
 PhaseCallback = Callable[[LoopTask, int], Awaitable[dict]]
@@ -37,7 +37,8 @@ class EngineeringLoop:
         self.callbacks = callbacks
 
     async def run(self, task: LoopTask) -> LoopResult:
-        started = time.monotonic()
+        deadline = time.monotonic() + task.limits.max_wall_seconds
+        rollback_timeout = 30.0
         state = LoopStateMachine()
         events: list[LoopEvent] = []
         sequence = 0
@@ -47,7 +48,16 @@ class EngineeringLoop:
         async def execute(phase: LoopPhase, callback: PhaseCallback) -> dict:
             nonlocal sequence
             try:
-                raw = await callback(task, iteration)
+                remaining = (
+                    rollback_timeout if phase == LoopPhase.ROLLBACK
+                    else deadline - time.monotonic()
+                )
+                if remaining <= 0:
+                    raise TimeoutError("loop deadline exhausted")
+                async with asyncio.timeout(remaining):
+                    raw = await callback(task, iteration)
+                if phase != LoopPhase.ROLLBACK and time.monotonic() >= deadline:
+                    raise TimeoutError("loop deadline exhausted")
                 if not isinstance(raw, dict):
                     raise ValueError("callback must return a mapping")
                 payload = dict(raw)
@@ -123,8 +133,8 @@ class EngineeringLoop:
             state.transition(next_phase)
 
         while iteration < task.limits.max_iterations:
-            if time.monotonic() - started > task.limits.max_wall_seconds:
-                raise LoopLimitReached("wall-clock limit reached")
+            if time.monotonic() >= deadline:
+                return await fail_after_change("wall_clock_limit")
             iteration += 1
             change = await execute(LoopPhase.CHANGE, self.callbacks.change)
             if change.get("ok") is not True:
@@ -132,10 +142,12 @@ class EngineeringLoop:
 
             state.transition(LoopPhase.LOCAL_TEST)
             test = await execute(LoopPhase.LOCAL_TEST, self.callbacks.local_test)
+            if time.monotonic() >= deadline or test.get("failure_signature") == "LOCAL_TEST:TimeoutError":
+                return await fail_after_change("wall_clock_limit")
             signature = str(test.get("failure_signature") or "")
-            if signature:
-                signatures[signature] += 1
             if test.get("ok", False) is not True:
+                if signature:
+                    signatures[signature] += 1
                 if signature and signatures[signature] >= task.limits.max_same_failure_repeats:
                     return await fail_after_change(signature)
                 state.transition(LoopPhase.REPAIR)
@@ -158,7 +170,14 @@ class EngineeringLoop:
                 return await fail_after_change(str(measure.get("failure_signature") or "") or None)
             state.transition(LoopPhase.REVIEW)
             review = await execute(LoopPhase.REVIEW, self.callbacks.review)
+            if time.monotonic() >= deadline or review.get("failure_signature") == "REVIEW:TimeoutError":
+                return await fail_after_change("wall_clock_limit")
             if review.get("ok", False) is not True:
+                signature = str(review.get("failure_signature") or "")
+                if signature:
+                    signatures[signature] += 1
+                    if signatures[signature] >= task.limits.max_same_failure_repeats:
+                        return await fail_after_change(signature)
                 state.transition(LoopPhase.REPAIR)
                 sequence += 1
                 events.append(
@@ -174,6 +193,8 @@ class EngineeringLoop:
 
             state.transition(LoopPhase.JUDGE)
             judge = await execute(LoopPhase.JUDGE, self.callbacks.judge)
+            if time.monotonic() >= deadline or judge.get("failure_signature") == "JUDGE:TimeoutError":
+                return await fail_after_change("wall_clock_limit")
             if judge.get("ok", False) is True:
                 state.transition(LoopPhase.ACCEPT)
                 sequence += 1
@@ -192,6 +213,11 @@ class EngineeringLoop:
                     iterations=iteration,
                     events=events,
                 )
+            signature = str(judge.get("failure_signature") or "")
+            if signature:
+                signatures[signature] += 1
+                if signatures[signature] >= task.limits.max_same_failure_repeats:
+                    return await fail_after_change(signature)
             state.transition(LoopPhase.REPAIR)
             sequence += 1
             events.append(
