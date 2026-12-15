@@ -45,14 +45,23 @@ class TaskScheduler:
         self.cpu_slots = cpu_slots
         self._session = asyncio.Lock()
 
-    async def execute(self, tasks: Sequence[ScheduledTask]) -> dict[str, LoopResult]:
+    async def execute(
+        self, tasks: Sequence[ScheduledTask], *,
+        completed: dict[str, LoopResult] | None = None,
+    ) -> dict[str, LoopResult]:
         nodes = validate_dag(tasks)
-        async with self._session:
-            return await self._execute(nodes)
+        restored = dict(completed or {})
+        if restored:
+            from .resume import _validate_results
 
-    async def _execute(self, nodes: dict[str, ScheduledTask]) -> dict[str, LoopResult]:
-        results: dict[str, LoopResult] = {}
-        pending = set(nodes)
+            _validate_results(tasks, restored)
+        async with self._session:
+            return await self._execute(nodes, restored)
+
+    async def _execute(
+        self, nodes: dict[str, ScheduledTask], results: dict[str, LoopResult],
+    ) -> dict[str, LoopResult]:
+        pending = set(nodes) - results.keys()
         active: dict[str, asyncio.Task[LoopResult]] = {}
 
         def failure(key: str, status: HarnessStatus, signature: str) -> LoopResult:
