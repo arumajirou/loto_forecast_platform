@@ -649,3 +649,66 @@ def test_unverified_state_failure_retains_guard_and_closes_fd(
         os.fstat(acquired[0])
     if shared_gpu_lease:
         assert manager.gpu_handoff_marker.is_file()
+
+
+def test_shared_supervisor_latches_runtime_reappearance(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(
+        tmp_path, monkeypatch, [sys.executable, "-c", "import time; time.sleep(30)"]
+    )
+    original = supervisor.runtime.running
+    reappeared = False
+
+    def running():
+        nonlocal reappeared
+        if not reappeared and any(row["event"] == "forecast_started"
+                                  for row in supervisor.events):
+            reappeared = True
+            return True
+        return original()
+
+    monkeypatch.setattr(supervisor.runtime, "running", running)
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert "LLM reappeared during GPU ownership" in result["failure"]
+    assert not result["shared_handoff_verified"]
+    assert "start" not in events and "gate_open" not in events
+    assert manager.gpu_handoff_marker.is_file()
+
+
+def test_shared_supervisor_blocks_gate_drift_during_restore(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(
+        tmp_path, monkeypatch, [sys.executable, "-V"]
+    )
+    original = supervisor.runtime.start
+
+    def start():
+        original()
+        supervisor.gate.state = "OPEN"
+
+    monkeypatch.setattr(supervisor.runtime, "start", start)
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert not result["shared_handoff_verified"]
+    assert not result["gate_reopened"]
+    assert "gate_open" not in events
+    assert manager.gpu_handoff_marker.is_file()
+
+
+def test_shared_supervisor_blocks_runtime_loss_before_gate_open(tmp_path, monkeypatch):
+    supervisor, manager, events = _make_supervisor(
+        tmp_path, monkeypatch, [sys.executable, "-V"]
+    )
+    original = supervisor.runtime.running
+
+    def running():
+        if any(row["event"] == "qwen_restored" for row in supervisor.events):
+            return False
+        return original()
+
+    monkeypatch.setattr(supervisor.runtime, "running", running)
+    result = supervisor.run()
+    assert result["status"] == "FAILED"
+    assert "runtime state changed before gate reopen" in result["failure"]
+    assert not result["shared_handoff_verified"]
+    assert "gate_open" not in events
+    assert manager.gpu_handoff_marker.is_file()
