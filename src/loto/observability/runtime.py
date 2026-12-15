@@ -5,14 +5,34 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import subprocess
 import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from loto.data.lineage import atomic_write_json
+from loto.telemetry.redaction import REDACTED, redact_mapping
+
+_RESERVED_EVENT_FIELDS = frozenset({"timestamp", "run_id", "event", "status", "event_id"})
+_EVENT_ID = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+_MAX_EVENT_LOG_BYTES = 32 * 1024 * 1024
+_PRIVATE_DETAIL_FIELDS = frozenset({"error", "exception", "traceback", "stderr", "stdout", "detail"})
+
+
+def _strip_private_details(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: REDACTED
+            if key.lower().replace("-", "_") in _PRIVATE_DETAIL_FIELDS
+            else _strip_private_details(child)
+            for key, child in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_strip_private_details(child) for child in value]
+    return value
 
 
 def now_iso() -> str:
@@ -26,20 +46,133 @@ class JsonEventLogger:
     context: dict[str, Any] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
-    def emit(self, event: str, *, status: str | None = None, **fields: Any) -> dict[str, Any]:
+    def emit(
+        self,
+        event: str,
+        *,
+        status: str | None = None,
+        event_id: str | None = None,
+        **fields: Any,
+    ) -> dict[str, Any]:
+        """Append an event, or replay an explicitly identified event exactly once per file.
+
+        Identified events require a Linux-compatible advisory file lock. A corrupt
+        or oversized journal, lock contention, or conflicting ID fails closed.
+        The caller must supply a stable ID across retries. Legacy events remain
+        append-only; this is not an external exporter exactly-once guarantee.
+        """
+        if _RESERVED_EVENT_FIELDS.intersection(self.context) or _RESERVED_EVENT_FIELDS.intersection(
+            fields
+        ):
+            raise ValueError("reserved event identity fields cannot be overridden")
+        if event_id is not None and (
+            not isinstance(event_id, str) or not _EVENT_ID.fullmatch(event_id)
+        ):
+            raise ValueError("invalid event_id")
+        safe_fields = _strip_private_details(redact_mapping({**self.context, **fields}))
         payload = {
             "timestamp": now_iso(),
             "run_id": self.run_id,
             "event": event,
-            **self.context,
-            **fields,
+            **safe_fields,
         }
         if status is not None:
             payload["status"] = status
+        if event_id is not None:
+            payload["event_id"] = event_id
+        encoded = json.dumps(
+            payload, ensure_ascii=False, allow_nan=False, default=lambda _: "[UNSUPPORTED_TYPE]"
+        ).encode("utf-8") + b"\n"
+        normalized = json.loads(encoded)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._lock, self.path.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps(payload, ensure_ascii=False, default=str) + "\n")
-        return payload
+        with self._lock, self.path.open("a+b") as stream:
+            _lock_event_file(stream, required=event_id is not None)
+            if event_id is not None:
+                existing = _find_event(stream, normalized, len(encoded))
+                if existing is not None:
+                    os.fsync(stream.fileno())
+                    return existing
+            stream.write(encoded)
+            if event_id is not None:
+                stream.flush()
+                os.fsync(stream.fileno())
+        return normalized
+
+
+def _lock_event_file(stream: BinaryIO, *, required: bool) -> None:
+    try:
+        import fcntl
+    except ImportError:
+        if required:
+            raise RuntimeError("identified event locking unavailable") from None
+        return
+    fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_: str) -> None:
+    raise ValueError("non-finite JSON constant")
+
+
+def _event_content(row: dict[str, Any]) -> str:
+    return json.dumps(
+        {key: value for key, value in row.items() if key != "timestamp"},
+        sort_keys=True,
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+
+
+def _find_event(
+    stream: BinaryIO, expected: dict[str, Any], append_bytes: int
+) -> dict[str, Any] | None:
+    size = os.fstat(stream.fileno()).st_size
+    if size > _MAX_EVENT_LOG_BYTES:
+        raise ValueError("event log scan limit exceeded")
+    stream.seek(0)
+    seen: set[str] = set()
+    matched = None
+    for line in stream:
+        try:
+            if not line.endswith(b"\n"):
+                raise ValueError
+            row = json.loads(
+                line, object_pairs_hook=_unique_object, parse_constant=_reject_constant
+            )
+            if not isinstance(row, dict):
+                raise ValueError
+        except (ValueError, UnicodeError):
+            raise ValueError("invalid event log") from None
+        if "event_id" not in row:
+            continue
+        identity = row["event_id"]
+        if (
+            not isinstance(identity, str)
+            or not _EVENT_ID.fullmatch(identity)
+            or any(
+                not isinstance(row.get(key), str) or not row[key]
+                for key in ("timestamp", "run_id", "event")
+            )
+        ):
+            raise ValueError("invalid event log")
+        if identity in seen:
+            raise ValueError("duplicate event_id in event log")
+        seen.add(identity)
+        if identity == expected["event_id"]:
+            if _event_content(row) != _event_content(expected):
+                raise ValueError("event_id content conflict")
+            matched = row
+    if matched is None and size + append_bytes > _MAX_EVENT_LOG_BYTES:
+        raise ValueError("event log scan limit exceeded")
+    return matched
 
 
 def _process_snapshot() -> dict[str, Any]:
@@ -63,7 +196,7 @@ def _process_snapshot() -> dict[str, Any]:
             }
         )
     except Exception as exc:
-        result["psutil_error"] = f"{type(exc).__name__}: {exc}"
+        result["psutil_error"] = type(exc).__name__
     return result
 
 
@@ -81,9 +214,9 @@ def _gpu_snapshot() -> dict[str, Any]:
             check=False,
         )
     except Exception as exc:
-        return {"available": False, "error": f"{type(exc).__name__}: {exc}"}
+        return {"available": False, "error": type(exc).__name__}
     if proc.returncode != 0:
-        return {"available": False, "returncode": proc.returncode, "stderr": proc.stderr[-500:]}
+        return {"available": False, "returncode": proc.returncode, "error": "nvidia_smi_failed"}
     rows = []
     for line in proc.stdout.splitlines():
         parts = [item.strip() for item in line.split(",")]
