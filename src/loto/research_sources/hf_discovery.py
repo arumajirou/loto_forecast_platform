@@ -51,6 +51,7 @@ def candidates_from_audit(
         if identity in seen:
             raise ValueError("duplicate audit identity")
         seen.add(identity)
+        relation: Literal["NEW_REPOSITORY", "NEW_REVISION", "EXISTING_REVISION"]
         if key not in existing:
             relation = "NEW_REPOSITORY"
         elif revision in existing[key]:

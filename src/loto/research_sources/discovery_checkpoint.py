@@ -57,8 +57,8 @@ def advance_discovery(
         raise ValueError("private checkpoint directory required")
     if len(seeds) > budget.max_sources:
         raise ValueError("too many discovery seeds")
-    manifest = {"version": 1, "budget": asdict(budget),
-                "seeds": [asdict(key) for key in dict.fromkeys(seeds)]}
+    seed_records = [asdict(key) for key in dict.fromkeys(seeds)]
+    manifest = {"version": 1, "budget": asdict(budget), "seeds": seed_records}
     if path.exists():
         if expected_digest is None or not path.is_file():
             raise ValueError("trusted checkpoint digest required")
@@ -75,7 +75,7 @@ def advance_discovery(
         state = {
             "manifest": manifest, "visited": [], "failures": [],
             "pending": [{"key": key, "depth": 0, "attempts": 0, "retry_at": 0.0}
-                        for key in manifest["seeds"]],
+                        for key in seed_records],
             "status": "READY", "truncated": False, "requests": 0,
         }
     pending = state["pending"]
@@ -116,10 +116,10 @@ def advance_discovery(
             state["failures"].append(item["key"])
         else:
             scheduled = [entry["key"] for entry in pending] + visited
-            for child in children:
-                if child not in scheduled:
-                    scheduled.append(child)
-                    pending.append({"key": child, "depth": item["depth"] + 1,
+            for child_record in children:
+                if child_record not in scheduled:
+                    scheduled.append(child_record)
+                    pending.append({"key": child_record, "depth": item["depth"] + 1,
                                     "attempts": 0, "retry_at": 0.0})
     visited.append(item["key"])
     pending.pop(0)
