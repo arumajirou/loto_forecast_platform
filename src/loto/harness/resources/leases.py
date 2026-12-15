@@ -5,6 +5,7 @@ import fcntl
 import json
 import math
 import os
+import stat
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
@@ -40,6 +41,25 @@ class FileResourceLeaseManager:
         if not all(math.isfinite(v) and v > 0 for v in (timeout_seconds, poll_seconds)):
             raise ValueError("lease timeout and poll interval must be finite and positive")
 
+    @contextmanager
+    def _open_lock(self, path: Path) -> Iterator[IO[str]]:
+        """Reject redirected, nonregular, or foreign-owned lock files."""
+        fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC
+                     | os.O_NONBLOCK, 0o600)
+        with os.fdopen(fd, "r+", encoding="utf-8") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+                raise GpuHandoffBlocked("lock must be a regular same-user file")
+            self._verify_identity(handle, path)
+            yield handle
+
+    @staticmethod
+    def _verify_identity(handle: IO[str], path: Path) -> None:
+        owned = os.fstat(handle.fileno())
+        current = path.lstat()
+        if (owned.st_dev, owned.st_ino) != (current.st_dev, current.st_ino):
+            raise GpuHandoffBlocked("lease lock identity changed")
+
     @staticmethod
     def _try_lock(handle: IO[str]) -> bool:
         try:
@@ -55,6 +75,15 @@ class FileResourceLeaseManager:
             "pid": os.getpid(),
             "released_at" if released else "acquired_at": datetime.now(UTC).isoformat(),
         }
+        # Record Linux PID identity, not just a reusable numeric PID.
+        # Missing procfs identity is not a reason to reclaim a lock.
+        try:
+            fields = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()
+            record["process_start_ticks"] = int(fields[19])
+            record["boot_id"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        except (OSError, ValueError, IndexError):
+            record["process_start_ticks"] = None
+            record["boot_id"] = None
         if not released:
             handle.seek(0)
             try:
@@ -66,6 +95,8 @@ class FileResourceLeaseManager:
                     record["previous_unreleased"] = {
                         "pid": previous.get("pid"),
                         "acquired_at": previous.get("acquired_at"),
+                        "process_start_ticks": previous.get("process_start_ticks"),
+                        "boot_id": previous.get("boot_id"),
                     }
         handle.seek(0)
         handle.truncate()
@@ -112,9 +143,10 @@ class FileResourceLeaseManager:
         self._validate_wait(timeout_seconds, poll_seconds)
         path = self.root / f"{self._safe_name(resource)}.lock"
         deadline = time.monotonic() + timeout_seconds
-        with path.open("a+", encoding="utf-8") as handle:
+        with self._open_lock(path) as handle:
             while time.monotonic() < deadline:
                 if self._try_lock(handle):
+                    self._verify_identity(handle, path)
                     with self._held(handle, resource):
                         yield path
                     return
@@ -133,9 +165,10 @@ class FileResourceLeaseManager:
         self._validate_wait(timeout_seconds, poll_seconds)
         path = self.root / f"{self._safe_name(resource)}.lock"
         deadline = time.monotonic() + timeout_seconds
-        with path.open("a+", encoding="utf-8") as handle:
+        with self._open_lock(path) as handle:
             while time.monotonic() < deadline:
                 if self._try_lock(handle):
+                    self._verify_identity(handle, path)
                     with self._held(handle, resource):
                         yield path
                     return
