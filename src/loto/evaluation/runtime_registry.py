@@ -1,4 +1,5 @@
 """Explicit routing for the currently implemented series adapters."""
+
 from __future__ import annotations
 
 from loto.evaluation.runtime_auto_adapter import AUTO_ROUTES, AutoSeriesRuntime
@@ -10,9 +11,18 @@ from loto.evaluation.runtime_stats_adapter import SUPPORTED, StatsSeriesRuntime
 
 
 def supported_runtime_ids() -> tuple[str, ...]:
-    return tuple(sorted({
-        "ridge-position", "mlforecast-ridge", "mlforecast-lightgbm", *SUPPORTED, *NEURAL_ROUTES, *AUTO_ROUTES,
-    }))
+    return tuple(
+        sorted(
+            {
+                "ridge-position",
+                "mlforecast-ridge",
+                "mlforecast-lightgbm",
+                *SUPPORTED,
+                *NEURAL_ROUTES,
+                *AUTO_ROUTES,
+            }
+        )
+    )
 
 
 def build_series_runtime(model_id: str, revision: str) -> SeriesRuntime:
