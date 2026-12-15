@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
 import hashlib
 import json
 import os
@@ -117,6 +116,8 @@ def main() -> int:
     args = parser.parse_args()
     if sys.platform != "linux" or sys.version_info[:2] != (3, 13):
         raise SystemExit("BLOCKED: Linux Python 3.13 required")
+    import fcntl
+
     if not re.fullmatch(r"[0-9a-f]{40}", args.expected_head):
         raise SystemExit("BLOCKED: fixed commit required")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("UV_", "PIP_", "GIT_"))}
