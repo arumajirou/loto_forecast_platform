@@ -20,13 +20,19 @@ def test_callback_deadline(phase: str) -> None:
             if name == phase:
                 await asyncio.sleep(10)
             return {"ok": True}
+
         return inner
 
     callbacks = LoopCallbacks(
         **{field.name: callback(field.name) for field in fields(LoopCallbacks)}
     )
-    task = LoopTask(task_id="deadline", objective="fixture", repository="repo",
-                    worktree="tree", limits=LoopLimits(max_wall_seconds=1))
+    task = LoopTask(
+        task_id="deadline",
+        objective="fixture",
+        repository="repo",
+        worktree="tree",
+        limits=LoopLimits(max_wall_seconds=1),
+    )
 
     async def run() -> None:
         result = await asyncio.wait_for(EngineeringLoop(callbacks).run(task), timeout=4)
@@ -51,14 +57,19 @@ def test_repeated_failure_budget(phase: str) -> None:
             if name == phase:
                 return {"ok": False, "failure_signature": "same"}
             return {"ok": True}
+
         return inner
 
     callbacks = LoopCallbacks(
         **{field.name: callback(field.name) for field in fields(LoopCallbacks)}
     )
-    task = LoopTask(task_id="repeat", objective="fixture", repository="repo",
-                    worktree="tree", limits=LoopLimits(max_iterations=5,
-                                                       max_same_failure_repeats=2))
+    task = LoopTask(
+        task_id="repeat",
+        objective="fixture",
+        repository="repo",
+        worktree="tree",
+        limits=LoopLimits(max_iterations=5, max_same_failure_repeats=2),
+    )
     result = asyncio.run(EngineeringLoop(callbacks).run(task))
     assert result.status == HarnessStatus.FAILED
     assert result.iterations == 2

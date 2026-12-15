@@ -33,13 +33,13 @@ def test_cancellation_rollback_once(phase: str) -> None:
                 if phase == "rollback" and name == "change":
                     return {"ok": False}
                 return {"ok": True}
+
             return inner
 
         callbacks = LoopCallbacks(
             **{field.name: callback(field.name) for field in fields(LoopCallbacks)}
         )
-        task = LoopTask(task_id="cancel", objective="fixture", repository="repo",
-                        worktree="tree")
+        task = LoopTask(task_id="cancel", objective="fixture", repository="repo", worktree="tree")
         worker = asyncio.create_task(EngineeringLoop(callbacks).run(task))
         await asyncio.wait_for(entered.wait(), timeout=2)
         worker.cancel()
@@ -66,13 +66,13 @@ def test_failed_cancellation_rollback_is_not_silent() -> None:
                     entered.set()
                     await asyncio.Event().wait()
                 return {"ok": name != "rollback"}
+
             return inner
 
         callbacks = LoopCallbacks(
             **{field.name: callback(field.name) for field in fields(LoopCallbacks)}
         )
-        task = LoopTask(task_id="cancel", objective="fixture", repository="repo",
-                        worktree="tree")
+        task = LoopTask(task_id="cancel", objective="fixture", repository="repo", worktree="tree")
         worker = asyncio.create_task(EngineeringLoop(callbacks).run(task))
         await asyncio.wait_for(entered.wait(), timeout=2)
         worker.cancel()

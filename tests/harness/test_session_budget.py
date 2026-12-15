@@ -35,11 +35,17 @@ def test_per_task_and_other_budgets() -> None:
     assert not budget.reserve("experiment", "b")
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"max_repairs": 21}, {"max_task_repairs": 6}, {"max_wall_seconds": 7201},
-    {"max_skill_improvements": 4}, {"max_transient_retries": 3},
-    {"max_experiments": 13},
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"max_repairs": 21},
+        {"max_task_repairs": 6},
+        {"max_wall_seconds": 7201},
+        {"max_skill_improvements": 4},
+        {"max_transient_retries": 3},
+        {"max_experiments": 13},
+    ],
+)
 def test_policy_limits_cannot_be_raised(kwargs: dict[str, int]) -> None:
     with pytest.raises(ValueError):
         SessionBudget(**kwargs)
@@ -56,6 +62,7 @@ def test_scheduler_shares_repair_budget() -> None:
             if name == "local_test":
                 return {"ok": False}
             return {"ok": True}
+
         return inner
 
     callbacks = LoopCallbacks(
@@ -63,15 +70,20 @@ def test_scheduler_shares_repair_budget() -> None:
     )
     loop = EngineeringLoop(callbacks, budget=budget)
     tasks = [
-        ScheduledTask(LoopTask(
-            task_id=str(i), objective="fixture", repository="repo", worktree="tree",
-            limits=LoopLimits(max_iterations=5),
-        ), writer=False)
+        ScheduledTask(
+            LoopTask(
+                task_id=str(i),
+                objective="fixture",
+                repository="repo",
+                worktree="tree",
+                limits=LoopLimits(max_iterations=5),
+            ),
+            writer=False,
+        )
         for i in range(4)
     ]
     results = asyncio.run(TaskScheduler(loop.run).execute(tasks))
     assert len(changes) == 6
     assert budget.snapshot()["counts"] == {"repair": 2}
     assert all(result.status == HarnessStatus.FAILED for result in results.values())
-    assert all(result.failure_signature == "repair_budget_exhausted"
-               for result in results.values())
+    assert all(result.failure_signature == "repair_budget_exhausted" for result in results.values())

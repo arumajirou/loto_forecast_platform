@@ -9,11 +9,18 @@ from loto.harness.contracts import HarnessStatus, LoopPhase, LoopResult, LoopTas
 from loto.harness.loop.scheduler import ScheduledTask, TaskScheduler, validate_dag
 
 
-def node(key: str, deps: tuple[str, ...] = (), *, writer: bool = False,
-         resource: Literal["cpu", "gpu"] = "cpu") -> ScheduledTask:
+def node(
+    key: str,
+    deps: tuple[str, ...] = (),
+    *,
+    writer: bool = False,
+    resource: Literal["cpu", "gpu"] = "cpu",
+) -> ScheduledTask:
     return ScheduledTask(
         LoopTask(task_id=key, objective="fixture", repository="repo", worktree="tree"),
-        deps, resource=resource, writer=writer,
+        deps,
+        resource=resource,
+        writer=writer,
     )
 
 
@@ -22,17 +29,21 @@ def result(task: LoopTask, ok: bool = True) -> LoopResult:
         task_id=task.task_id,
         status=HarnessStatus.VERIFIED if ok else HarnessStatus.FAILED,
         final_phase=LoopPhase.ACCEPT if ok else LoopPhase.FAILED,
-        iterations=1, events=[],
+        iterations=1,
+        events=[],
     )
 
 
-@pytest.mark.parametrize("tasks", [
-    [node("a"), node("a")],
-    [node("a", ("missing",))],
-    [node("a", ("a",))],
-    [node("a", ("b",)), node("b", ("a",))],
-    [node("a", ("b", "b")), node("b")],
-])
+@pytest.mark.parametrize(
+    "tasks",
+    [
+        [node("a"), node("a")],
+        [node("a", ("missing",))],
+        [node("a", ("a",))],
+        [node("a", ("b",)), node("b", ("a",))],
+        [node("a", ("b", "b")), node("b")],
+    ],
+)
 def test_invalid_graph(tasks: list[ScheduledTask]) -> None:
     with pytest.raises(ValueError):
         validate_dag(tasks)
@@ -63,9 +74,7 @@ def test_dependencies_complete_before_execution() -> None:
         finished.add(task.task_id)
         return result(task)
 
-    out = asyncio.run(TaskScheduler(run).execute(
-        [node("c", ("a", "b")), node("a"), node("b")]
-    ))
+    out = asyncio.run(TaskScheduler(run).execute([node("c", ("a", "b")), node("a"), node("b")]))
     assert all(value.status == HarnessStatus.VERIFIED for value in out.values())
 
 
