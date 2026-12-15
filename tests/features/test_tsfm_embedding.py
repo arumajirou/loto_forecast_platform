@@ -12,15 +12,12 @@ from loto.features.tsfm_embedding import (
     TSFMEmbeddingAdapter,
 )
 
-
 IDENTITY = EmbeddingIdentity("fixture/model", "a" * 40, "cpu", 2, "fixture-v1")
 
 
 class FixtureProvider:
     def encode(self, history: np.ndarray) -> ProviderOutput:
-        return ProviderOutput(
-            np.array([history.mean(), history[-1]]), IDENTITY, True, True
-        )
+        return ProviderOutput(np.array([history.mean(), history[-1]]), IDENTITY, True, True)
 
 
 def test_embedding_uses_only_causal_window() -> None:
@@ -34,10 +31,21 @@ def test_embedding_uses_only_causal_window() -> None:
     )
 
 
-@pytest.mark.parametrize("case", [
-    "revision", "device", "model", "implementation", "fallback",
-    "unfrozen", "shape", "nan", "inf", "dtype",
-])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "revision",
+        "device",
+        "model",
+        "implementation",
+        "fallback",
+        "unfrozen",
+        "shape",
+        "nan",
+        "inf",
+        "dtype",
+    ],
+)
 def test_invalid_provider_output(case: str) -> None:
     class BadProvider:
         def encode(self, history: np.ndarray) -> ProviderOutput:
@@ -56,23 +64,19 @@ def test_invalid_provider_output(case: str) -> None:
                 return replace(output, frozen=False)
             values = {
                 "shape": np.ones((1, 2)),
-                "nan": np.array([1., np.nan]),
-                "inf": np.array([1., np.inf]),
+                "nan": np.array([1.0, np.nan]),
+                "inf": np.array([1.0, np.inf]),
                 "dtype": np.array([1j, 2j]),
             }
             return replace(output, values=values[case])
 
     with pytest.raises(ValueError):
-        TSFMEmbeddingAdapter(IDENTITY, 4).encode(
-            BadProvider(), np.arange(12), target_index=8
-        )
+        TSFMEmbeddingAdapter(IDENTITY, 4).encode(BadProvider(), np.arange(12), target_index=8)
 
 
 def test_short_window_rejected() -> None:
     with pytest.raises(ValueError, match="insufficient"):
-        TSFMEmbeddingAdapter(IDENTITY, 4).encode(
-            FixtureProvider(), np.arange(12), target_index=3
-        )
+        TSFMEmbeddingAdapter(IDENTITY, 4).encode(FixtureProvider(), np.arange(12), target_index=3)
 
 
 def test_revision_must_be_pinned() -> None:
@@ -97,7 +101,5 @@ def test_provider_mutation_does_not_change_source() -> None:
 
     series = np.arange(12, dtype=float)
     original = series.copy()
-    TSFMEmbeddingAdapter(IDENTITY, 4).encode(
-        MutatingProvider(), series, target_index=8
-    )
+    TSFMEmbeddingAdapter(IDENTITY, 4).encode(MutatingProvider(), series, target_index=8)
     np.testing.assert_array_equal(series, original)

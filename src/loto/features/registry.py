@@ -57,8 +57,7 @@ class FeatureRegistry:
             if set(spec.dependencies) - self._items.keys():
                 raise ValueError(f"unknown dependency for {name}")
             if spec.availability != Availability.FORBIDDEN and any(
-                self._items[dep].availability == Availability.FORBIDDEN
-                for dep in spec.dependencies
+                self._items[dep].availability == Availability.FORBIDDEN for dep in spec.dependencies
             ):
                 raise ValueError(f"forbidden dependency for {name}")
             if spec.availability in {Availability.FUTURE_KNOWN, Availability.STATIC} and any(
@@ -67,8 +66,9 @@ class FeatureRegistry:
             ):
                 raise ValueError(f"historical dependency for future/static feature {name}")
         while pending:
-            ready = {name for name in pending
-                     if not pending.intersection(self._items[name].dependencies)}
+            ready = {
+                name for name in pending if not pending.intersection(self._items[name].dependencies)
+            }
             if not ready:
                 raise ValueError("cyclic feature dependencies")
             pending -= ready
