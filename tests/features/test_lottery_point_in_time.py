@@ -144,3 +144,48 @@ def test_empty_inputs() -> None:
     obs, feat = frames()
     assert lottery_point_in_time_join(obs.iloc[:0], feat).empty
     assert lottery_point_in_time_join(obs, feat.iloc[:0]).x.isna().all()
+
+@pytest.mark.parametrize("column", ["event_time", "ingested_at"])
+def test_provenance_after_origin_is_excluded(column: str) -> None:
+    obs, feat = frames()
+    feat[column] = "2025-01-04T00:00:00Z"
+    kwargs = {"event_time": column} if column == "event_time" else {"ingested_time": column}
+    assert lottery_point_in_time_join(obs, feat, **kwargs).x.isna().all()
+
+
+def test_known_future_requires_publication_and_ingestion() -> None:
+    obs, feat = frames()
+    feat["event_time"] = "2025-02-01T00:00:00Z"
+    feat["ingested_at"] = "2025-01-01T00:00:00Z"
+    out = lottery_point_in_time_join(
+        obs, feat, event_time="event_time", ingested_time="ingested_at", known_future=True
+    )
+    assert out.x.iloc[[0, 1, 3]].tolist() == [10, 20, 40]
+    assert pd.isna(out.x.iloc[2])
+    feat["ingested_at"] = "2025-02-01T00:00:00Z"
+    assert lottery_point_in_time_join(
+        obs, feat, event_time="event_time", ingested_time="ingested_at", known_future=True
+    ).x.isna().all()
+
+
+@pytest.mark.parametrize("bad", [None, "2025-01-01", "invalid"])
+def test_unknown_ingestion_not_used(bad: object) -> None:
+    obs, feat = frames()
+    feat["ingested_at"] = bad
+    assert lottery_point_in_time_join(obs, feat, ingested_time="ingested_at").x.isna().all()
+
+
+def test_effective_availability_tie_rejected() -> None:
+    obs, feat = frames()
+    feat["ingested_at"] = "2025-01-05T00:00:00Z"
+    older = feat.iloc[[0]].assign(available_at="2025-01-01T00:00:00Z")
+    with pytest.raises(ValueError, match="effective availability"):
+        lottery_point_in_time_join(
+            obs, pd.concat([feat, older], ignore_index=True), ingested_time="ingested_at"
+        )
+
+
+def test_known_future_without_event_time_rejected() -> None:
+    obs, feat = frames()
+    with pytest.raises(ValueError, match="explicit event time"):
+        lottery_point_in_time_join(obs, feat, known_future=True)
