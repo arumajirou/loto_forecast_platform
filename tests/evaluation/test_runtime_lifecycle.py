@@ -83,7 +83,9 @@ def test_success_copies_input_and_unloads():
     np.testing.assert_array_equal(history, [1., 2., 3.])
 
 
-@pytest.mark.parametrize("case", ["load", "identity", "fit", "predict", "shape", "nan", "bool", "unload"])
+@pytest.mark.parametrize(
+    "case", ["load", "identity", "fit", "predict", "shape", "nan", "bool", "unload"]
+)
 def test_failure_never_returns_success_and_unloads(case):
     adapter = FixtureRuntime(case)
     with pytest.raises((RuntimeError, ValueError)):
