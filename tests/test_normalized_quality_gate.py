@@ -13,15 +13,27 @@ from loto.data.lotteries import LotterySpec
 def spec(game: str) -> LotterySpec:
     if game.startswith("numbers"):
         return LotterySpec(
-            game, game, "https://example.invalid", "numbers",
-            digits_count=int(game[-1]), number_min=0, number_max=9,
+            game,
+            game,
+            "https://example.invalid",
+            "numbers",
+            digits_count=int(game[-1]),
+            number_min=0,
+            number_max=9,
         )
     count, maximum = {
-        "mini": (5, 31), "loto6": (6, 43), "loto7": (7, 37), "bingo5": (8, 40),
+        "mini": (5, 31),
+        "loto6": (6, 43),
+        "loto7": (7, 37),
+        "bingo5": (8, 40),
     }[game]
     return LotterySpec(
-        game, game, "https://example.invalid", "bingo5" if game == "bingo5" else "lotto",
-        main_count=count, number_max=maximum,
+        game,
+        game,
+        "https://example.invalid",
+        "bingo5" if game == "bingo5" else "lotto",
+        main_count=count,
+        number_max=maximum,
     )
 
 
@@ -32,10 +44,13 @@ def valid_frame(game: str) -> pd.DataFrame:
     values = [0] * count if prefix == "d" else list(range(1, count + 1))
     if game == "bingo5":
         values = list(range(1, 41, 5))
-    return pd.DataFrame({
-        "draw_no": [1], "draw_date": ["2026-01-01"],
-        **{f"{prefix}{i}": [v] for i, v in enumerate(values, 1)},
-    })
+    return pd.DataFrame(
+        {
+            "draw_no": [1],
+            "draw_date": ["2026-01-01"],
+            **{f"{prefix}{i}": [v] for i, v in enumerate(values, 1)},
+        }
+    )
 
 
 @pytest.mark.parametrize("game", ["mini", "loto6", "loto7", "bingo5", "numbers3", "numbers4"])
@@ -62,9 +77,12 @@ def test_noninteger_main_rejected(bad: object) -> None:
 
 def test_position_order_and_extra_columns_rejected() -> None:
     frame = valid_frame("mini")
-    assert integrated._quality_report(
-        frame[["draw_no", "draw_date", "n2", "n1", "n3", "n4", "n5"]], spec("mini")
-    )["status"] == "FAIL"
+    assert (
+        integrated._quality_report(
+            frame[["draw_no", "draw_date", "n2", "n1", "n3", "n4", "n5"]], spec("mini")
+        )["status"]
+        == "FAIL"
+    )
     assert integrated._quality_report(frame.assign(n6=6), spec("mini"))["status"] == "FAIL"
 
 

@@ -46,7 +46,7 @@ def test_synthetic_rows_are_legal(game):
 @pytest.mark.parametrize("objective", ["map", "within_tau"])
 def test_bingo_compact_dense_equivalence(objective):
     g = geometry_for("bingo5")
-    compact = np.tile([0., 1., 3., 2., 0.], (g.positions, 1))
+    compact = np.tile([0.0, 1.0, 3.0, 2.0, 0.0], (g.positions, 1))
     dense = validate_positional_probabilities(compact, g)
     assert dense.shape == (g.positions, g.universe_size)
     assert decode_select_distribution(compact, g, objective=objective) == (
@@ -54,7 +54,7 @@ def test_bingo_compact_dense_equivalence(objective):
     )
 
 
-@pytest.mark.parametrize("bad", [np.nan, np.inf, -1., 1e-20])
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -1.0, 1e-20])
 def test_bingo_outside_section_rejected(bad):
     g = geometry_for("bingo5")
     dense = np.array([g.candidate_mask(i) for i in range(g.positions)], dtype=float)
@@ -69,7 +69,7 @@ def test_numpy_integer_tau(game):
     values = np.ones((g.positions, g.slot_width))
     utility = build_within_tau_utility(values, g, tau=np.int64(1000))
     assert utility.shape == (g.positions, g.universe_size)
-    np.testing.assert_allclose(utility, 1.)
+    np.testing.assert_allclose(utility, 1.0)
 
 
 @pytest.mark.parametrize("bad", [True, -1, 1.5])

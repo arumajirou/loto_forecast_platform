@@ -14,7 +14,7 @@ from loto.probabilistic.decoder import (
 @pytest.mark.parametrize("objective", list(DecodeObjective))
 def test_local_and_dense_section_mass_agree(objective: DecodeObjective) -> None:
     geometry = geometry_for("bingo5")
-    local = np.tile([0., 1., 2., 3., 0.], (geometry.positions, 1))
+    local = np.tile([0.0, 1.0, 2.0, 3.0, 0.0], (geometry.positions, 1))
     dense = validate_positional_probabilities(local, geometry)
     assert dense.shape == (geometry.positions, geometry.universe_size)
     assert np.count_nonzero(dense) == 3 * geometry.positions
@@ -23,7 +23,7 @@ def test_local_and_dense_section_mass_agree(objective: DecodeObjective) -> None:
     geometry.validate_outcome(result)
 
 
-@pytest.mark.parametrize("bad", [1e-20, -1., np.nan, np.inf])
+@pytest.mark.parametrize("bad", [1e-20, -1.0, np.nan, np.inf])
 def test_section_rejects_outside_mass(bad: float) -> None:
     geometry = geometry_for("bingo5")
     dense = validate_positional_probabilities(
@@ -46,6 +46,6 @@ def test_nonreal_section_input_rejected(dtype) -> None:
 def test_select_map_rejects_impossible_support() -> None:
     geometry = geometry_for("mini")
     mass = np.zeros((geometry.positions, geometry.universe_size))
-    mass[:, 0] = 1.
+    mass[:, 0] = 1.0
     with pytest.raises(ValueError, match="no legal outcome"):
         decode_select_distribution(mass, geometry)

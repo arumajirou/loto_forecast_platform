@@ -1,4 +1,5 @@
 """Explicit probability tensor contracts; no implicit uniform fallback."""
+
 from __future__ import annotations
 
 from typing import Literal
@@ -13,8 +14,12 @@ class InvalidProbability(ValueError):
 
 
 def validate_mass(
-    values: np.ndarray, *, kind: ProbabilityKind = "weights",
-    rank: int = 2, classes: int | None = None, positions: int | None = None,
+    values: np.ndarray,
+    *,
+    kind: ProbabilityKind = "weights",
+    rank: int = 2,
+    classes: int | None = None,
+    positions: int | None = None,
 ) -> np.ndarray:
     raw = np.asarray(values)
     if raw.dtype.kind not in "fiu":
