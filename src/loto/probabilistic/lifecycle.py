@@ -95,9 +95,15 @@ def _normalize_probabilities(
         raise InvalidProbability("invalid position count")
     if geometry.family == "digits" and probs.shape[0] == 1:
         probs = np.repeat(probs, geometry.positions, axis=0)
-    if geometry.family == "select" and target_mode in {
-        "select_candidate_inclusion", "window_count",
-    } and probs.shape[0] != 1:
+    if (
+        geometry.family == "select"
+        and target_mode
+        in {
+            "select_candidate_inclusion",
+            "window_count",
+        }
+        and probs.shape[0] != 1
+    ):
         probs = probs.mean(axis=0, keepdims=True)
     if (
         geometry.family == "select"

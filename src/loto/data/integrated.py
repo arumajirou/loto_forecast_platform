@@ -52,9 +52,7 @@ def _quality_report(frame: pd.DataFrame, spec: LotterySpec) -> dict[str, Any]:
     count = spec.digits_count if spec.kind == "numbers" else spec.main_count
     expected_columns = [f"{prefix}{i}" for i in range(1, (count or 0) + 1)]
     position_columns = [
-        c
-        for c in frame.columns
-        if isinstance(c, str) and c[:1] in {"n", "d"} and c[1:].isdigit()
+        c for c in frame.columns if isinstance(c, str) and c[:1] in {"n", "d"} and c[1:].isdigit()
     ]
     if not expected_columns or position_columns != expected_columns:
         issues.append("invalid_result_columns")
