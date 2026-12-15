@@ -7,20 +7,26 @@ from loto.features.point_in_time import lottery_point_in_time_join, point_in_tim
 
 
 def frames() -> tuple[pd.DataFrame, pd.DataFrame]:
-    obs = pd.DataFrame({
-        "loto": ["mini", "loto6", "mini", "mini"],
-        "unique_id": ["n1", "n1", "n2", "n1"],
-        "ts_type": ["raw", "raw", "raw", "other"],
-        "ds": ["2025-01-01"] * 4,
-        "origin": [
-            "2025-01-03T00:00:00Z", "2025-01-02T00:00:00Z",
-            "2025-01-03T00:00:00Z", "2025-01-03T00:00:00Z",
-        ],
-    })
+    obs = pd.DataFrame(
+        {
+            "loto": ["mini", "loto6", "mini", "mini"],
+            "unique_id": ["n1", "n1", "n2", "n1"],
+            "ts_type": ["raw", "raw", "raw", "other"],
+            "ds": ["2025-01-01"] * 4,
+            "origin": [
+                "2025-01-03T00:00:00Z",
+                "2025-01-02T00:00:00Z",
+                "2025-01-03T00:00:00Z",
+                "2025-01-03T00:00:00Z",
+            ],
+        }
+    )
     feat = obs.drop(columns="origin").assign(
         available_at=[
-            "2025-01-03T09:00:00+09:00", "2025-01-01T00:00:00Z",
-            "2025-01-04T00:00:00Z", "2025-01-02T00:00:00Z",
+            "2025-01-03T09:00:00+09:00",
+            "2025-01-01T00:00:00Z",
+            "2025-01-04T00:00:00Z",
+            "2025-01-02T00:00:00Z",
         ],
         x=[10, 20, 30, 40],
     )
@@ -38,9 +44,7 @@ def test_legacy_crossing_groups() -> None:
 
 def test_legacy_single_group() -> None:
     obs = pd.DataFrame({"id": [1, 1], "at": ["2026-01-02", "2026-01-04"]})
-    feat = pd.DataFrame(
-        {"id": [1, 1], "known_at": ["2026-01-01", "2026-01-03"], "value": [10, 20]}
-    )
+    feat = pd.DataFrame({"id": [1, 1], "known_at": ["2026-01-01", "2026-01-03"], "value": [10, 20]})
     out = point_in_time_join(
         obs, feat, entity_keys=("id",), observation_time="at", feature_time="known_at"
     )
@@ -120,13 +124,15 @@ def test_all_unknown() -> None:
 
 def test_all_six_games_and_ds_isolation() -> None:
     games = ["mini", "loto6", "loto7", "bingo5", "numbers3", "numbers4"]
-    obs = pd.DataFrame({
-        "loto": games,
-        "unique_id": ["n1"] * 6,
-        "ts_type": ["raw"] * 6,
-        "ds": ["2025-01-01"] * 6,
-        "origin": ["2025-01-02T00:00:00Z"] * 6,
-    })
+    obs = pd.DataFrame(
+        {
+            "loto": games,
+            "unique_id": ["n1"] * 6,
+            "ts_type": ["raw"] * 6,
+            "ds": ["2025-01-01"] * 6,
+            "origin": ["2025-01-02T00:00:00Z"] * 6,
+        }
+    )
     feat = obs.drop(columns="origin").assign(available_at="2025-01-01T00:00:00Z", x=range(6))
     other_ds = feat.assign(ds="2024-12-31", available_at="2025-01-02T00:00:00Z", x=999)
     out = lottery_point_in_time_join(obs, pd.concat([feat, other_ds], ignore_index=True))
@@ -144,6 +150,7 @@ def test_empty_inputs() -> None:
     obs, feat = frames()
     assert lottery_point_in_time_join(obs.iloc[:0], feat).empty
     assert lottery_point_in_time_join(obs, feat.iloc[:0]).x.isna().all()
+
 
 @pytest.mark.parametrize("column", ["event_time", "ingested_at"])
 def test_provenance_after_origin_is_excluded(column: str) -> None:
@@ -163,9 +170,13 @@ def test_known_future_requires_publication_and_ingestion() -> None:
     assert out.x.iloc[[0, 1, 3]].tolist() == [10, 20, 40]
     assert pd.isna(out.x.iloc[2])
     feat["ingested_at"] = "2025-02-01T00:00:00Z"
-    assert lottery_point_in_time_join(
-        obs, feat, event_time="event_time", ingested_time="ingested_at", known_future=True
-    ).x.isna().all()
+    assert (
+        lottery_point_in_time_join(
+            obs, feat, event_time="event_time", ingested_time="ingested_at", known_future=True
+        )
+        .x.isna()
+        .all()
+    )
 
 
 @pytest.mark.parametrize("bad", [None, "2025-01-01", "invalid"])
