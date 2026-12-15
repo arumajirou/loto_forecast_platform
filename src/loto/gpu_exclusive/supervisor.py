@@ -541,8 +541,11 @@ class ExclusiveGpuSupervisor:
                 and (not restore_required or qwen_restored)
                 and (not gate_close_attempted or gate_reopened)
             )
-            success = (failure is None and forecast_exit_code == 0
-                       and (not self._shared_gpu_lease or self._shared_safe_to_release))
+            success = (
+                failure is None
+                and forecast_exit_code == 0
+                and (not self._shared_gpu_lease or self._shared_safe_to_release)
+            )
             if success:
                 self.state = SupervisorState.IDLE
                 self._write_state()

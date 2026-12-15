@@ -660,8 +660,7 @@ def test_shared_supervisor_latches_runtime_reappearance(tmp_path, monkeypatch):
 
     def running():
         nonlocal reappeared
-        if not reappeared and any(row["event"] == "forecast_started"
-                                  for row in supervisor.events):
+        if not reappeared and any(row["event"] == "forecast_started" for row in supervisor.events):
             reappeared = True
             return True
         return original()
@@ -676,9 +675,7 @@ def test_shared_supervisor_latches_runtime_reappearance(tmp_path, monkeypatch):
 
 
 def test_shared_supervisor_blocks_gate_drift_during_restore(tmp_path, monkeypatch):
-    supervisor, manager, events = _make_supervisor(
-        tmp_path, monkeypatch, [sys.executable, "-V"]
-    )
+    supervisor, manager, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
     original = supervisor.runtime.start
 
     def start():
@@ -695,9 +692,7 @@ def test_shared_supervisor_blocks_gate_drift_during_restore(tmp_path, monkeypatc
 
 
 def test_shared_supervisor_blocks_runtime_loss_before_gate_open(tmp_path, monkeypatch):
-    supervisor, manager, events = _make_supervisor(
-        tmp_path, monkeypatch, [sys.executable, "-V"]
-    )
+    supervisor, manager, events = _make_supervisor(tmp_path, monkeypatch, [sys.executable, "-V"])
     original = supervisor.runtime.running
 
     def running():
