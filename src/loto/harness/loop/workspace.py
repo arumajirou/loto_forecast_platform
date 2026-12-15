@@ -3,12 +3,16 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import signal
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..errors import UnsafeOperation
 from ..security import ensure_allowed_path, sha256_bytes
+
+
+_TERMINATION_GRACE_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
@@ -41,6 +45,9 @@ class SafeCommandRunner:
     ) -> CommandResult:
         if not args or not args[0]:
             raise UnsafeOperation("empty command")
+        effective_timeout = self.default_timeout if timeout is None else timeout
+        if effective_timeout <= 0:
+            raise UnsafeOperation("command timeout must be positive")
         resolved_cwd = ensure_allowed_path(cwd, self.allowed_roots)
         process_env = os.environ.copy()
         if env:
@@ -53,25 +60,67 @@ class SafeCommandRunner:
             stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
         )
+        communication = asyncio.create_task(process.communicate())
+
+        def stop_owned_processes(*, force: bool) -> None:
+            try:
+                if os.name == "posix":
+                    # start_new_session gives this invocation its own process group.
+                    os.killpg(process.pid, signal.SIGKILL if force else signal.SIGTERM)
+                elif process.returncode is None:
+                    if force:
+                        process.kill()
+                    else:
+                        process.terminate()
+            except ProcessLookupError:
+                pass
+
+        async def stop_and_collect() -> tuple[bytes, bytes]:
+            stop_owned_processes(force=False)
+            try:
+                output = await asyncio.wait_for(
+                    asyncio.shield(communication), timeout=_TERMINATION_GRACE_SECONDS
+                )
+            except TimeoutError:
+                stop_owned_processes(force=True)
+                try:
+                    return await asyncio.wait_for(
+                        asyncio.shield(communication), timeout=_TERMINATION_GRACE_SECONDS
+                    )
+                except TimeoutError as exc:
+                    communication.cancel()
+                    await asyncio.gather(communication, return_exceptions=True)
+                    raise UnsafeOperation("command cleanup did not complete") from exc
+            # A descendant can close its pipes and still ignore TERM.
+            if os.name == "posix":
+                stop_owned_processes(force=True)
+            return output
+
+        async def bounded_cleanup() -> tuple[bytes, bytes]:
+            cleanup = asyncio.create_task(stop_and_collect())
+            try:
+                return await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                await asyncio.shield(cleanup)
+                raise
+
         timed_out = False
         try:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                process.communicate(), timeout=timeout or self.default_timeout
+                asyncio.shield(communication), timeout=effective_timeout
             )
         except TimeoutError:
             timed_out = True
-            process.terminate()
-            try:
-                stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                    process.communicate(), timeout=5
-                )
-            except TimeoutError:
-                process.kill()
-                stdout_bytes, stderr_bytes = await process.communicate()
+            stdout_bytes, stderr_bytes = await bounded_cleanup()
+        except asyncio.CancelledError:
+            await bounded_cleanup()
+            raise
+        if process.returncode is None:
+            raise UnsafeOperation("command exit status unavailable")
         return CommandResult(
             args=tuple(args),
             cwd=str(resolved_cwd),
-            exit_code=124 if timed_out else int(process.returncode or 0),
+            exit_code=124 if timed_out else process.returncode,
             stdout=stdout_bytes.decode("utf-8", errors="replace"),
             stderr=stderr_bytes.decode("utf-8", errors="replace"),
             timed_out=timed_out,
