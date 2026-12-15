@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 import os
 import re
@@ -273,28 +274,111 @@ class GitCheckpointManager:
         if final_head.stdout.strip() != revision:
             raise UnsafeOperation("checkpoint HEAD changed during capture")
 
-        # No output is changed before all Git reads succeed. Replace individual
-        # files rather than following pre-existing links; store exact hash bytes.
+        # Publish a complete immutable generation, then atomically replace the
+        # pointer. A failed generation never changes the active checkpoint.
         artifact_root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        for name, result in (
-            ("HEAD.txt", head),
-            ("status.txt", status),
-            ("working.patch", diff),
-            ("staged.patch", staged),
-        ):
-            fd, temp_name = tempfile.mkstemp(prefix=f".{name}.", dir=artifact_root)
-            try:
-                with os.fdopen(fd, "wb") as stream:
-                    stream.write(result.stdout.encode("utf-8"))
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                Path(temp_name).replace(artifact_root / name)
-            finally:
-                Path(temp_name).unlink(missing_ok=True)
-        return {
+        generation = Path(tempfile.mkdtemp(prefix="generation-", dir=artifact_root))
+        files = {
+            "HEAD.txt": head.stdout.encode("utf-8"),
+            "status.txt": status.stdout.encode("utf-8"),
+            "working.patch": diff.stdout.encode("utf-8"),
+            "staged.patch": staged.stdout.encode("utf-8"),
+        }
+        manifest = {
+            "version": 1,
             "head": revision,
-            "status_sha256": sha256_bytes(status.stdout.encode()),
-            "diff_sha256": sha256_bytes(diff.stdout.encode()),
-            "staged_sha256": sha256_bytes(staged.stdout.encode()),
-            "artifact_dir": str(artifact_root),
+            "files": {name: sha256_bytes(data) for name, data in files.items()},
+        }
+
+        def write_synced(path: Path, data: bytes) -> None:
+            with path.open("xb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+
+        def sync_directory(path: Path) -> None:
+            if os.name == "posix":
+                fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+
+        pointer_temp: Path | None = None
+        published = False
+        try:
+            for name, data in files.items():
+                write_synced(generation / name, data)
+            manifest_bytes = json.dumps(manifest, sort_keys=True).encode("utf-8")
+            write_synced(generation / "manifest.json", manifest_bytes)
+            sync_directory(generation)
+            sync_directory(artifact_root)
+            fd, temp_name = tempfile.mkstemp(prefix=".CURRENT.", dir=artifact_root)
+            pointer_temp = Path(temp_name)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(json.dumps({
+                    "generation": generation.name,
+                    "manifest_sha256": sha256_bytes(manifest_bytes),
+                }, sort_keys=True).encode("utf-8"))
+                stream.flush()
+                os.fsync(stream.fileno())
+            pointer_temp.replace(artifact_root / "CURRENT")
+            published = True
+            sync_directory(artifact_root)
+        finally:
+            if pointer_temp is not None:
+                pointer_temp.unlink(missing_ok=True)
+            if not published:
+                shutil.rmtree(generation)
+        return self.verify_checkpoint(str(artifact_root))
+
+    def verify_checkpoint(
+        self, artifact_dir: str, *, expected_head: str | None = None,
+        expected_manifest_sha256: str | None = None,
+    ) -> dict[str, str]:
+        """Read only the committed generation and reject incomplete or changed evidence."""
+        root = ensure_allowed_path(artifact_dir, self.runner.allowed_roots)
+
+        def read_regular(path: Path) -> bytes:
+            if path.is_symlink() or not path.is_file():
+                raise UnsafeOperation("checkpoint file is not regular")
+            return path.read_bytes()
+
+        try:
+            pointer = json.loads(read_regular(root / "CURRENT"))
+            name = pointer["generation"]
+            if not isinstance(name, str) or not re.fullmatch(r"generation-[a-zA-Z0-9_]+", name):
+                raise UnsafeOperation("invalid checkpoint generation")
+            generation = root / name
+            if generation.is_symlink() or not generation.is_dir():
+                raise UnsafeOperation("invalid checkpoint generation directory")
+            raw = read_regular(generation / "manifest.json")
+            digest = sha256_bytes(raw)
+            if digest != pointer["manifest_sha256"]:
+                raise UnsafeOperation("checkpoint manifest hash mismatch")
+            if expected_manifest_sha256 is not None and digest != expected_manifest_sha256:
+                raise UnsafeOperation("checkpoint differs from trusted manifest")
+            manifest = json.loads(raw)
+            names = {"HEAD.txt", "status.txt", "working.patch", "staged.patch"}
+            if manifest["version"] != 1 or set(manifest["files"]) != names:
+                raise UnsafeOperation("invalid checkpoint manifest")
+            contents = {name: read_regular(generation / name) for name in names}
+            hashes = {name: sha256_bytes(data) for name, data in contents.items()}
+            if hashes != manifest["files"]:
+                raise UnsafeOperation("checkpoint artifact hash mismatch")
+            head = contents["HEAD.txt"].decode("utf-8").strip()
+            if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head) or head != manifest["head"]:
+                raise UnsafeOperation("invalid checkpoint HEAD")
+            if expected_head is not None and head != expected_head:
+                raise UnsafeOperation("checkpoint HEAD mismatch")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise UnsafeOperation("invalid checkpoint evidence") from exc
+        return {
+            "head": head,
+            "status_sha256": hashes["status.txt"],
+            "diff_sha256": hashes["working.patch"],
+            "staged_sha256": hashes["staged.patch"],
+            "manifest_sha256": digest,
+            "artifact_dir": str(generation),
+            "checkpoint_root": str(root),
         }

@@ -82,13 +82,14 @@ def test_success_hashes_include_staged_bytes(tmp_path: Path) -> None:
     result = checkpoint(runner, tmp_path, out)
     assert runner.calls == 5
     assert result["head"] == HEAD
-    assert result["artifact_dir"] == str(out)
+    assert result["checkpoint_root"] == str(out)
+    generation = Path(result["artifact_dir"])
     for key, name in (
         ("status_sha256", "status.txt"),
         ("diff_sha256", "working.patch"),
         ("staged_sha256", "staged.patch"),
     ):
-        assert result[key] == hashlib.sha256((out / name).read_bytes()).hexdigest()
+        assert result[key] == hashlib.sha256((generation / name).read_bytes()).hexdigest()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX symlink fixture")
@@ -98,9 +99,10 @@ def test_existing_symlink_target_not_overwritten(tmp_path: Path) -> None:
     out = tmp_path / "checkpoint"
     out.mkdir()
     (out / "working.patch").symlink_to(outside)
-    checkpoint(FixtureRunner(tmp_path), tmp_path, out)
+    result = checkpoint(FixtureRunner(tmp_path), tmp_path, out)
     assert outside.read_bytes() == b"protected\n"
-    assert not (out / "working.patch").is_symlink()
+    assert (out / "working.patch").is_symlink()
+    assert not (Path(result["artifact_dir"]) / "working.patch").is_symlink()
 
 
 def test_real_git_checkpoint_contains_staged_and_unstaged_diff(tmp_path: Path) -> None:
@@ -122,8 +124,60 @@ def test_real_git_checkpoint_contains_staged_and_unstaged_diff(tmp_path: Path) -
     path.write_text("working\n", encoding="utf-8")
     out = tmp_path / "checkpoint"
     result = checkpoint(SafeCommandRunner([str(tmp_path)]), repo, out)
+    out = Path(result["artifact_dir"])
     assert "+staged" in (out / "staged.patch").read_text()
     assert "+working" in (out / "working.patch").read_text()
     staged_hash = hashlib.sha256((out / "staged.patch").read_bytes()).hexdigest()
     assert result["staged_sha256"] == staged_hash
     assert path.read_text() == "working\n"
+
+
+def test_resume_rejects_changed_artifact(tmp_path: Path) -> None:
+    out = tmp_path / "checkpoint"
+    runner = FixtureRunner(tmp_path)
+    result = checkpoint(runner, tmp_path, out)
+    manager = GitCheckpointManager(runner)
+    assert manager.verify_checkpoint(str(out), expected_head=HEAD,
+                                     expected_manifest_sha256=result["manifest_sha256"]) == result
+    (Path(result["artifact_dir"]) / "status.txt").write_text("changed")
+    with pytest.raises(UnsafeOperation, match="artifact hash"):
+        manager.verify_checkpoint(str(out))
+
+
+def test_failed_pointer_publish_preserves_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    out = tmp_path / "checkpoint"
+    runner = FixtureRunner(tmp_path)
+    first = checkpoint(runner, tmp_path, out)
+    original = Path.replace
+
+    def fail_current(self: Path, target: Path) -> Path:
+        if target.name == "CURRENT":
+            raise OSError("injected pointer failure")
+        return original(self, target)
+
+    monkeypatch.setattr(Path, "replace", fail_current)
+    with pytest.raises(OSError, match="injected"):
+        checkpoint(FixtureRunner(tmp_path), tmp_path, out)
+    assert GitCheckpointManager(runner).verify_checkpoint(str(out)) == first
+    assert len(list(out.glob("generation-*"))) == 1
+
+
+def test_resume_rejects_wrong_trusted_hash(tmp_path: Path) -> None:
+    out = tmp_path / "checkpoint"
+    runner = FixtureRunner(tmp_path)
+    checkpoint(runner, tmp_path, out)
+    with pytest.raises(UnsafeOperation, match="trusted manifest"):
+        GitCheckpointManager(runner).verify_checkpoint(
+            str(out), expected_manifest_sha256="0" * 64,
+        )
+
+
+def test_new_generation_preserves_previous_evidence(tmp_path: Path) -> None:
+    out = tmp_path / "checkpoint"
+    first = checkpoint(FixtureRunner(tmp_path), tmp_path, out)
+    second = checkpoint(FixtureRunner(tmp_path), tmp_path, out)
+    assert first["artifact_dir"] != second["artifact_dir"]
+    assert Path(first["artifact_dir"]).is_dir()
+    assert GitCheckpointManager(FixtureRunner(tmp_path)).verify_checkpoint(str(out)) == second
