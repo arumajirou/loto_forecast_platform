@@ -24,9 +24,15 @@ def node(key: str, deps: tuple[str, ...] = ()) -> ScheduledTask:
 
 def accepted(key: str) -> LoopResult:
     return LoopResult(
-        task_id=key, status=HarnessStatus.VERIFIED, final_phase=LoopPhase.ACCEPT,
-        iterations=1, events=[LoopEvent(sequence=1, phase=LoopPhase.ACCEPT,
-                                       status=HarnessStatus.VERIFIED, summary="fixture")],
+        task_id=key,
+        status=HarnessStatus.VERIFIED,
+        final_phase=LoopPhase.ACCEPT,
+        iterations=1,
+        events=[
+            LoopEvent(
+                sequence=1, phase=LoopPhase.ACCEPT, status=HarnessStatus.VERIFIED, summary="fixture"
+            )
+        ],
     )
 
 
@@ -41,7 +47,7 @@ def test_budget_restore_preserves_counts_and_time() -> None:
 
 def test_budget_policy_is_immutable() -> None:
     with pytest.raises(FrozenInstanceError):
-        setattr(SessionBudget(), "max_repairs", 21)
+        SessionBudget().max_repairs = 21
 
 
 def test_budget_restore_rejects_inconsistent_counts() -> None:
@@ -58,10 +64,12 @@ def test_resume_only_runs_unfinished_tasks(tmp_path: Path) -> None:
     budget = SessionBudget()
     assert budget.reserve("repair", "a")
     path = tmp_path / "resume.json"
-    digest = save_snapshot(path, tasks, {"a": accepted("a")}, budget,
-                           expected_head=HEAD, policy_revision=POLICY)
-    restored, results = load_snapshot(path, tasks, expected_sha256=digest,
-                                      expected_head=HEAD, policy_revision=POLICY)
+    digest = save_snapshot(
+        path, tasks, {"a": accepted("a")}, budget, expected_head=HEAD, policy_revision=POLICY
+    )
+    restored, results = load_snapshot(
+        path, tasks, expected_sha256=digest, expected_head=HEAD, policy_revision=POLICY
+    )
     calls: list[str] = []
 
     async def run(task: LoopTask) -> LoopResult:
@@ -78,11 +86,13 @@ def test_resume_only_runs_unfinished_tasks(tmp_path: Path) -> None:
 def test_resume_rejects_changed_identity(tmp_path: Path, change: str) -> None:
     tasks = [node("a")]
     path = tmp_path / "resume.json"
-    digest = save_snapshot(path, tasks, {}, SessionBudget(),
-                           expected_head=HEAD, policy_revision=POLICY)
+    digest = save_snapshot(
+        path, tasks, {}, SessionBudget(), expected_head=HEAD, policy_revision=POLICY
+    )
     with pytest.raises(ValueError):
         load_snapshot(
-            path, [node("b")] if change == "dag" else tasks,
+            path,
+            [node("b")] if change == "dag" else tasks,
             expected_sha256="0" * 64 if change == "digest" else digest,
             expected_head="b" * 40 if change == "head" else HEAD,
             policy_revision="other" if change == "policy" else POLICY,
@@ -91,13 +101,24 @@ def test_resume_rejects_changed_identity(tmp_path: Path, change: str) -> None:
 
 def test_resume_rejects_missing_dependency(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="dependency"):
-        save_snapshot(tmp_path / "resume.json", [node("a"), node("b", ("a",))],
-                      {"b": accepted("b")}, SessionBudget(),
-                      expected_head=HEAD, policy_revision=POLICY)
+        save_snapshot(
+            tmp_path / "resume.json",
+            [node("a"), node("b", ("a",))],
+            {"b": accepted("b")},
+            SessionBudget(),
+            expected_head=HEAD,
+            policy_revision=POLICY,
+        )
 
 
 def test_resume_rejects_unsubstantiated_acceptance(tmp_path: Path) -> None:
     result = accepted("a").model_copy(update={"events": []})
     with pytest.raises(ValueError, match="acceptance evidence"):
-        save_snapshot(tmp_path / "resume.json", [node("a")], {"a": result},
-                      SessionBudget(), expected_head=HEAD, policy_revision=POLICY)
+        save_snapshot(
+            tmp_path / "resume.json",
+            [node("a")],
+            {"a": result},
+            SessionBudget(),
+            expected_head=HEAD,
+            policy_revision=POLICY,
+        )
