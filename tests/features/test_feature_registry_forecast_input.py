@@ -103,3 +103,61 @@ def test_registry_rejects_invalid_dependencies(case: str) -> None:
 def test_registry_rejects_duplicate_frame_columns() -> None:
     with pytest.raises(ValueError, match="duplicate feature"):
         registry().validate_frame(pd.DataFrame([[1, 2]], columns=["freq", "freq"]))
+
+def strict_input(*, value: float = 2., case: str = "valid") -> ForecastInput:
+    cutoff = pd.Timestamp("2025-01-03T00:00:00Z")
+    evidence = pd.DataFrame({
+        "block": ["historical", "historical"],
+        "row": [0, 1],
+        "feature": ["freq", "freq"],
+        "available_at": [cutoff, cutoff],
+    })
+    history = pd.DataFrame({"y": [1, 2]})
+    exog = pd.DataFrame({"freq": [1., value]})
+    if case == "late":
+        evidence.loc[0, "available_at"] = cutoff + pd.Timedelta(seconds=1)
+    elif case == "missing":
+        evidence = evidence.iloc[:1]
+    elif case == "duplicate":
+        evidence = pd.concat([evidence, evidence.iloc[:1]])
+    elif case == "index":
+        exog.index = [1, 2]
+    elif case == "class":
+        exog = exog.rename(columns={"freq": "weekday"})
+    elif case == "unknown":
+        exog = exog.rename(columns={"freq": "unknown"})
+    elif case == "nan":
+        exog.loc[0, "freq"] = float("nan")
+    return ForecastInput.build(
+        history=history, registry=registry(), target_columns=("y",),
+        historical_exogenous=exog, cutoff_time=cutoff, strict=True,
+        availability_evidence=evidence,
+    )
+
+
+def test_strict_input_attaches_actual_history_features() -> None:
+    inp = strict_input()
+    payload = neuralforecast_payload(inp)
+    assert inp.feature_columns == ("freq",)
+    assert payload.history_df["freq"].tolist() == [1., 2.]
+    assert "freq" not in inp.history
+    assert inp.manifest()["strict"] is True
+
+
+@pytest.mark.parametrize("case", ["late", "missing", "duplicate", "index", "class", "unknown", "nan"])
+def test_strict_input_rejects_invalid_exogenous(case: str) -> None:
+    with pytest.raises(ValueError):
+        strict_input(case=case)
+
+
+def test_exogenous_hash_tracks_values() -> None:
+    assert strict_input().exogenous_hash != strict_input(value=3.).exogenous_hash
+
+
+def test_strict_input_requires_evidence() -> None:
+    with pytest.raises(ValueError, match="availability evidence"):
+        ForecastInput.build(
+            history=pd.DataFrame({"y": [1]}), registry=registry(),
+            target_columns=("y",), historical_exogenous=pd.DataFrame({"freq": [1.]}),
+            cutoff_time=pd.Timestamp("2025-01-03T00:00:00Z"), strict=True,
+        )
