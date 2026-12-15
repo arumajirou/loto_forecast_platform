@@ -55,6 +55,7 @@ def test_metadata_never_implies_certification(tmp_path: Path) -> None:
     )
     result = inspect_asset(tmp_path, "a.json")
     assert not result.missing_provenance
+    assert result.invalid_provenance == ("dataset_hash", "protocol_hash", "model_revision")
     assert result.status == "LEGACY_UNVERIFIED"
 
 
@@ -69,3 +70,54 @@ def test_rejects_symlink_and_escape(tmp_path: Path) -> None:
     for path in ("link.json", "../outside.json", str(tmp_path / "a.json")):
         with pytest.raises(ValueError):
             inspect_asset(tmp_path, path)
+
+
+def test_csv_typed_provenance(tmp_path: Path) -> None:
+    path = tmp_path / "records.csv"
+    path.write_text(
+        "dataset_hash,protocol_hash,model_revision,seed,fold_id\n"
+        + ",".join(["a" * 64, "b" * 64, "c" * 40, "1", "fold-1"]) + "\n"
+        + ",".join(["", "bad", "main", "1.5", "fold-2"]) + "\n",
+        encoding="utf-8",
+    )
+    result = inspect_asset(tmp_path, path.name)
+    assert result.format_status == "PARSED"
+    assert result.missing_provenance == ("dataset_hash",)
+    assert result.invalid_provenance == ("protocol_hash", "model_revision", "seed")
+    assert result.status == "LEGACY_UNVERIFIED"
+
+
+@pytest.mark.parametrize("text,status", [
+    ("seed,seed\n1,2\n", "DUPLICATE_COLUMNS"),
+    ("seed\n1,2\n", "INVALID_CSV"),
+    ("seed\n", "EMPTY_RECORDS"),
+    ('seed\n"unterminated\n', "INVALID_CSV"),
+])
+def test_csv_format_classification(tmp_path: Path, text: str, status: str) -> None:
+    (tmp_path / "a.csv").write_text(text, encoding="utf-8")
+    assert inspect_asset(tmp_path, "a.csv").format_status == status
+
+
+def test_parquet_typed_provenance(tmp_path: Path) -> None:
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    pq.write_table(pa.table({
+        "dataset_hash": ["a" * 64], "protocol_hash": ["b" * 64],
+        "model_revision": ["c" * 40], "seed": [True], "fold_id": ["fold-1"],
+    }), tmp_path / "a.parquet")
+    record = inspect_asset(tmp_path, "a.parquet")
+    assert record.format_status == "PARSED"
+    assert record.missing_provenance == ()
+    assert record.invalid_provenance == ("seed",)
+    assert record.status == "LEGACY_UNVERIFIED"
+
+
+def test_invalid_parquet(tmp_path: Path) -> None:
+    (tmp_path / "a.parquet").write_bytes(b"not parquet")
+    assert inspect_asset(tmp_path, "a.parquet").format_status == "INVALID_PARQUET"
+
+
+def test_json_boolean_seed_rejected(tmp_path: Path) -> None:
+    (tmp_path / "a.json").write_text('{"seed":true}', encoding="utf-8")
+    assert inspect_asset(tmp_path, "a.json").invalid_provenance == ("seed",)
