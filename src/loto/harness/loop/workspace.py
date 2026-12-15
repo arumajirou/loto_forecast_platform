@@ -134,14 +134,22 @@ class SafeCommandRunner:
         process_env["GIT_CONFIG_NOSYSTEM"] = "1"
         process_env["GIT_CONFIG_GLOBAL"] = os.devnull
         process_env["GIT_TERMINAL_PROMPT"] = "0"
-        process = await asyncio.create_subprocess_exec(
+        spawn = asyncio.create_task(asyncio.create_subprocess_exec(
             executable, *args[1:],
             cwd=resolved_cwd,
             env=process_env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             start_new_session=os.name == "posix",
-        )
+        ))
+        spawn_cancelled = False
+        while not spawn.done():
+            try:
+                await asyncio.shield(spawn)
+            except asyncio.CancelledError:
+                spawn_cancelled = True
+        process = spawn.result()
+
         async def drain(stream: asyncio.StreamReader) -> tuple[bytes, bool]:
             captured = bytearray()
             truncated = False
@@ -198,14 +206,22 @@ class SafeCommandRunner:
 
         async def bounded_cleanup() -> tuple[tuple[bytes, bool], tuple[bytes, bool]]:
             cleanup = asyncio.create_task(stop_and_collect())
-            try:
-                return await asyncio.shield(cleanup)
-            except asyncio.CancelledError:
-                await asyncio.shield(cleanup)
-                raise
+            cancelled = False
+            while not cleanup.done():
+                try:
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError:
+                    # Repeated cancellation must not abandon the owned cleanup task.
+                    cancelled = True
+            result = cleanup.result()
+            if cancelled:
+                raise asyncio.CancelledError
+            return result
 
         timed_out = False
         try:
+            if spawn_cancelled:
+                raise asyncio.CancelledError
             (stdout_bytes, stdout_truncated), (stderr_bytes, stderr_truncated) = await asyncio.wait_for(
                 asyncio.shield(communication), timeout=effective_timeout
             )
@@ -217,6 +233,9 @@ class SafeCommandRunner:
             raise
         if process.returncode is None:
             raise UnsafeOperation("command exit status unavailable")
+        # A normally exiting parent may leave descendants that closed both pipes.
+        if os.name == "posix" and not timed_out:
+            stop_owned_processes(force=True)
         return CommandResult(
             args=tuple(args),
             cwd=str(resolved_cwd),

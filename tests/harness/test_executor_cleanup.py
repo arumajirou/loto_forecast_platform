@@ -237,3 +237,79 @@ def test_changed_executable_rejected(tmp_path: Path) -> None:
 def test_relative_trusted_path_rejected(tmp_path: Path) -> None:
     with pytest.raises(UnsafeOperation, match="absolute directories"):
         SafeCommandRunner([str(tmp_path)], trusted_path=".")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux process group fixture")
+def test_repeated_cancellation_waits_for_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(workspace, "_TERMINATION_GRACE_SECONDS", 0.2)
+    path = tmp_path / "pids"
+    command = (sys.executable, "-S", "-c", PARENT, str(path), CHILD, "wait")
+    runner = SafeCommandRunner([str(tmp_path)], allowed_commands=[command])
+
+    async def run() -> None:
+        task = asyncio.create_task(runner.run(list(command), cwd=str(tmp_path)))
+        try:
+            for _ in range(400):
+                if path.with_suffix(".ready").exists():
+                    break
+                await asyncio.sleep(0.01)
+            assert path.with_suffix(".ready").exists()
+            for _ in range(5):
+                task.cancel()
+                await asyncio.sleep(0.02)
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, timeout=3)
+            await wait_for_exit(path)
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    try:
+        asyncio.run(run())
+    finally:
+        cleanup(path)
+
+
+def test_cancel_during_spawn_collects_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    command = (sys.executable, "-c", "import time; time.sleep(30)")
+    runner = SafeCommandRunner([str(tmp_path)], allowed_commands=[command])
+    original = asyncio.create_subprocess_exec
+
+    async def run() -> None:
+        spawned = asyncio.Event()
+        release = asyncio.Event()
+        processes: list[asyncio.subprocess.Process] = []
+
+        async def delayed_spawn(*args, **kwargs):
+            process = await original(*args, **kwargs)
+            processes.append(process)
+            spawned.set()
+            await release.wait()
+            return process
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", delayed_spawn)
+        task = asyncio.create_task(runner.run(list(command), cwd=str(tmp_path)))
+        try:
+            await asyncio.wait_for(spawned.wait(), timeout=5)
+            task.cancel()
+            await asyncio.sleep(0)
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, timeout=12)
+            assert processes[0].returncode is not None
+        finally:
+            release.set()
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            for process in processes:
+                if process.returncode is None:
+                    process.kill()
+                    await process.wait()
+
+    asyncio.run(run())
