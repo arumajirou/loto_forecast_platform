@@ -3,6 +3,7 @@
 Timestamps and externally registered digests must originate from trusted
 evaluation evidence. This module does not attest the producer's training run.
 """
+
 from __future__ import annotations
 
 import math
@@ -55,16 +56,21 @@ class OOFRecord:
 
     @property
     def digest(self) -> str:
-        return stable_hash({
-            "series_id": self.series_id, "model_id": self.model_id,
-            "model_revision": self.model_revision, "fold_id": self.fold_id,
-            "seed": self.seed, "protocol_hash": self.protocol_hash,
-            "train_end": self.train_end.tz_convert("UTC").isoformat(),
-            "origin": self.origin.tz_convert("UTC").isoformat(),
-            "target": self.target.tz_convert("UTC").isoformat(),
-            "available_at": self.available_at.tz_convert("UTC").isoformat(),
-            "prediction": float(self.prediction),
-        })
+        return stable_hash(
+            {
+                "series_id": self.series_id,
+                "model_id": self.model_id,
+                "model_revision": self.model_revision,
+                "fold_id": self.fold_id,
+                "seed": self.seed,
+                "protocol_hash": self.protocol_hash,
+                "train_end": self.train_end.tz_convert("UTC").isoformat(),
+                "origin": self.origin.tz_convert("UTC").isoformat(),
+                "target": self.target.tz_convert("UTC").isoformat(),
+                "available_at": self.available_at.tz_convert("UTC").isoformat(),
+                "prediction": float(self.prediction),
+            }
+        )
 
 
 @dataclass(frozen=True)
@@ -90,23 +96,42 @@ class OOFeatureRegistry:
     def register(self, record: OOFRecord, *, expected_digest: str) -> None:
         if record.digest != expected_digest:
             raise ValueError("prediction seal mismatch")
-        key = (record.series_id, record.model_id, record.model_revision,
-               record.protocol_hash, record.seed, record.target)
+        key = (
+            record.series_id,
+            record.model_id,
+            record.model_revision,
+            record.protocol_hash,
+            record.seed,
+            record.target,
+        )
         if key in self._records:
             raise ValueError("duplicate OOF prediction identity")
         self._records[key] = record
 
     def latest(
-        self, *, series_id: tuple[str, str, str], model_id: str,
-        model_revision: str, protocol_hash: str, seed: int, origin: pd.Timestamp,
+        self,
+        *,
+        series_id: tuple[str, str, str],
+        model_id: str,
+        model_revision: str,
+        protocol_hash: str,
+        seed: int,
+        origin: pd.Timestamp,
     ) -> OOFRecord:
         _aware(origin)
         eligible = [
-            record for record in self._records.values()
-            if (record.series_id, record.model_id, record.model_revision,
-                record.protocol_hash, record.seed)
+            record
+            for record in self._records.values()
+            if (
+                record.series_id,
+                record.model_id,
+                record.model_revision,
+                record.protocol_hash,
+                record.seed,
+            )
             == (series_id, model_id, model_revision, protocol_hash, seed)
-            and record.target < origin and record.available_at <= origin
+            and record.target < origin
+            and record.available_at <= origin
         ]
         if not eligible:
             raise ValueError("no eligible historical OOF prediction")
@@ -114,7 +139,10 @@ class OOFeatureRegistry:
 
 
 def residual_feature(
-    prediction: OOFRecord, actual: ActualRecord, *, origin: pd.Timestamp,
+    prediction: OOFRecord,
+    actual: ActualRecord,
+    *,
+    origin: pd.Timestamp,
     expected_digest: str,
 ) -> float:
     _aware(origin)

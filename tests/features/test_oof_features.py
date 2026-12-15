@@ -14,8 +14,17 @@ def stamp(day: int) -> pd.Timestamp:
 
 def record() -> OOFRecord:
     return OOFRecord(
-        ("mini", "n1", "raw"), "fixture", "a" * 40, "fold-1", 1, "b" * 64,
-        stamp(1), stamp(2), stamp(4), stamp(3), 5.0,
+        ("mini", "n1", "raw"),
+        "fixture",
+        "a" * 40,
+        "fold-1",
+        1,
+        "b" * 64,
+        stamp(1),
+        stamp(2),
+        stamp(4),
+        stamp(3),
+        5.0,
     )
 
 
@@ -23,18 +32,29 @@ def test_latest_sealed_prediction() -> None:
     row = record()
     registry = OOFeatureRegistry()
     registry.register(row, expected_digest=row.digest)
-    assert registry.latest(
-        series_id=row.series_id, model_id=row.model_id,
-        model_revision=row.model_revision, protocol_hash=row.protocol_hash,
-        seed=row.seed, origin=stamp(5),
-    ) == row
+    assert (
+        registry.latest(
+            series_id=row.series_id,
+            model_id=row.model_id,
+            model_revision=row.model_revision,
+            protocol_hash=row.protocol_hash,
+            seed=row.seed,
+            origin=stamp(5),
+        )
+        == row
+    )
 
 
-@pytest.mark.parametrize("field,value", [
-    ("train_end", stamp(4)), ("available_at", stamp(4)),
-    ("origin", stamp(5)), ("prediction", float("nan")),
-    ("model_revision", "main"),
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("train_end", stamp(4)),
+        ("available_at", stamp(4)),
+        ("origin", stamp(5)),
+        ("prediction", float("nan")),
+        ("model_revision", "main"),
+    ],
+)
 def test_invalid_oof_record(field: str, value: object) -> None:
     with pytest.raises(ValueError):
         replace(record(), **{field: value})

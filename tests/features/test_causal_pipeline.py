@@ -12,17 +12,25 @@ from loto.models.forecast_input import ForecastInput
 
 def source() -> pd.DataFrame:
     ds = pd.date_range("2025-01-01", periods=30, tz="UTC")
-    return pd.DataFrame({
-        "ds": ds, "y": np.arange(30, dtype=float),
-        "available_at": ds, "origin": ds - pd.Timedelta(hours=1),
-    })
+    return pd.DataFrame(
+        {
+            "ds": ds,
+            "y": np.arange(30, dtype=float),
+            "available_at": ds,
+            "origin": ds - pd.Timedelta(hours=1),
+        }
+    )
 
 
 def batch(frame: pd.DataFrame):
     registry = FeatureRegistry()
     result = build_causal_window_batch(
-        frame, series_id=("mini", "n1", "raw"), registry=registry,
-        config=WindowFeatureConfig(), start=16, stop=24,
+        frame,
+        series_id=("mini", "n1", "raw"),
+        registry=registry,
+        config=WindowFeatureConfig(),
+        start=16,
+        stop=24,
     )
     return registry, result
 
@@ -30,9 +38,13 @@ def batch(frame: pd.DataFrame):
 def test_batch_connects_to_strict_forecast_input() -> None:
     registry, result = batch(source())
     inp = ForecastInput.build(
-        history=result.targets, registry=registry, target_columns=("y",),
-        historical_exogenous=result.features, cutoff_time=result.row_origins[-1],
-        strict=True, availability_evidence=result.evidence,
+        history=result.targets,
+        registry=registry,
+        target_columns=("y",),
+        historical_exogenous=result.features,
+        cutoff_time=result.row_origins[-1],
+        strict=True,
+        availability_evidence=result.evidence,
         historical_origins=result.row_origins,
     )
     assert inp.historical_exogenous is not None
@@ -62,9 +74,13 @@ def test_row_origin_rejects_late_feature_even_before_global_cutoff() -> None:
     evidence.loc[0, "available_at"] = result.row_origins[1]
     with pytest.raises(ValueError, match="future feature"):
         ForecastInput.build(
-            history=result.targets, registry=registry, target_columns=("y",),
-            historical_exogenous=result.features, cutoff_time=result.row_origins[-1],
-            strict=True, availability_evidence=evidence,
+            history=result.targets,
+            registry=registry,
+            target_columns=("y",),
+            historical_exogenous=result.features,
+            cutoff_time=result.row_origins[-1],
+            strict=True,
+            availability_evidence=evidence,
             historical_origins=result.row_origins,
         )
 

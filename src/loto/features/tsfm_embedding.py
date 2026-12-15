@@ -4,6 +4,7 @@ Provider implementations must report actual loaded identity and native embedding
 output; forecast-derived fallback, padding and truncation are not embeddings.
 GPU providers must be invoked under the shared GPU lease by the caller.
 """
+
 from __future__ import annotations
 
 import re
@@ -60,24 +61,30 @@ class TSFMEmbeddingAdapter:
 
     @property
     def revision(self) -> str:
-        return stable_hash({
-            "algorithm": "strict-tsfm-boundary-v1",
-            "model": self.identity.model_id,
-            "revision": self.identity.revision,
-            "device": self.identity.device,
-            "dimensions": self.identity.dimensions,
-            "implementation": self.identity.implementation,
-            "window": self.window,
-        })
+        return stable_hash(
+            {
+                "algorithm": "strict-tsfm-boundary-v1",
+                "model": self.identity.model_id,
+                "revision": self.identity.revision,
+                "device": self.identity.device,
+                "dimensions": self.identity.dimensions,
+                "implementation": self.identity.implementation,
+                "window": self.window,
+            }
+        )
 
     def encode(
-        self, provider: EmbeddingProvider, values: np.ndarray, *, target_index: int,
+        self,
+        provider: EmbeddingProvider,
+        values: np.ndarray,
+        *,
+        target_index: int,
     ) -> np.ndarray:
         history = _prefix(values, target_index)
         if len(history) < self.window:
             raise ValueError("insufficient embedding history")
         # Copy the causal window so provider mutation cannot alter source data.
-        output = provider.encode(history[-self.window:].copy())
+        output = provider.encode(history[-self.window :].copy())
         if output.identity != self.identity:
             raise ValueError("loaded model identity mismatch")
         if output.native_embedding is not True or output.frozen is not True:
@@ -93,8 +100,14 @@ class TSFMEmbeddingAdapter:
 
     def register(self, registry: FeatureRegistry) -> None:
         for index in range(self.identity.dimensions):
-            registry.register(FeatureSpec(
-                f"tsfm_embedding_{index}", "float64", Availability.HISTORICAL,
-                self.identity.model_id, version=self.revision,
-                fit_required=False, available_at_rule="strictly_before_target_index",
-            ))
+            registry.register(
+                FeatureSpec(
+                    f"tsfm_embedding_{index}",
+                    "float64",
+                    Availability.HISTORICAL,
+                    self.identity.model_id,
+                    version=self.revision,
+                    fit_required=False,
+                    available_at_rule="strictly_before_target_index",
+                )
+            )

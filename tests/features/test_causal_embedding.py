@@ -18,14 +18,21 @@ def fixture_series() -> np.ndarray:
 
 def fit(values: np.ndarray) -> FoldWindowEncoder:
     return FoldWindowEncoder.fit(
-        values, series_id="mini/n1/raw", fold_id="fold-1",
-        train_end=40, window=8, dimensions=3,
+        values,
+        series_id="mini/n1/raw",
+        fold_id="fold-1",
+        train_end=40,
+        window=8,
+        dimensions=3,
     )
 
 
 def encode(encoder: FoldWindowEncoder, values: np.ndarray) -> np.ndarray:
     return encoder.encode(
-        values, series_id="mini/n1/raw", fold_id="fold-1", target_index=45,
+        values,
+        series_id="mini/n1/raw",
+        fold_id="fold-1",
+        target_index=45,
     )
 
 
@@ -40,11 +47,14 @@ def test_encoder_is_holdout_invariant() -> None:
     assert np.isfinite(before).all()
 
 
-@pytest.mark.parametrize("series,fold,target", [
-    ("loto6/n1/raw", "fold-1", 45),
-    ("mini/n1/raw", "fold-2", 45),
-    ("mini/n1/raw", "fold-1", 39),
-])
+@pytest.mark.parametrize(
+    "series,fold,target",
+    [
+        ("loto6/n1/raw", "fold-1", 45),
+        ("mini/n1/raw", "fold-2", 45),
+        ("mini/n1/raw", "fold-1", 39),
+    ],
+)
 def test_encoder_rejects_wrong_context(series: str, fold: str, target: int) -> None:
     values = fixture_series()
     with pytest.raises(ValueError):

@@ -1,4 +1,5 @@
 """Train-only nearest-window reference retrieval for one numeric series."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -29,8 +30,14 @@ class FoldWindowRetrieval:
 
     @classmethod
     def fit(
-        cls, values: np.ndarray, *, series_id: str, fold_id: str,
-        train_end: int, window: int = 16, neighbors: int = 5,
+        cls,
+        values: np.ndarray,
+        *,
+        series_id: str,
+        fold_id: str,
+        train_end: int,
+        window: int = 16,
+        neighbors: int = 5,
     ) -> FoldWindowRetrieval:
         if not series_id.strip() or not fold_id.strip():
             raise ValueError("missing series or fold identity")
@@ -43,20 +50,28 @@ class FoldWindowRetrieval:
         # candidate whose successor overlaps that window.
         if train_end - 2 * window < neighbors:
             raise ValueError("insufficient disjoint training neighbors")
-        return cls(series_id, fold_id, train_end, window, neighbors,
-                   stable_hash(train.tolist()))
+        return cls(series_id, fold_id, train_end, window, neighbors, stable_hash(train.tolist()))
 
     @property
     def revision(self) -> str:
-        return stable_hash({
-            "algorithm": "raw-rms-disjoint-retrieval-v1",
-            "series": self.series_id, "fold": self.fold_id,
-            "train_end": self.train_end, "window": self.window,
-            "neighbors": self.neighbors, "train_hash": self.train_hash,
-        })
+        return stable_hash(
+            {
+                "algorithm": "raw-rms-disjoint-retrieval-v1",
+                "series": self.series_id,
+                "fold": self.fold_id,
+                "train_end": self.train_end,
+                "window": self.window,
+                "neighbors": self.neighbors,
+                "train_hash": self.train_hash,
+            }
+        )
 
     def query(
-        self, values: np.ndarray, *, series_id: str, fold_id: str,
+        self,
+        values: np.ndarray,
+        *,
+        series_id: str,
+        fold_id: str,
         target_index: int,
     ) -> RetrievalResult:
         if (series_id, fold_id) != (self.series_id, self.fold_id):
@@ -64,7 +79,7 @@ class FoldWindowRetrieval:
         if target_index < self.train_end:
             raise ValueError("target precedes training cutoff")
         prefix = _prefix(values, target_index)
-        train = prefix[:self.train_end]
+        train = prefix[: self.train_end]
         if stable_hash(train.tolist()) != self.train_hash:
             raise ValueError("training prefix changed")
         query_start = target_index - self.window
@@ -73,14 +88,12 @@ class FoldWindowRetrieval:
         successors = np.arange(self.window, limit)
         if len(successors) < self.neighbors:
             raise ValueError("insufficient disjoint training neighbors")
-        candidates = np.lib.stride_tricks.sliding_window_view(
-            train[:limit], self.window
-        )[:-1]
+        candidates = np.lib.stride_tricks.sliding_window_view(train[:limit], self.window)[:-1]
         query = prefix[query_start:target_index]
         with np.errstate(over="raise", invalid="raise"):
             distances = np.sqrt(np.mean((candidates - query) ** 2, axis=1))
             # Stable tie break: earliest successor index.
-            chosen = np.argsort(distances, kind="stable")[:self.neighbors]
+            chosen = np.argsort(distances, kind="stable")[: self.neighbors]
             labels = train[successors[chosen]]
             nearest = distances[chosen]
             features = {
@@ -94,16 +107,26 @@ class FoldWindowRetrieval:
             raise ValueError("nonfinite retrieval result")
         return RetrievalResult(
             tuple(int(i) for i in successors[chosen]),
-            tuple(float(d) for d in nearest), features,
+            tuple(float(d) for d in nearest),
+            features,
         )
 
     def register(self, registry: FeatureRegistry) -> None:
         for name in (
-            "retrieval_next_mean", "retrieval_next_std", "retrieval_next_median",
-            "retrieval_distance_min", "retrieval_distance_mean",
+            "retrieval_next_mean",
+            "retrieval_next_std",
+            "retrieval_next_median",
+            "retrieval_distance_min",
+            "retrieval_distance_mean",
         ):
-            registry.register(FeatureSpec(
-                name, "float64", Availability.HISTORICAL, "window_retrieval",
-                version=self.revision, fit_required=True,
-                available_at_rule="train_successor_strictly_before_query_window",
-            ))
+            registry.register(
+                FeatureSpec(
+                    name,
+                    "float64",
+                    Availability.HISTORICAL,
+                    "window_retrieval",
+                    version=self.revision,
+                    fit_required=True,
+                    available_at_rule="train_successor_strictly_before_query_window",
+                )
+            )
