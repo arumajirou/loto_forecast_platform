@@ -1,4 +1,5 @@
 """Row-wise causal reference feature generation on a single ordered series."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -21,9 +22,13 @@ class CausalFeatureBatch:
 
 
 def build_causal_window_batch(
-    history: pd.DataFrame, *, series_id: tuple[str, str, str],
-    registry: FeatureRegistry, config: WindowFeatureConfig,
-    start: int, stop: int,
+    history: pd.DataFrame,
+    *,
+    series_id: tuple[str, str, str],
+    registry: FeatureRegistry,
+    config: WindowFeatureConfig,
+    start: int,
+    stop: int,
 ) -> CausalFeatureBatch:
     """Generate features only from observations available at each row's origin.
 
@@ -44,8 +49,10 @@ def build_causal_window_batch(
     # Slice before reading values or timestamps, including future holdout rows.
     source = history.iloc[:stop].copy()
     for column in ("ds", "available_at", "origin"):
-        if any(not isinstance(v, pd.Timestamp) or pd.isna(v) or v.tzinfo is None
-               for v in source[column]):
+        if any(
+            not isinstance(v, pd.Timestamp) or pd.isna(v) or v.tzinfo is None
+            for v in source[column]
+        ):
             raise ValueError("timezone-aware causal timestamps required")
         source[column] = pd.to_datetime(source[column], utc=True)
     if not source.ds.is_monotonic_increasing or not source.ds.is_unique:
@@ -69,8 +76,7 @@ def build_causal_window_batch(
         origins.append(origin)
         latest = known.max()
         evidence.extend(
-            {"block": "historical", "row": index - start, "feature": name,
-             "available_at": latest}
+            {"block": "historical", "row": index - start, "feature": name, "available_at": latest}
             for name in row
         )
     features = pd.DataFrame(rows)
@@ -79,7 +85,10 @@ def build_causal_window_batch(
         raise ValueError("nonfinite causal features")
     config.register(registry)
     return CausalFeatureBatch(
-        features, targets, pd.DataFrame(evidence), tuple(origins),
+        features,
+        targets,
+        pd.DataFrame(evidence),
+        tuple(origins),
         stable_hash(
             {"series": series_id, "rows": source[list(sorted(required))].to_dict("records")}
         ),

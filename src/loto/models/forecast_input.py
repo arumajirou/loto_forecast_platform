@@ -98,17 +98,21 @@ class ForecastInput:
                 _validate_availability(
                     blocks, availability_evidence, cutoff_time, historical_origins
                 )
-            if any(registry.get(name).required and name not in supplied
-                   for name in registry.names()):
+            if any(
+                registry.get(name).required and name not in supplied for name in registry.names()
+            ):
                 raise ValueError("missing required exogenous feature")
         feature_columns = tuple(sorted(supplied))
         manifest = registry.manifest()
-        exogenous_hash = stable_hash({
-            kind.value: None if frame is None else frame_hash(frame)
-            for frame, kind in blocks
-        } | {"availability": None if availability_evidence is None
-             else frame_hash(availability_evidence),
-             "historical_origins": historical_origins})
+        exogenous_hash = stable_hash(
+            {kind.value: None if frame is None else frame_hash(frame) for frame, kind in blocks}
+            | {
+                "availability": None
+                if availability_evidence is None
+                else frame_hash(availability_evidence),
+                "historical_origins": historical_origins,
+            }
+        )
         return cls(
             history=history.copy(),
             historical_exogenous=None
@@ -137,9 +141,11 @@ class ForecastInput:
             "exogenous_hash": self.exogenous_hash,
             "strict": self.strict,
             "protocol_hash": protocol_hash(
-                feature_manifest={"feature_columns": self.feature_columns,
-                                  "feature_set_hash": self.feature_set_hash,
-                                  "strict": self.strict},
+                feature_manifest={
+                    "feature_columns": self.feature_columns,
+                    "feature_set_hash": self.feature_set_hash,
+                    "strict": self.strict,
+                },
                 cutoff={"draw": self.cutoff_draw, "time": self.cutoff_time},
                 transforms=["availability_checked" if self.strict else "legacy_unattested"],
             ),
@@ -156,19 +162,23 @@ def _validate_availability(
     required = {"block", "row", "feature", "available_at"}
     if not evidence.columns.is_unique or set(evidence.columns) != required:
         raise ValueError("invalid availability evidence schema")
-    expected = {(kind.value, row, name)
-                for frame, kind in blocks if frame is not None
-                for row in range(len(frame)) for name in frame.columns}
+    expected = {
+        (kind.value, row, name)
+        for frame, kind in blocks
+        if frame is not None
+        for row in range(len(frame))
+        for name in frame.columns
+    }
     historical = next((frame for frame, kind in blocks if kind == Availability.HISTORICAL), None)
     if historical_origins is not None:
         if historical is None or len(historical_origins) != len(historical):
             raise ValueError("historical origins length mismatch")
-        if any(not isinstance(v, pd.Timestamp) or pd.isna(v) or v.tzinfo is None or v > cutoff
-               for v in historical_origins):
-            raise ValueError("invalid historical row origin")
         if any(
-            a >= b for a, b in zip(historical_origins, historical_origins[1:], strict=False)
+            not isinstance(v, pd.Timestamp) or pd.isna(v) or v.tzinfo is None or v > cutoff
+            for v in historical_origins
         ):
+            raise ValueError("invalid historical row origin")
+        if any(a >= b for a, b in zip(historical_origins, historical_origins[1:], strict=False)):
             raise ValueError("historical origins must be strictly increasing")
     seen = set()
     for item in evidence.itertuples(index=False):
