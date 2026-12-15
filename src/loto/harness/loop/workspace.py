@@ -135,6 +135,7 @@ class SafeCommandRunner:
         process_env["GIT_CONFIG_NOSYSTEM"] = "1"
         process_env["GIT_CONFIG_GLOBAL"] = os.devnull
         process_env["GIT_TERMINAL_PROMPT"] = "0"
+        deadline = asyncio.get_running_loop().time() + effective_timeout
         spawn = asyncio.create_task(asyncio.create_subprocess_exec(
             executable, *args[1:],
             cwd=resolved_cwd,
@@ -144,11 +145,33 @@ class SafeCommandRunner:
             start_new_session=os.name == "posix",
         ))
         spawn_cancelled = False
-        while not spawn.done():
-            try:
-                await asyncio.shield(spawn)
-            except asyncio.CancelledError:
-                spawn_cancelled = True
+        spawn_timed_out = False
+        try:
+            await asyncio.wait_for(asyncio.shield(spawn), timeout=effective_timeout)
+        except TimeoutError:
+            spawn_timed_out = True
+        except asyncio.CancelledError:
+            spawn_cancelled = True
+
+        # Do not abandon an in-flight spawn: it may already own a child.
+        # The cleanup grace is separate from the command execution budget.
+        if not spawn.done():
+            cleanup_deadline = asyncio.get_running_loop().time() + _TERMINATION_GRACE_SECONDS
+            while not spawn.done():
+                remaining = cleanup_deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    break
+                try:
+                    await asyncio.wait_for(asyncio.shield(spawn), timeout=remaining)
+                except asyncio.CancelledError:
+                    spawn_cancelled = True
+                except TimeoutError:
+                    break
+            if not spawn.done():
+                # asyncio's subprocess transport handles cancellation during
+                # creation; a non-cooperative platform cannot be certified.
+                spawn.cancel()
+                raise UnsafeOperation("subprocess spawn cleanup deadline exceeded")
         process = spawn.result()
 
         async def drain(stream: asyncio.StreamReader) -> tuple[bytes, bool]:
@@ -223,9 +246,13 @@ class SafeCommandRunner:
         try:
             if spawn_cancelled:
                 raise asyncio.CancelledError
-            (stdout_bytes, stdout_truncated), (stderr_bytes, stderr_truncated) = await asyncio.wait_for(
-                asyncio.shield(communication), timeout=effective_timeout
+            remaining = deadline - asyncio.get_running_loop().time()
+            if spawn_timed_out or remaining <= 0:
+                raise TimeoutError
+            output = await asyncio.wait_for(
+                asyncio.shield(communication), timeout=remaining
             )
+            (stdout_bytes, stdout_truncated), (stderr_bytes, stderr_truncated) = output
         except TimeoutError:
             timed_out = True
             (stdout_bytes, stdout_truncated), (stderr_bytes, stderr_truncated) = await bounded_cleanup()

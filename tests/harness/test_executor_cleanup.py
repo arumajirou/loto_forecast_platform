@@ -313,3 +313,35 @@ def test_cancel_during_spawn_collects_process(
                     await process.wait()
 
     asyncio.run(run())
+
+
+def test_spawn_time_counts_toward_execution_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    command = (sys.executable, "-c", "import time; time.sleep(30)")
+    runner = SafeCommandRunner([str(tmp_path)], allowed_commands=[command])
+    original = asyncio.create_subprocess_exec
+
+    async def delayed_spawn(*args, **kwargs):
+        await asyncio.sleep(1.1)
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", delayed_spawn)
+    result = asyncio.run(runner.run(list(command), cwd=str(tmp_path), timeout=1))
+    assert result.timed_out
+    assert result.exit_code == 124
+
+
+def test_spawn_cleanup_deadline_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    command = (sys.executable, "-c", "pass")
+    runner = SafeCommandRunner([str(tmp_path)], allowed_commands=[command])
+    monkeypatch.setattr(workspace, "_TERMINATION_GRACE_SECONDS", 0.1)
+
+    async def stalled_spawn(*args, **kwargs):
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", stalled_spawn)
+    with pytest.raises(UnsafeOperation, match="spawn cleanup deadline"):
+        asyncio.run(runner.run(list(command), cwd=str(tmp_path), timeout=1))
