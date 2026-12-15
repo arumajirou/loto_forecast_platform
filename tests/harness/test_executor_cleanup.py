@@ -158,3 +158,33 @@ def test_normal_nonzero_exit_and_both_streams(tmp_path: Path) -> None:
     assert not result.timed_out and result.exit_code == 7
     assert result.stdout.strip() == "out"
     assert result.stderr.strip() == "err"
+
+
+def test_environment_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SYNTHETIC_PRIVATE_CANARY", "fixture-only")
+    runner = SafeCommandRunner([str(tmp_path)])
+    result = asyncio.run(runner.run(
+        [sys.executable, "-c",
+         "import os; print(os.getenv('SYNTHETIC_PRIVATE_CANARY'))"],
+        cwd=str(tmp_path),
+    ))
+    assert result.exit_code == 0
+    assert result.stdout.strip() == "None"
+    with pytest.raises(UnsafeOperation):
+        asyncio.run(runner.run(
+            [sys.executable, "-c", "pass"], cwd=str(tmp_path),
+            env={"SYNTHETIC_PRIVATE_CANARY": "fixture-only"},
+        ))
+
+
+def test_bounded_output(tmp_path: Path) -> None:
+    runner = SafeCommandRunner([str(tmp_path)], output_limit=128)
+    result = asyncio.run(runner.run(
+        [sys.executable, "-c",
+         "import sys; print('a'*200000); print('b'*200000, file=sys.stderr)"],
+        cwd=str(tmp_path),
+    ))
+    assert result.exit_code == 0
+    assert result.stdout == "a" * 128
+    assert result.stderr == "b" * 128
+    assert result.stdout_truncated and result.stderr_truncated

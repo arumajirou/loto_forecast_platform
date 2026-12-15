@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import re
 import signal
@@ -23,6 +24,8 @@ class CommandResult:
     stdout: str
     stderr: str
     timed_out: bool
+    stdout_truncated: bool = False
+    stderr_truncated: bool = False
 
     @property
     def signature(self) -> str:
@@ -31,9 +34,15 @@ class CommandResult:
 
 
 class SafeCommandRunner:
-    def __init__(self, allowed_roots: list[str], default_timeout: int = 300) -> None:
+    def __init__(
+        self, allowed_roots: list[str], default_timeout: int = 300,
+        *, output_limit: int = 4 * 1024 * 1024,
+    ) -> None:
+        if output_limit <= 0:
+            raise UnsafeOperation("output limit must be positive")
         self.allowed_roots = allowed_roots
         self.default_timeout = default_timeout
+        self.output_limit = output_limit
 
     async def run(
         self,
@@ -46,12 +55,23 @@ class SafeCommandRunner:
         if not args or not args[0]:
             raise UnsafeOperation("empty command")
         effective_timeout = self.default_timeout if timeout is None else timeout
-        if effective_timeout <= 0:
+        if not math.isfinite(effective_timeout) or effective_timeout <= 0:
             raise UnsafeOperation("command timeout must be positive")
         resolved_cwd = ensure_allowed_path(cwd, self.allowed_roots)
-        process_env = os.environ.copy()
+        allowed_env = {
+            "PATH", "LANG", "LC_ALL", "LC_CTYPE", "SYSTEMROOT", "WINDIR",
+            "TEMP", "TMP", "TMPDIR", "TZ",
+        }
+        process_env = {key: value for key, value in os.environ.items()
+                       if key.upper() in allowed_env}
         if env:
+            if any(key.upper() not in allowed_env - {"PATH", "SYSTEMROOT", "WINDIR"}
+                   for key in env):
+                raise UnsafeOperation("environment variable outside allowlist")
             process_env.update(env)
+        process_env["GIT_CONFIG_NOSYSTEM"] = "1"
+        process_env["GIT_CONFIG_GLOBAL"] = os.devnull
+        process_env["GIT_TERMINAL_PROMPT"] = "0"
         process = await asyncio.create_subprocess_exec(
             *args,
             cwd=resolved_cwd,
@@ -60,7 +80,25 @@ class SafeCommandRunner:
             stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
         )
-        communication = asyncio.create_task(process.communicate())
+        async def drain(stream: asyncio.StreamReader) -> tuple[bytes, bool]:
+            captured = bytearray()
+            truncated = False
+            while chunk := await stream.read(65536):
+                remaining = self.output_limit - len(captured)
+                captured.extend(chunk[:remaining])
+                truncated |= len(chunk) > remaining
+            return bytes(captured), truncated
+
+        async def collect() -> tuple[tuple[bytes, bool], tuple[bytes, bool]]:
+            if process.stdout is None or process.stderr is None:
+                raise UnsafeOperation("command output pipes unavailable")
+            stdout, stderr = await asyncio.gather(
+                drain(process.stdout), drain(process.stderr)
+            )
+            await process.wait()
+            return stdout, stderr
+
+        communication = asyncio.create_task(collect())
 
         def stop_owned_processes(*, force: bool) -> None:
             try:
@@ -75,7 +113,7 @@ class SafeCommandRunner:
             except ProcessLookupError:
                 pass
 
-        async def stop_and_collect() -> tuple[bytes, bytes]:
+        async def stop_and_collect() -> tuple[tuple[bytes, bool], tuple[bytes, bool]]:
             stop_owned_processes(force=False)
             try:
                 output = await asyncio.wait_for(
@@ -96,7 +134,7 @@ class SafeCommandRunner:
                 stop_owned_processes(force=True)
             return output
 
-        async def bounded_cleanup() -> tuple[bytes, bytes]:
+        async def bounded_cleanup() -> tuple[tuple[bytes, bool], tuple[bytes, bool]]:
             cleanup = asyncio.create_task(stop_and_collect())
             try:
                 return await asyncio.shield(cleanup)
@@ -106,12 +144,12 @@ class SafeCommandRunner:
 
         timed_out = False
         try:
-            stdout_bytes, stderr_bytes = await asyncio.wait_for(
+            (stdout_bytes, stdout_truncated), (stderr_bytes, stderr_truncated) = await asyncio.wait_for(
                 asyncio.shield(communication), timeout=effective_timeout
             )
         except TimeoutError:
             timed_out = True
-            stdout_bytes, stderr_bytes = await bounded_cleanup()
+            (stdout_bytes, stdout_truncated), (stderr_bytes, stderr_truncated) = await bounded_cleanup()
         except asyncio.CancelledError:
             await bounded_cleanup()
             raise
@@ -124,6 +162,8 @@ class SafeCommandRunner:
             stdout=stdout_bytes.decode("utf-8", errors="replace"),
             stderr=stderr_bytes.decode("utf-8", errors="replace"),
             timed_out=timed_out,
+            stdout_truncated=stdout_truncated,
+            stderr_truncated=stderr_truncated,
         )
 
 
@@ -136,7 +176,8 @@ class GitCheckpointManager:
 
         async def checked(args: list[str]) -> CommandResult:
             result = await self.runner.run(args, cwd=worktree)
-            if result.exit_code != 0 or result.timed_out:
+            if (result.exit_code != 0 or result.timed_out
+                    or result.stdout_truncated or result.stderr_truncated):
                 raise UnsafeOperation(f"checkpoint command failed: {' '.join(args)}")
             return result
 
