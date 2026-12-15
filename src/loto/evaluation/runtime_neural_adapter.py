@@ -47,10 +47,21 @@ class NeuralSeriesRuntime:
         self._runtime: Any = None
         self._length = 0
 
+    def _effective_defaults(self) -> dict[str, Any]:
+        params = dict(self.spec.default_params)
+        if self.spec.model_id == "nf-nbeats":
+            # One-step horizons cannot represent trend or seasonality bases.
+            params.update(
+                stack_types=["identity"],
+                n_blocks=[1],
+                mlp_units=[[512, 512]],
+            )
+        return params
+
     @property
     def parameter_hash(self) -> str:
         return canonical_sha256({
-            "model": self.spec.model_id, "defaults": self.spec.default_params,
+            "model": self.spec.model_id, "defaults": self._effective_defaults(),
             "input_size": self.input_size, "max_steps": self.max_steps,
             "h": 1, "loss": "MAE", "accelerator": "cpu", "devices": 1,
             "precision": "32-true", "val_size": 0,
@@ -59,7 +70,8 @@ class NeuralSeriesRuntime:
     @property
     def environment_hash(self) -> str:
         return canonical_sha256({
-            name: version(name) for name in ("numpy", "pandas", "torch", "neuralforecast", "pytorch-lightning")
+            name: version(name)
+            for name in ("numpy", "pandas", "torch", "neuralforecast", "pytorch-lightning")
         })
 
     def describe(self) -> RuntimeCapability:
@@ -83,7 +95,7 @@ class NeuralSeriesRuntime:
         from neuralforecast.losses.pytorch import MAE
 
         cls = getattr(import_module("neuralforecast.models"), self.spec.class_name)
-        params = dict(self.spec.default_params)
+        params = self._effective_defaults()
         params.update(
             h=1, input_size=self.input_size, max_steps=self.max_steps,
             loss=MAE(), random_seed=manifest.seed, accelerator="cpu", devices=1,
