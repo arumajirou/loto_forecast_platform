@@ -47,6 +47,7 @@ SOURCES=(
 )
 TESTS=(
     tests/harness/test_resources.py
+    tests/harness/test_lease_identity.py
     tests/harness/test_shared_admission.py
     tests/harness/test_gpu_lease_delegation.py
     tests/harness/test_gpu_handoff_marker.py
