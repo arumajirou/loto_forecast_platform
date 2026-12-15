@@ -114,3 +114,57 @@ def test_csv_integral_values_and_leading_zeros(tmp_path: Path) -> None:
 def test_legacy_numeric_column_fallback_preserved() -> None:
     frame = valid_frame("numbers3").set_axis(["first", "second", "third"], axis=1)
     assert bundle_from_frame(frame, game="numbers3").joint_tokens == ("007",)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "cp932"])
+def test_csv_preserves_exact_decimal_spelling(tmp_path: Path, encoding: str) -> None:
+    path = tmp_path / "digits.csv"
+    path.write_text("draw_no,d1,d2,d3,備考\n001,0,0,7,正常\n", encoding=encoding)
+    bundle = load_dataset(path, "numbers3")
+    assert bundle.draw_ids == ("001",)
+    assert bundle.joint_tokens == ("007",)
+    path.write_text("draw_no,d1,d2,d3\n001,0,0,7.00000000000000000001\n",
+                    encoding=encoding)
+    with pytest.raises(ValueError):
+        load_dataset(path, "numbers3")
+
+
+def test_same_size_csv_changes_content_identity(tmp_path: Path) -> None:
+    path = tmp_path / "digits.csv"
+    path.write_text("draw_no,d1,d2,d3\n1,0,0,7\n")
+    first = load_dataset(path, "numbers3")
+    path.write_text("draw_no,d1,d2,d3\n1,0,0,8\n")
+    second = load_dataset(path, "numbers3")
+    assert first.data_version != second.data_version
+
+
+@pytest.mark.parametrize("ids", [["1", "1"], ["1", ""], ["1", None]])
+def test_invalid_draw_identity(ids: list[object]) -> None:
+    frame = pd.concat([valid_frame("numbers3")] * 2, ignore_index=True)
+    frame["draw_no"] = ids
+    with pytest.raises(ValueError, match="draw ID"):
+        bundle_from_frame(frame, game="numbers3")
+
+
+def test_ambiguous_named_target_groups() -> None:
+    frame = valid_frame("numbers3").assign(n1=1, n2=2, n3=3)
+    with pytest.raises(ValueError, match="ambiguous target"):
+        bundle_from_frame(frame, game="numbers3")
+
+
+def test_ambiguous_numeric_target_groups() -> None:
+    frame = valid_frame("numbers3").set_axis(["a", "b", "c"], axis=1).assign(extra=1)
+    with pytest.raises(ValueError, match="ambiguous numeric"):
+        bundle_from_frame(frame, game="numbers3")
+
+
+def test_duplicate_csv_header(tmp_path: Path) -> None:
+    path = tmp_path / "digits.csv"
+    path.write_text("d1,d2,d3,d1\n0,0,7,1\n")
+    with pytest.raises(ValueError, match="ambiguous CSV"):
+        load_dataset(path, "numbers3")
+
+
+def test_empty_frame_rejected() -> None:
+    with pytest.raises(ValueError, match="empty dataset"):
+        bundle_from_frame(valid_frame("numbers3").iloc[:0], game="numbers3")
