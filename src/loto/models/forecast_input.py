@@ -39,6 +39,7 @@ class ForecastInput:
         cutoff_time: pd.Timestamp | None = None,
         strict: bool = False,
         availability_evidence: pd.DataFrame | None = None,
+        historical_origins: tuple[pd.Timestamp, ...] | None = None,
     ) -> ForecastInput:
         targets = set(target_columns)
         forbidden = targets & set(registry.names())
@@ -84,7 +85,7 @@ class ForecastInput:
             if supplied:
                 if availability_evidence is None:
                     raise ValueError("missing feature availability evidence")
-                _validate_availability(blocks, availability_evidence, cutoff_time)
+                _validate_availability(blocks, availability_evidence, cutoff_time, historical_origins)
             if any(registry.get(name).required and name not in supplied
                    for name in registry.names()):
                 raise ValueError("missing required exogenous feature")
@@ -94,7 +95,8 @@ class ForecastInput:
             kind.value: None if frame is None else frame_hash(frame)
             for frame, kind in blocks
         } | {"availability": None if availability_evidence is None
-             else frame_hash(availability_evidence)})
+             else frame_hash(availability_evidence),
+             "historical_origins": historical_origins})
         return cls(
             history=history.copy(),
             historical_exogenous=None
@@ -136,6 +138,7 @@ def _validate_availability(
     blocks: tuple[tuple[pd.DataFrame | None, Availability], ...],
     evidence: pd.DataFrame,
     cutoff: pd.Timestamp,
+    historical_origins: tuple[pd.Timestamp, ...] | None = None,
 ) -> None:
     """Validate caller-provided per-cell availability, not independent attestation."""
     required = {"block", "row", "feature", "available_at"}
@@ -144,13 +147,27 @@ def _validate_availability(
     expected = {(kind.value, row, name)
                 for frame, kind in blocks if frame is not None
                 for row in range(len(frame)) for name in frame.columns}
+    historical = next((frame for frame, kind in blocks if kind == Availability.HISTORICAL), None)
+    if historical_origins is not None:
+        if historical is None or len(historical_origins) != len(historical):
+            raise ValueError("historical origins length mismatch")
+        if any(not isinstance(v, pd.Timestamp) or pd.isna(v) or v.tzinfo is None or v > cutoff
+               for v in historical_origins):
+            raise ValueError("invalid historical row origin")
+        if any(a >= b for a, b in zip(historical_origins, historical_origins[1:])):
+            raise ValueError("historical origins must be strictly increasing")
     seen = set()
     for item in evidence.itertuples(index=False):
         key = (item.block, item.row, item.feature)
         if key in seen or key not in expected:
             raise ValueError("duplicate or unexpected availability evidence")
         stamp = item.available_at
-        if not isinstance(stamp, pd.Timestamp) or pd.isna(stamp) or stamp.tzinfo is None or stamp > cutoff:
+        bound = cutoff
+        if item.block == "historical" and historical_origins is not None:
+            if type(item.row) is not int:
+                raise ValueError("invalid evidence row index")
+            bound = historical_origins[item.row]
+        if not isinstance(stamp, pd.Timestamp) or pd.isna(stamp) or stamp.tzinfo is None or stamp > bound:
             raise ValueError("unknown or future feature availability")
         seen.add(key)
     if seen != expected:
