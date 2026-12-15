@@ -53,11 +53,15 @@ class SafeCommandRunner:
         self._trusted_path = trusted_path if trusted_path is not None else os.defpath
         if any(not Path(part).is_absolute() for part in self._trusted_path.split(os.pathsep)):
             raise UnsafeOperation("trusted PATH must contain only absolute directories")
-        commands = allowed_commands if allowed_commands is not None else (
-            ("git", "rev-parse", "HEAD"),
-            ("git", "status", "--porcelain=v1"),
-            ("git", "diff", "--binary"),
-            ("git", "diff", "--cached", "--binary"),
+        commands = (
+            allowed_commands
+            if allowed_commands is not None
+            else (
+                ("git", "rev-parse", "HEAD"),
+                ("git", "status", "--porcelain=v1"),
+                ("git", "diff", "--binary"),
+                ("git", "diff", "--cached", "--binary"),
+            )
         )
         self._commands: dict[tuple[str, ...], tuple[Path, str]] = {}
         for command in commands:
@@ -72,9 +76,14 @@ class SafeCommandRunner:
             elif Path(name).name == name:
                 # Windows lookup may search cwd; explicitly inspect trusted directories.
                 executable = next(
-                    (str(candidate) for directory in self._trusted_path.split(os.pathsep)
-                     if (candidate := Path(directory) / (name if name.lower().endswith(".exe")
-                                                        else name + ".exe")).is_file()),
+                    (
+                        str(candidate)
+                        for directory in self._trusted_path.split(os.pathsep)
+                        if (
+                            candidate := Path(directory)
+                            / (name if name.lower().endswith(".exe") else name + ".exe")
+                        ).is_file()
+                    ),
                     None,
                 )
             else:
@@ -121,14 +130,23 @@ class SafeCommandRunner:
         resolved_cwd = ensure_allowed_path(cwd, self.allowed_roots)
         executable = self._authorized_executable(args)
         allowed_env = {
-            "LANG", "LC_ALL", "LC_CTYPE", "SYSTEMROOT", "WINDIR",
-            "TEMP", "TMP", "TMPDIR", "TZ",
+            "LANG",
+            "LC_ALL",
+            "LC_CTYPE",
+            "SYSTEMROOT",
+            "WINDIR",
+            "TEMP",
+            "TMP",
+            "TMPDIR",
+            "TZ",
         }
-        process_env = {key: value for key, value in os.environ.items()
-                       if key.upper() in allowed_env}
+        process_env = {
+            key: value for key, value in os.environ.items() if key.upper() in allowed_env
+        }
         if env:
-            if any(key.upper() not in allowed_env - {"PATH", "SYSTEMROOT", "WINDIR"}
-                   for key in env):
+            if any(
+                key.upper() not in allowed_env - {"PATH", "SYSTEMROOT", "WINDIR"} for key in env
+            ):
                 raise UnsafeOperation("environment variable outside allowlist")
             process_env.update(env)
         process_env["PATH"] = self._trusted_path
@@ -136,14 +154,17 @@ class SafeCommandRunner:
         process_env["GIT_CONFIG_GLOBAL"] = os.devnull
         process_env["GIT_TERMINAL_PROMPT"] = "0"
         deadline = asyncio.get_running_loop().time() + effective_timeout
-        spawn = asyncio.create_task(asyncio.create_subprocess_exec(
-            executable, *args[1:],
-            cwd=resolved_cwd,
-            env=process_env,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            start_new_session=os.name == "posix",
-        ))
+        spawn = asyncio.create_task(
+            asyncio.create_subprocess_exec(
+                executable,
+                *args[1:],
+                cwd=resolved_cwd,
+                env=process_env,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                start_new_session=os.name == "posix",
+            )
+        )
         spawn_cancelled = False
         spawn_timed_out = False
         try:
@@ -186,9 +207,7 @@ class SafeCommandRunner:
         async def collect() -> tuple[tuple[bytes, bool], tuple[bytes, bool]]:
             if process.stdout is None or process.stderr is None:
                 raise UnsafeOperation("command output pipes unavailable")
-            stdout, stderr = await asyncio.gather(
-                drain(process.stdout), drain(process.stderr)
-            )
+            stdout, stderr = await asyncio.gather(drain(process.stdout), drain(process.stderr))
             await process.wait()
             return stdout, stderr
 
@@ -249,15 +268,14 @@ class SafeCommandRunner:
             remaining = deadline - asyncio.get_running_loop().time()
             if spawn_timed_out or remaining <= 0:
                 raise TimeoutError
-            output = await asyncio.wait_for(
-                asyncio.shield(communication), timeout=remaining
-            )
+            output = await asyncio.wait_for(asyncio.shield(communication), timeout=remaining)
             (stdout_bytes, stdout_truncated), (stderr_bytes, stderr_truncated) = output
         except TimeoutError:
             timed_out = True
-            (stdout_bytes, stdout_truncated), (stderr_bytes, stderr_truncated) = (
-                await bounded_cleanup()
-            )
+            (
+                (stdout_bytes, stdout_truncated),
+                (stderr_bytes, stderr_truncated),
+            ) = await bounded_cleanup()
         except asyncio.CancelledError:
             await bounded_cleanup()
             raise
@@ -287,8 +305,12 @@ class GitCheckpointManager:
 
         async def checked(args: list[str]) -> CommandResult:
             result = await self.runner.run(args, cwd=worktree)
-            if (result.exit_code != 0 or result.timed_out
-                    or result.stdout_truncated or result.stderr_truncated):
+            if (
+                result.exit_code != 0
+                or result.timed_out
+                or result.stdout_truncated
+                or result.stderr_truncated
+            ):
                 raise UnsafeOperation(f"checkpoint command failed: {' '.join(args)}")
             return result
 
@@ -345,10 +367,15 @@ class GitCheckpointManager:
             fd, temp_name = tempfile.mkstemp(prefix=".CURRENT.", dir=artifact_root)
             pointer_temp = Path(temp_name)
             with os.fdopen(fd, "wb") as stream:
-                stream.write(json.dumps({
-                    "generation": generation.name,
-                    "manifest_sha256": sha256_bytes(manifest_bytes),
-                }, sort_keys=True).encode("utf-8"))
+                stream.write(
+                    json.dumps(
+                        {
+                            "generation": generation.name,
+                            "manifest_sha256": sha256_bytes(manifest_bytes),
+                        },
+                        sort_keys=True,
+                    ).encode("utf-8")
+                )
                 stream.flush()
                 os.fsync(stream.fileno())
             pointer_temp.replace(artifact_root / "CURRENT")
@@ -362,7 +389,10 @@ class GitCheckpointManager:
         return self.verify_checkpoint(str(artifact_root))
 
     def verify_checkpoint(
-        self, artifact_dir: str, *, expected_head: str | None = None,
+        self,
+        artifact_dir: str,
+        *,
+        expected_head: str | None = None,
         expected_manifest_sha256: str | None = None,
     ) -> dict[str, str]:
         """Read only the committed generation and reject incomplete or changed evidence."""
