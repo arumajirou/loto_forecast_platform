@@ -96,9 +96,19 @@ class EngineeringLoop:
             )
             return payload
 
+        rollback_task: asyncio.Task[dict] | None = None
+
+        async def rollback_once() -> dict:
+            nonlocal rollback_task
+            if rollback_task is None:
+                state.transition(LoopPhase.ROLLBACK)
+                rollback_task = asyncio.create_task(
+                    execute(LoopPhase.ROLLBACK, self.callbacks.rollback)
+                )
+            return await asyncio.shield(rollback_task)
+
         async def fail_after_change(signature: str | None = None) -> LoopResult:
-            state.transition(LoopPhase.ROLLBACK)
-            rollback = await execute(LoopPhase.ROLLBACK, self.callbacks.rollback)
+            rollback = await rollback_once()
             if rollback.get("ok") is not True:
                 state.transition(LoopPhase.FAILED)
             return LoopResult(
@@ -135,50 +145,91 @@ class EngineeringLoop:
             }[phase]
             state.transition(next_phase)
 
-        while iteration < task.limits.max_iterations:
-            if time.monotonic() >= deadline:
-                return await fail_after_change("wall_clock_limit")
-            if iteration > 0 and not budget.reserve("repair", task.task_id):
-                return await fail_after_change("repair_budget_exhausted")
-            iteration += 1
-            change = await execute(LoopPhase.CHANGE, self.callbacks.change)
-            if change.get("ok") is not True:
-                return await fail_after_change(str(change.get("failure_signature") or "") or None)
+        try:
+            while iteration < task.limits.max_iterations:
+                if time.monotonic() >= deadline:
+                    return await fail_after_change("wall_clock_limit")
+                if iteration > 0 and not budget.reserve("repair", task.task_id):
+                    return await fail_after_change("repair_budget_exhausted")
+                iteration += 1
+                change = await execute(LoopPhase.CHANGE, self.callbacks.change)
+                if change.get("ok") is not True:
+                    return await fail_after_change(str(change.get("failure_signature") or "") or None)
 
-            state.transition(LoopPhase.LOCAL_TEST)
-            test = await execute(LoopPhase.LOCAL_TEST, self.callbacks.local_test)
-            if time.monotonic() >= deadline or test.get("failure_signature") == "LOCAL_TEST:TimeoutError":
-                return await fail_after_change("wall_clock_limit")
-            signature = str(test.get("failure_signature") or "")
-            if test.get("ok", False) is not True:
-                if signature:
-                    signatures[signature] += 1
-                if signature and signatures[signature] >= task.limits.max_same_failure_repeats:
-                    return await fail_after_change(signature)
-                state.transition(LoopPhase.REPAIR)
-                sequence += 1
-                events.append(
-                    LoopEvent(
-                        sequence=sequence,
-                        phase=LoopPhase.REPAIR,
-                        status=HarnessStatus.PENDING,
-                        summary="repair requested after failed local test",
-                        evidence={"failure_signature": signature},
+                state.transition(LoopPhase.LOCAL_TEST)
+                test = await execute(LoopPhase.LOCAL_TEST, self.callbacks.local_test)
+                if time.monotonic() >= deadline or test.get("failure_signature") == "LOCAL_TEST:TimeoutError":
+                    return await fail_after_change("wall_clock_limit")
+                signature = str(test.get("failure_signature") or "")
+                if test.get("ok", False) is not True:
+                    if signature:
+                        signatures[signature] += 1
+                    if signature and signatures[signature] >= task.limits.max_same_failure_repeats:
+                        return await fail_after_change(signature)
+                    state.transition(LoopPhase.REPAIR)
+                    sequence += 1
+                    events.append(
+                        LoopEvent(
+                            sequence=sequence,
+                            phase=LoopPhase.REPAIR,
+                            status=HarnessStatus.PENDING,
+                            summary="repair requested after failed local test",
+                            evidence={"failure_signature": signature},
+                        )
                     )
-                )
-                state.transition(LoopPhase.CHANGE)
-                continue
+                    state.transition(LoopPhase.CHANGE)
+                    continue
 
-            state.transition(LoopPhase.MEASURE)
-            measure = await execute(LoopPhase.MEASURE, self.callbacks.measure)
-            if measure.get("ok") is not True:
-                return await fail_after_change(str(measure.get("failure_signature") or "") or None)
-            state.transition(LoopPhase.REVIEW)
-            review = await execute(LoopPhase.REVIEW, self.callbacks.review)
-            if time.monotonic() >= deadline or review.get("failure_signature") == "REVIEW:TimeoutError":
-                return await fail_after_change("wall_clock_limit")
-            if review.get("ok", False) is not True:
-                signature = str(review.get("failure_signature") or "")
+                state.transition(LoopPhase.MEASURE)
+                measure = await execute(LoopPhase.MEASURE, self.callbacks.measure)
+                if measure.get("ok") is not True:
+                    return await fail_after_change(str(measure.get("failure_signature") or "") or None)
+                state.transition(LoopPhase.REVIEW)
+                review = await execute(LoopPhase.REVIEW, self.callbacks.review)
+                if time.monotonic() >= deadline or review.get("failure_signature") == "REVIEW:TimeoutError":
+                    return await fail_after_change("wall_clock_limit")
+                if review.get("ok", False) is not True:
+                    signature = str(review.get("failure_signature") or "")
+                    if signature:
+                        signatures[signature] += 1
+                        if signatures[signature] >= task.limits.max_same_failure_repeats:
+                            return await fail_after_change(signature)
+                    state.transition(LoopPhase.REPAIR)
+                    sequence += 1
+                    events.append(
+                        LoopEvent(
+                            sequence=sequence,
+                            phase=LoopPhase.REPAIR,
+                            status=HarnessStatus.PENDING,
+                            summary="repair requested by reviewer",
+                        )
+                    )
+                    state.transition(LoopPhase.CHANGE)
+                    continue
+
+                state.transition(LoopPhase.JUDGE)
+                judge = await execute(LoopPhase.JUDGE, self.callbacks.judge)
+                if time.monotonic() >= deadline or judge.get("failure_signature") == "JUDGE:TimeoutError":
+                    return await fail_after_change("wall_clock_limit")
+                if judge.get("ok", False) is True:
+                    state.transition(LoopPhase.ACCEPT)
+                    sequence += 1
+                    events.append(
+                        LoopEvent(
+                            sequence=sequence,
+                            phase=LoopPhase.ACCEPT,
+                            status=HarnessStatus.VERIFIED,
+                            summary="all acceptance gates passed",
+                        )
+                    )
+                    return LoopResult(
+                        task_id=task.task_id,
+                        status=HarnessStatus.VERIFIED,
+                        final_phase=LoopPhase.ACCEPT,
+                        iterations=iteration,
+                        events=events,
+                    )
+                signature = str(judge.get("failure_signature") or "")
                 if signature:
                     signatures[signature] += 1
                     if signatures[signature] >= task.limits.max_same_failure_repeats:
@@ -190,49 +241,26 @@ class EngineeringLoop:
                         sequence=sequence,
                         phase=LoopPhase.REPAIR,
                         status=HarnessStatus.PENDING,
-                        summary="repair requested by reviewer",
+                        summary="repair requested by judge",
                     )
                 )
                 state.transition(LoopPhase.CHANGE)
-                continue
 
-            state.transition(LoopPhase.JUDGE)
-            judge = await execute(LoopPhase.JUDGE, self.callbacks.judge)
-            if time.monotonic() >= deadline or judge.get("failure_signature") == "JUDGE:TimeoutError":
-                return await fail_after_change("wall_clock_limit")
-            if judge.get("ok", False) is True:
-                state.transition(LoopPhase.ACCEPT)
-                sequence += 1
-                events.append(
-                    LoopEvent(
-                        sequence=sequence,
-                        phase=LoopPhase.ACCEPT,
-                        status=HarnessStatus.VERIFIED,
-                        summary="all acceptance gates passed",
-                    )
-                )
-                return LoopResult(
-                    task_id=task.task_id,
-                    status=HarnessStatus.VERIFIED,
-                    final_phase=LoopPhase.ACCEPT,
-                    iterations=iteration,
-                    events=events,
-                )
-            signature = str(judge.get("failure_signature") or "")
-            if signature:
-                signatures[signature] += 1
-                if signatures[signature] >= task.limits.max_same_failure_repeats:
-                    return await fail_after_change(signature)
-            state.transition(LoopPhase.REPAIR)
-            sequence += 1
-            events.append(
-                LoopEvent(
-                    sequence=sequence,
-                    phase=LoopPhase.REPAIR,
-                    status=HarnessStatus.PENDING,
-                    summary="repair requested by judge",
-                )
-            )
-            state.transition(LoopPhase.CHANGE)
+            return await fail_after_change()
 
-        return await fail_after_change()
+        except asyncio.CancelledError:
+            # Once a mutation has started, cancellation must not leave the
+            # worktree unrolled back. Reuse an already running rollback.
+            if iteration > 0:
+                cleanup = asyncio.create_task(rollback_once())
+                while not cleanup.done():
+                    try:
+                        await asyncio.shield(cleanup)
+                    except asyncio.CancelledError:
+                        continue
+                rollback = cleanup.result()
+                if rollback.get("ok") is not True:
+                    if state.phase == LoopPhase.ROLLBACK:
+                        state.transition(LoopPhase.FAILED)
+                    raise RuntimeError("rollback failed during cancellation")
+            raise
