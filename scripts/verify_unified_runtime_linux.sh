@@ -5,15 +5,15 @@ umask 077
 export LC_ALL=C
 export GIT_TERMINAL_PROMPT=0
 [[ "$(uname -s)" == Linux ]] || { echo "BLOCKED: Linux required"; exit 2; }
-[[ $# == 1 && "$1" =~ ^[0-9a-f]{40}$ ]] || { echo "usage: bash $0 EXPECTED_HEAD"; exit 2; }
+[[ $# == 2 && "$1" =~ ^[0-9a-f]{40}$ && "$2" == /* ]] || { echo "usage: bash $0 EXPECTED_HEAD ABSOLUTE_VENV_PYTHON"; exit 2; }
 EXPECTED="$1"
 ROOT="$(git rev-parse --show-toplevel)"
 [[ "$(git -C "$ROOT" rev-parse HEAD)" == "$EXPECTED" ]] || { echo "BLOCKED: HEAD mismatch"; exit 2; }
 [[ "$(git -C "$ROOT" branch --show-current)" == feat/unified-forecast-runtime ]] || { echo "BLOCKED: wrong branch"; exit 2; }
 [[ -z "$(git -C "$ROOT" status --porcelain)" ]] || { echo "BLOCKED: dirty checkout"; exit 2; }
 [[ "$(git -C "$ROOT" remote get-url origin)" =~ ^(https://github\.com/|git@github\.com:)arumajirou/loto_forecast_platform(\.git)?$ ]] || { echo "BLOCKED: origin mismatch"; exit 2; }
-PY="$ROOT/.venv/bin/python"
-[[ -x "$PY" ]] || { echo "BLOCKED: existing .venv required"; exit 2; }
+PY="$2"
+[[ -x "$PY" && -f "$(dirname "$PY")/../pyvenv.cfg" ]] || { echo "BLOCKED: existing virtual environment required"; exit 2; }
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/loto-runtime-verification"
 mkdir -p "$STATE"
 exec 9>"$STATE/verify.lock"
@@ -26,6 +26,7 @@ finish() {
     trap - EXIT
     set +e
     if [[ -d "$WT" ]]; then
+        cd "$ROOT"
         git -C "$ROOT" worktree remove "$WT" >>"$OUT/results/cleanup.log" 2>&1
         cleanup=$?
         printf '%s\n' "$cleanup" >"$OUT/results/cleanup.exit"
@@ -44,10 +45,14 @@ export CUDA_VISIBLE_DEVICES=""
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
 export PYTHONPATH="$WT/src"
+export COVERAGE_FILE="$OUT/results/.coverage"
+export MPLCONFIGDIR="$OUT/matplotlib"
+export XDG_CACHE_HOME="$OUT/cache"
 unset PYTHONOPTIMIZE
 printf '%s\n' "$EXPECTED" >"$OUT/results/head.txt"
 printf '%s\n' "NOT_RUN: GPU, DB, full suite, formal acceptance, independent judge" >"$OUT/results/scope.txt"
 "$PY" --version >"$OUT/results/python.txt" 2>&1
+"$PY" -c 'import pathlib, loto; p = pathlib.Path(loto.__file__).resolve(); print(p); assert p.is_relative_to(pathlib.Path.cwd() / "src")' >"$OUT/results/import-origin.txt" 2>&1
 mapfile -t SOURCES < <(git ls-files 'src/loto/evaluation/runtime_*.py' 'src/loto/evaluation/prediction_seal.py')
 mapfile -t TESTS < <(git ls-files 'tests/evaluation/test_runtime_*.py' 'tests/evaluation/test_prediction_seal.py')
 (( ${#SOURCES[@]} > 0 && ${#TESTS[@]} > 0 ))
