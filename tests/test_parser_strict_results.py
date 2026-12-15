@@ -12,15 +12,27 @@ from loto.data.parser import normalize_raw_dataframe, parse_file
 def spec(game: str) -> LotterySpec:
     if game.startswith("numbers"):
         return LotterySpec(
-            game, game, "https://example.invalid", "numbers",
-            digits_count=int(game[-1]), number_min=0, number_max=9,
+            game,
+            game,
+            "https://example.invalid",
+            "numbers",
+            digits_count=int(game[-1]),
+            number_min=0,
+            number_max=9,
         )
     count, maximum = {
-        "mini": (5, 31), "loto6": (6, 43), "loto7": (7, 37), "bingo5": (8, 40),
+        "mini": (5, 31),
+        "loto6": (6, 43),
+        "loto7": (7, 37),
+        "bingo5": (8, 40),
     }[game]
     return LotterySpec(
-        game, game, "https://example.invalid", "bingo5" if game == "bingo5" else "lotto",
-        main_count=count, number_max=maximum,
+        game,
+        game,
+        "https://example.invalid",
+        "bingo5" if game == "bingo5" else "lotto",
+        main_count=count,
+        number_max=maximum,
     )
 
 
@@ -32,10 +44,13 @@ def packed(value: object) -> pd.DataFrame:
 @pytest.mark.parametrize("bad", [-1, 1.25, "1x", "1,2"])
 def test_bad_main_result(game: str, bad: object) -> None:
     s = spec(game)
-    frame = pd.DataFrame({
-        "draw_no": [1], "date": ["2026-01-01"],
-        **{f"n{i}": [i] for i in range(1, (s.main_count or 0) + 1)},
-    })
+    frame = pd.DataFrame(
+        {
+            "draw_no": [1],
+            "date": ["2026-01-01"],
+            **{f"n{i}": [i] for i in range(1, (s.main_count or 0) + 1)},
+        }
+    )
     frame["n1"] = bad
     with pytest.raises(ValueError, match="result integer"):
         normalize_raw_dataframe(frame, s, s.url)
@@ -49,13 +64,16 @@ def test_bad_packed_result(game: str, bad: object) -> None:
         normalize_raw_dataframe(packed(bad), s, s.url)
 
 
-@pytest.mark.parametrize("game, value, expected", [
-    ("numbers3", "007", [0, 0, 7]),
-    ("numbers4", "0009", [0, 0, 0, 9]),
-    ("numbers3", 7.0, [0, 0, 7]),
-    ("numbers4", 9, [0, 0, 0, 9]),
-    ("numbers3", "\uff10\uff10\uff17", [0, 0, 7]),
-])
+@pytest.mark.parametrize(
+    "game, value, expected",
+    [
+        ("numbers3", "007", [0, 0, 7]),
+        ("numbers4", "0009", [0, 0, 0, 9]),
+        ("numbers3", 7.0, [0, 0, 7]),
+        ("numbers4", 9, [0, 0, 0, 9]),
+        ("numbers3", "\uff10\uff10\uff17", [0, 0, 7]),
+    ],
+)
 def test_packed_zero_preserved(game: str, value: object, expected: list[int]) -> None:
     s = spec(game)
     frame = packed(value)
@@ -70,9 +88,15 @@ def test_packed_zero_preserved(game: str, value: object, expected: list[int]) ->
 @pytest.mark.parametrize("bad", [-1, 1.5, 10, "x1"])
 def test_bad_explicit_digit(bad: object) -> None:
     s = spec("numbers3")
-    frame = pd.DataFrame({
-        "draw_no": [1], "date": ["2026-01-01"], "d1": [bad], "d2": [0], "d3": [7],
-    })
+    frame = pd.DataFrame(
+        {
+            "draw_no": [1],
+            "date": ["2026-01-01"],
+            "d1": [bad],
+            "d2": [0],
+            "d3": [7],
+        }
+    )
     with pytest.raises(ValueError):
         normalize_raw_dataframe(frame, s, s.url)
 
@@ -81,10 +105,13 @@ def test_bad_explicit_digit(bad: object) -> None:
 def test_csv_compatibility(tmp_path: Path, encoding: str) -> None:
     s = spec("numbers3")
     path = tmp_path / "data.csv"
-    pd.DataFrame({
-        "\u56de\u53f7": [1], "\u62bd\u9078\u65e5": ["2026-01-01"],
-        "\u62bd\u9078\u6570\u5b57": ["007"],
-    }).to_csv(path, index=False, encoding=encoding)
+    pd.DataFrame(
+        {
+            "\u56de\u53f7": [1],
+            "\u62bd\u9078\u65e5": ["2026-01-01"],
+            "\u62bd\u9078\u6570\u5b57": ["007"],
+        }
+    ).to_csv(path, index=False, encoding=encoding)
     out, _ = parse_file(path, s)
     assert out[["d1", "d2", "d3"]].iloc[0].tolist() == [0, 0, 7]
 

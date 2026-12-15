@@ -91,9 +91,7 @@ def test_verified_draw_order_must_not_truncate() -> None:
     assert valid.draw_order.tolist() == [[5, 3, 1, 4, 2]]
     frame[columns[0]] = 5.25
     with pytest.raises(ValueError):
-        bundle_from_frame(
-            frame, game="mini", draw_order_columns=columns, draw_order_verified=True
-        )
+        bundle_from_frame(frame, game="mini", draw_order_columns=columns, draw_order_verified=True)
 
 
 def test_duplicate_case_insensitive_labels_rejected() -> None:
@@ -123,8 +121,7 @@ def test_csv_preserves_exact_decimal_spelling(tmp_path: Path, encoding: str) -> 
     bundle = load_dataset(path, "numbers3")
     assert bundle.draw_ids == ("001",)
     assert bundle.joint_tokens == ("007",)
-    path.write_text("draw_no,d1,d2,d3\n001,0,0,7.00000000000000000001\n",
-                    encoding=encoding)
+    path.write_text("draw_no,d1,d2,d3\n001,0,0,7.00000000000000000001\n", encoding=encoding)
     with pytest.raises(ValueError):
         load_dataset(path, "numbers3")
 
