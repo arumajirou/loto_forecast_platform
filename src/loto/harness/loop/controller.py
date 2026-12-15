@@ -5,6 +5,7 @@ import time
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from ..contracts import (
     HarnessStatus,
@@ -15,6 +16,9 @@ from ..contracts import (
 )
 from .budget import SessionBudget
 from .state import LoopStateMachine
+
+if TYPE_CHECKING:
+    from .judge_evidence import EvidencePolicy, EvidenceReader
 
 PhaseCallback = Callable[[LoopTask, int], Awaitable[dict]]
 
@@ -38,6 +42,26 @@ class EngineeringLoop:
         self.callbacks = callbacks
         self.budget = budget
 
+    @classmethod
+    def with_evidence(
+        cls,
+        callbacks: LoopCallbacks,
+        *,
+        policy: EvidencePolicy,
+        reader: EvidenceReader,
+        budget: SessionBudget | None = None,
+    ) -> EngineeringLoop:
+        """Construct the strict path; legacy construction is not certification.
+
+        A trusted caller must supply authenticated actor identities and a
+        read-only evidence reader. A new binding is required for a new run.
+        """
+        from .judge_evidence import EvidencePolicy, bind_evidence_gate
+
+        if not isinstance(policy, EvidencePolicy) or not callable(reader):
+            raise ValueError("strict evidence policy and reader required")
+        return cls(bind_evidence_gate(callbacks, policy, reader), budget=budget)
+
     async def run(self, task: LoopTask) -> LoopResult:
         budget = self.budget if self.budget is not None else SessionBudget()
         deadline = min(time.monotonic() + task.limits.max_wall_seconds, budget.deadline)
@@ -52,8 +76,7 @@ class EngineeringLoop:
             nonlocal sequence
             try:
                 remaining = (
-                    rollback_timeout if phase == LoopPhase.ROLLBACK
-                    else deadline - time.monotonic()
+                    rollback_timeout if phase == LoopPhase.ROLLBACK else deadline - time.monotonic()
                 )
                 if remaining <= 0:
                     raise TimeoutError("loop deadline exhausted")
@@ -154,11 +177,16 @@ class EngineeringLoop:
                 iteration += 1
                 change = await execute(LoopPhase.CHANGE, self.callbacks.change)
                 if change.get("ok") is not True:
-                    return await fail_after_change(str(change.get("failure_signature") or "") or None)
+                    return await fail_after_change(
+                        str(change.get("failure_signature") or "") or None
+                    )
 
                 state.transition(LoopPhase.LOCAL_TEST)
                 test = await execute(LoopPhase.LOCAL_TEST, self.callbacks.local_test)
-                if time.monotonic() >= deadline or test.get("failure_signature") == "LOCAL_TEST:TimeoutError":
+                if (
+                    time.monotonic() >= deadline
+                    or test.get("failure_signature") == "LOCAL_TEST:TimeoutError"
+                ):
                     return await fail_after_change("wall_clock_limit")
                 signature = str(test.get("failure_signature") or "")
                 if test.get("ok", False) is not True:
@@ -183,10 +211,15 @@ class EngineeringLoop:
                 state.transition(LoopPhase.MEASURE)
                 measure = await execute(LoopPhase.MEASURE, self.callbacks.measure)
                 if measure.get("ok") is not True:
-                    return await fail_after_change(str(measure.get("failure_signature") or "") or None)
+                    return await fail_after_change(
+                        str(measure.get("failure_signature") or "") or None
+                    )
                 state.transition(LoopPhase.REVIEW)
                 review = await execute(LoopPhase.REVIEW, self.callbacks.review)
-                if time.monotonic() >= deadline or review.get("failure_signature") == "REVIEW:TimeoutError":
+                if (
+                    time.monotonic() >= deadline
+                    or review.get("failure_signature") == "REVIEW:TimeoutError"
+                ):
                     return await fail_after_change("wall_clock_limit")
                 if review.get("ok", False) is not True:
                     signature = str(review.get("failure_signature") or "")
@@ -209,7 +242,10 @@ class EngineeringLoop:
 
                 state.transition(LoopPhase.JUDGE)
                 judge = await execute(LoopPhase.JUDGE, self.callbacks.judge)
-                if time.monotonic() >= deadline or judge.get("failure_signature") == "JUDGE:TimeoutError":
+                if (
+                    time.monotonic() >= deadline
+                    or judge.get("failure_signature") == "JUDGE:TimeoutError"
+                ):
                     return await fail_after_change("wall_clock_limit")
                 if judge.get("ok", False) is True:
                     state.transition(LoopPhase.ACCEPT)
@@ -248,7 +284,7 @@ class EngineeringLoop:
 
             return await fail_after_change()
 
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as cancelled:
             # Once a mutation has started, cancellation must not leave the
             # worktree unrolled back. Reuse an already running rollback.
             if iteration > 0:
@@ -262,5 +298,5 @@ class EngineeringLoop:
                 if rollback.get("ok") is not True:
                     if state.phase == LoopPhase.ROLLBACK:
                         state.transition(LoopPhase.FAILED)
-                    raise RuntimeError("rollback failed during cancellation")
+                    raise RuntimeError("rollback failed during cancellation") from cancelled
             raise
