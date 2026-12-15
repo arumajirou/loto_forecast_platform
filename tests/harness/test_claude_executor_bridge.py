@@ -16,14 +16,16 @@ def test_read_only_removes_shell_and_write_tools(tmp_path: Path) -> None:
     runner = ClaudeCodeRunner(ClaudeCodeConfig(), [str(tmp_path)])
     command = runner.command("fixture", read_only=True)
     assert command[command.index("--tools") + 1] == "Read,Grep,Glob"
-    allowed = command[command.index("--allowedTools") + 1:command.index("--disallowedTools")]
+    allowed = command[command.index("--allowedTools") + 1 : command.index("--disallowedTools")]
     assert set(allowed) <= {"Read", "Grep", "Glob"}
-    assert "Bash" in command[command.index("--disallowedTools") + 1:]
+    assert "Bash" in command[command.index("--disallowedTools") + 1 :]
 
 
 @pytest.mark.parametrize("truncated", [False, True])
 def test_agent_uses_shared_executor(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, truncated: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    truncated: bool,
 ) -> None:
     calls: list[tuple[str, ...]] = []
 
@@ -35,8 +37,9 @@ def test_agent_uses_shared_executor(
         async def run(self, args: list[str], *, cwd: str) -> CommandResult:
             assert tuple(args) in self.allowed
             calls.append(tuple(args))
-            return CommandResult(tuple(args), cwd, 0, '{"fixture": true}', "",
-                                 False, stdout_truncated=truncated)
+            return CommandResult(
+                tuple(args), cwd, 0, '{"fixture": true}', "", False, stdout_truncated=truncated
+            )
 
     monkeypatch.setattr(claude_code, "SafeCommandRunner", FixtureExecutor)
     runner = ClaudeCodeRunner(ClaudeCodeConfig(executable=sys.executable), [str(tmp_path)])
