@@ -36,7 +36,12 @@ def neuralforecast_payload(inp: ForecastInput) -> ExogenousPayload:
     futr = tuple(() if inp.future_exogenous is None else inp.future_exogenous.columns)
     stat = tuple(() if inp.static_exogenous is None else inp.static_exogenous.columns)
     return ExogenousPayload(
-        hist, futr, stat, _context_with_history_features(inp), inp.future_exogenous, inp.static_exogenous
+        hist,
+        futr,
+        stat,
+        _context_with_history_features(inp),
+        inp.future_exogenous,
+        inp.static_exogenous,
     )
 
 

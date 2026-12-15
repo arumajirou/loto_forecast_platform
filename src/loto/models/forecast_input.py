@@ -47,7 +47,11 @@ class ForecastInput:
             raise ValueError(f"target columns registered as features: {sorted(forbidden)}")
         if not history.columns.is_unique or history.empty:
             raise ValueError("empty history or duplicate history columns")
-        if not targets or len(targets) != len(target_columns) or not targets.issubset(history.columns):
+        if (
+            not targets
+            or len(targets) != len(target_columns)
+            or not targets.issubset(history.columns)
+        ):
             raise ValueError("invalid target columns")
         blocks = (
             (historical_exogenous, Availability.HISTORICAL),
@@ -75,17 +79,25 @@ class ForecastInput:
                     if not np.isfinite(frame[name].to_numpy(dtype=float)).all():
                         raise ValueError(f"nonfinite exogenous value: {name}")
                 supplied.add(name)
-        if historical_exogenous is not None and not history.index.equals(historical_exogenous.index):
+        if historical_exogenous is not None and not history.index.equals(
+            historical_exogenous.index
+        ):
             raise ValueError("historical exogenous index mismatch")
         if strict:
-            if not isinstance(cutoff_time, pd.Timestamp) or pd.isna(cutoff_time) or cutoff_time.tzinfo is None:
+            if (
+                not isinstance(cutoff_time, pd.Timestamp)
+                or pd.isna(cutoff_time)
+                or cutoff_time.tzinfo is None
+            ):
                 raise ValueError("strict input requires timezone-aware cutoff")
             if len(target_columns) != 1:
                 raise ValueError("strict input requires one target series")
             if supplied:
                 if availability_evidence is None:
                     raise ValueError("missing feature availability evidence")
-                _validate_availability(blocks, availability_evidence, cutoff_time, historical_origins)
+                _validate_availability(
+                    blocks, availability_evidence, cutoff_time, historical_origins
+                )
             if any(registry.get(name).required and name not in supplied
                    for name in registry.names()):
                 raise ValueError("missing required exogenous feature")
@@ -154,7 +166,9 @@ def _validate_availability(
         if any(not isinstance(v, pd.Timestamp) or pd.isna(v) or v.tzinfo is None or v > cutoff
                for v in historical_origins):
             raise ValueError("invalid historical row origin")
-        if any(a >= b for a, b in zip(historical_origins, historical_origins[1:])):
+        if any(
+            a >= b for a, b in zip(historical_origins, historical_origins[1:], strict=False)
+        ):
             raise ValueError("historical origins must be strictly increasing")
     seen = set()
     for item in evidence.itertuples(index=False):
@@ -167,7 +181,12 @@ def _validate_availability(
             if type(item.row) is not int:
                 raise ValueError("invalid evidence row index")
             bound = historical_origins[item.row]
-        if not isinstance(stamp, pd.Timestamp) or pd.isna(stamp) or stamp.tzinfo is None or stamp > bound:
+        if (
+            not isinstance(stamp, pd.Timestamp)
+            or pd.isna(stamp)
+            or stamp.tzinfo is None
+            or stamp > bound
+        ):
             raise ValueError("unknown or future feature availability")
         seen.add(key)
     if seen != expected:

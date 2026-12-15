@@ -35,7 +35,11 @@ def build_causal_window_batch(
         raise ValueError("missing or duplicate causal source columns")
     if len(series_id) != 3 or not all(isinstance(v, str) and v.strip() for v in series_id):
         raise ValueError("invalid series identity")
-    if type(start) is not int or type(stop) is not int or not config.window <= start < stop <= len(history):
+    if (
+        type(start) is not int
+        or type(stop) is not int
+        or not config.window <= start < stop <= len(history)
+    ):
         raise ValueError("invalid causal batch bounds")
     # Slice before reading values or timestamps, including future holdout rows.
     source = history.iloc[:stop].copy()
@@ -76,5 +80,7 @@ def build_causal_window_batch(
     config.register(registry)
     return CausalFeatureBatch(
         features, targets, pd.DataFrame(evidence), tuple(origins),
-        stable_hash({"series": series_id, "rows": source[list(sorted(required))].to_dict("records")}),
+        stable_hash(
+            {"series": series_id, "rows": source[list(sorted(required))].to_dict("records")}
+        ),
     )
