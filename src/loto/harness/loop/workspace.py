@@ -15,7 +15,6 @@ from pathlib import Path
 from ..errors import UnsafeOperation
 from ..security import ensure_allowed_path, sha256_bytes
 
-
 _TERMINATION_GRACE_SECONDS = 5.0
 
 
@@ -256,7 +255,9 @@ class SafeCommandRunner:
             (stdout_bytes, stdout_truncated), (stderr_bytes, stderr_truncated) = output
         except TimeoutError:
             timed_out = True
-            (stdout_bytes, stdout_truncated), (stderr_bytes, stderr_truncated) = await bounded_cleanup()
+            (stdout_bytes, stdout_truncated), (stderr_bytes, stderr_truncated) = (
+                await bounded_cleanup()
+            )
         except asyncio.CancelledError:
             await bounded_cleanup()
             raise
