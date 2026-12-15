@@ -31,7 +31,8 @@ def test_conflicting_id_is_rejected_without_mutation(tmp_path, change):
         JsonEventLogger(path, "run-2" if change == "run" else "run-1").emit(
             "research.run" if change == "event" else "research.trial",
             status="FAILED" if change == "status" else "STARTED",
-            event_id="e1", n=2 if change == "data" else 1,
+            event_id="e1",
+            n=2 if change == "data" else 1,
         )
     assert path.read_bytes() == before
 
@@ -51,7 +52,7 @@ def test_context_cannot_supply_event_id(tmp_path):
     assert not path.exists()
 
 
-@pytest.mark.parametrize("corrupt", [b'{"event_id":"e1"}', b'not-json\n', b'[]\n'])
+@pytest.mark.parametrize("corrupt", [b'{"event_id":"e1"}', b"not-json\n", b"[]\n"])
 def test_corrupt_log_fails_closed(tmp_path, corrupt):
     path = tmp_path / "events.jsonl"
     path.write_bytes(corrupt)

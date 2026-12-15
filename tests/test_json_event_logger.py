@@ -31,7 +31,9 @@ def test_redacted_event_preserves_correlation(tmp_path):
     context = {"task_id": "task-1", "password": MARKER}
     logger = JsonEventLogger(path, "run-1", context)
     payload = logger.emit(
-        "research.trial", status="FAILED", error=MARKER,
+        "research.trial",
+        status="FAILED",
+        error=MARKER,
         nested={"token": MARKER, "actual": [1, 2, 3], "detail": MARKER},
         metrics={"mae": 1.0},
     )
