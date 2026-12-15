@@ -19,7 +19,9 @@ from loto.telemetry.redaction import REDACTED, redact_mapping
 _RESERVED_EVENT_FIELDS = frozenset({"timestamp", "run_id", "event", "status", "event_id"})
 _EVENT_ID = re.compile(r"[A-Za-z0-9._:-]{1,128}")
 _MAX_EVENT_LOG_BYTES = 32 * 1024 * 1024
-_PRIVATE_DETAIL_FIELDS = frozenset({"error", "exception", "traceback", "stderr", "stdout", "detail"})
+_PRIVATE_DETAIL_FIELDS = frozenset(
+    {"error", "exception", "traceback", "stderr", "stdout", "detail"}
+)
 
 
 def _strip_private_details(value: Any) -> Any:
@@ -80,9 +82,12 @@ class JsonEventLogger:
             payload["status"] = status
         if event_id is not None:
             payload["event_id"] = event_id
-        encoded = json.dumps(
-            payload, ensure_ascii=False, allow_nan=False, default=lambda _: "[UNSUPPORTED_TYPE]"
-        ).encode("utf-8") + b"\n"
+        encoded = (
+            json.dumps(
+                payload, ensure_ascii=False, allow_nan=False, default=lambda _: "[UNSUPPORTED_TYPE]"
+            ).encode("utf-8")
+            + b"\n"
+        )
         normalized = json.loads(encoded)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._lock, self.path.open("a+b") as stream:
