@@ -88,6 +88,26 @@ def test_paired_oof_persists_summary(tmp_path: Path):
     assert result["formal_acceptance"] is False
 
 
+def test_paired_oof_binds_each_actual_after_sealing(tmp_path: Path):
+    steps = [step(20), step(21)]
+    seen = []
+
+    def actual(manifest):
+        assert len(list(tmp_path.glob(f"{manifest.run_id}*.prediction.seal.json"))) == 8
+        seen.append(manifest.test_start)
+        return {20: 1, 21: 5}[manifest.test_start]
+
+    result = evaluate_paired_oof(steps, tmp_path, lambda _: FixtureAdapter(), actual)
+    assert seen == [20, 21]
+    assert [row["metrics"]["mae"] for row in result["rows"]] == [1.0, 3.0]
+    assert result["metrics"] == {
+        "hit_at_1": 0.5,
+        "mae": 2.0,
+        "mse": 5.0,
+        "rmse": np.sqrt(5.0),
+    }
+
+
 @pytest.mark.parametrize("case", ["duplicate", "reverse", "seed", "history", "run_id"])
 def test_invalid_inventory_never_reads_actual(tmp_path, case):
     first, second = step(20), step(21)

@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from loto.evaluation.metric_registry import REQUIRED_BASELINE_IDS
 from loto.evaluation.prediction_seal import (
@@ -138,7 +139,11 @@ def evaluate_paired_oof(
         geometry = geometry_for(m.game)
         if not geometry.value_min <= actual <= geometry.value_max:
             raise ValueError("actual outside game range")
-        metrics = score_sealed_series(m, sealed, lambda _, actual=actual: np.array([actual]))
+
+        def read_scoring_actuals(_: tuple[int, ...], value: int = actual) -> NDArray[np.float64]:
+            return np.array([value], dtype=np.float64)
+
+        metrics = score_sealed_series(m, sealed, read_scoring_actuals)
         baseline_errors = {}
         for key in REQUIRED_BASELINE_IDS:
             verify_sealed_prediction(control_seals[key])
