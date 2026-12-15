@@ -24,10 +24,13 @@ class FeatureRegistry:
             raise KeyError(f"unknown feature: {name}") from exc
 
     def names(self, availability: Availability | None = None) -> tuple[str, ...]:
-        values = self._items.values()
-        if availability is not None:
-            values = (item for item in values if item.availability == availability)
-        return tuple(sorted(item.name for item in values))
+        return tuple(
+            sorted(
+                item.name
+                for item in self._items.values()
+                if availability is None or item.availability == availability
+            )
+        )
 
     def validate_frame(self, frame: pd.DataFrame, *, allow_unknown: bool = False) -> None:
         if not frame.columns.is_unique:

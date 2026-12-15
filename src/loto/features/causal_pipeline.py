@@ -52,7 +52,7 @@ def build_causal_window_batch(
         raise ValueError("origin must precede target event")
     values = source.y.to_numpy()
     rows = []
-    evidence = []
+    evidence: list[dict[str, object]] = []
     origins = []
     for index in range(start, stop):
         origin = source.origin.iloc[index]
