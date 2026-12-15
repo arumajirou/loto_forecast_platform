@@ -69,6 +69,7 @@ def advance_inventory(
         completed = tuple(
             LegacyAsset(**(record | {
                 "missing_provenance": tuple(record["missing_provenance"]),
+                "invalid_provenance": tuple(record["invalid_provenance"]),
             }))
             for record in payload["records"]
         )
