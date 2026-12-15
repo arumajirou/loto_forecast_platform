@@ -7,6 +7,7 @@ import io
 import json
 import math
 import re
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -86,7 +87,7 @@ def inspect_asset(root: Path, relative: str, *, parse_limit: int = 8 * 1024 * 10
     before = path.stat()
     digest = ArtifactStore.sha256(path)
     status = "OPAQUE"
-    missing = REQUIRED_PROVENANCE
+    missing: tuple[str, ...] = REQUIRED_PROVENANCE
     suffix = path.suffix.lower()
     invalid: tuple[str, ...] = ()
     if suffix in {".json", ".jsonl", ".csv", ".parquet", ".pq"}:
@@ -149,6 +150,7 @@ def _valid_provenance(key: str, value: Any, *, csv_text: bool) -> bool:
 def _inspect_records(raw: bytes, suffix: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     missing: set[str] = set()
     invalid: set[str] = set()
+    records: Iterator[Any]
     try:
         if suffix in {".parquet", ".pq"}:
             import pyarrow.parquet as pq
