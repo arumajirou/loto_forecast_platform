@@ -7,12 +7,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from loto.evaluation.metric_registry import REQUIRED_BASELINE_IDS
+from loto.evaluation.prediction_seal import seal_prediction_record, verify_sealed_prediction
 from loto.evaluation.protocol_v2 import IdentityRef
 from loto.evaluation.runtime_lifecycle import RuntimeCapability, RuntimeIdentity
 from loto.evaluation.runtime_manifest import RuntimeManifest
 from loto.evaluation.runtime_oof import PairedStep, evaluate_paired_oof
-from loto.evaluation.metric_registry import REQUIRED_BASELINE_IDS
-from loto.evaluation.prediction_seal import seal_prediction_record, verify_sealed_prediction
 
 
 def step(end: int, **changes) -> PairedStep:
@@ -62,7 +62,10 @@ def test_paired_oof_persists_summary(tmp_path: Path):
     assert result["metrics"]["mae"] == 0.0
     assert set(result["baselines"]) == set(REQUIRED_BASELINE_IDS)
     assert len(result["rows"]) == 2
-    assert hashlib.sha256(Path(result["summary_path"]).read_bytes()).hexdigest() == result["summary_sha256"]
+    assert (
+        hashlib.sha256(Path(result["summary_path"]).read_bytes()).hexdigest()
+        == result["summary_sha256"]
+    )
     assert result["formal_acceptance"] is False
 
 
