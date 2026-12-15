@@ -44,8 +44,9 @@ class FileResourceLeaseManager:
     @contextmanager
     def _open_lock(self, path: Path) -> Iterator[IO[str]]:
         """Reject redirected, nonregular, or foreign-owned lock files."""
-        fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC
-                     | os.O_NONBLOCK, 0o600)
+        fd = os.open(
+            path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, 0o600
+        )
         with os.fdopen(fd, "r+", encoding="utf-8") as handle:
             info = os.fstat(handle.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():

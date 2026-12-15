@@ -12,7 +12,8 @@ from loto.harness.resources.leases import FileResourceLeaseManager, GpuHandoffBl
 
 @pytest.mark.parametrize("async_mode", [False, True])
 def test_lease_rejects_symlink_without_modifying_target(
-    tmp_path: Path, async_mode: bool,
+    tmp_path: Path,
+    async_mode: bool,
 ) -> None:
     manager = FileResourceLeaseManager(tmp_path / "leases")
     protected = tmp_path / "protected"
@@ -52,7 +53,8 @@ def test_lease_records_process_identity(tmp_path: Path) -> None:
 
 
 def test_replaced_inode_rejected_before_admission(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     manager = FileResourceLeaseManager(tmp_path)
     path = tmp_path / "gpu_0.lock"
