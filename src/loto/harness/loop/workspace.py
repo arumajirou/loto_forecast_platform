@@ -65,6 +65,7 @@ class SafeCommandRunner:
             if not command or not command[0]:
                 raise UnsafeOperation("empty allowed command")
             name = command[0]
+            executable: str | None
             if Path(name).is_absolute():
                 executable = name
             elif Path(name).name == name and os.name == "posix":
