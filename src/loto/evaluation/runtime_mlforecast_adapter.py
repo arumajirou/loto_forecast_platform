@@ -71,7 +71,9 @@ class MLForecastSeriesRuntime:
             from sklearn.linear_model import Ridge
 
             estimator = Ridge(**params)
-        elif self.spec.model_id == "mlforecast-lightgbm" and self.spec.class_name == "LGBMRegressor":
+        elif (
+            self.spec.model_id == "mlforecast-lightgbm" and self.spec.class_name == "LGBMRegressor"
+        ):
             from lightgbm import LGBMRegressor
 
             estimator = LGBMRegressor(random_state=manifest.seed, **params)
