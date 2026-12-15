@@ -45,6 +45,7 @@ class ExclusiveGpuSupervisor:
         self._shared_gpu_uuid: str | None = None
         self._shared_gate_failed = False
         self._shared_identity_failed = False
+        self._shared_runtime_failed = False
         self.runtime = HttpRuntime(config.qwen)
         self.gpu = NvidiaSmiProbe(config.gpu)
         self.gate = ExternalGate(config.gate) if config.gate is not None else None
@@ -255,6 +256,7 @@ class ExclusiveGpuSupervisor:
             self._shared_gpu_uuid = None
             self._shared_gate_failed = False
             self._shared_identity_failed = False
+            self._shared_runtime_failed = False
             try:
                 yield
             finally:
@@ -349,6 +351,8 @@ class ExclusiveGpuSupervisor:
                         self._record("forecast_exited", return_code=return_code)
                         return return_code
                     if self.config.monitor_qwen_during_forecast and self._runtime_running():
+                        if self._shared_gpu_lease:
+                            self._shared_runtime_failed = True
                         self._record("qwen_reappeared_during_forecast", forecast_pid=proc.pid)
                         if not self._shared_gpu_lease:
                             self._terminate_process(
@@ -472,11 +476,15 @@ class ExclusiveGpuSupervisor:
                         raise ExclusiveGpuError("GPU identity continuity is unverified")
                     if self._shared_gate_failed:
                         raise ExclusiveGpuError("request gate continuity is unverified")
+                    if self._shared_runtime_failed:
+                        raise ExclusiveGpuError("LLM reappeared during GPU ownership")
                     if not self._shared_cleanup_complete:
                         raise ExclusiveGpuError("forecast cleanup is unverified")
                     if qwen_stop_attempted and not qwen_stopped:
                         raise ExclusiveGpuError("LLM stop outcome is unverified")
                     if qwen_stopped or forecast_attempted or gpu_free_attempted:
+                        if self._runtime_running():
+                            raise ExclusiveGpuError("LLM unexpectedly running before restoration")
                         self._wait_gpu_free()
                 except Exception as exc:
                     restore_safe = False
@@ -488,10 +496,14 @@ class ExclusiveGpuSupervisor:
             if restore_required and restore_safe:
                 try:
                     self._transition(SupervisorState.QWEN_RESTORING)
+                    if self._shared_gpu_lease:
+                        self._monitor_shared_gate()
                     self.runtime.start()
                     self.runtime.wait_running(True)
                     if self._shared_gpu_lease and not self._runtime_running():
                         raise ExclusiveGpuError("LLM restoration was not confirmed")
+                    if self._shared_gpu_lease:
+                        self._monitor_shared_gate()
                     qwen_restored = True
                     self._transition(SupervisorState.QWEN_READY)
                     self._record("qwen_restored")
@@ -509,6 +521,10 @@ class ExclusiveGpuSupervisor:
                 and (not restore_required or qwen_restored)
             ):
                 try:
+                    if self._shared_gpu_lease:
+                        self._monitor_shared_gate()
+                        if self._runtime_running() != qwen_initially_running:
+                            raise ExclusiveGpuError("runtime state changed before gate reopen")
                     self.gate.open()
                     self._verify_shared_gate("OPEN")
                     gate_reopened = True
@@ -525,7 +541,8 @@ class ExclusiveGpuSupervisor:
                 and (not restore_required or qwen_restored)
                 and (not gate_close_attempted or gate_reopened)
             )
-            success = failure is None and forecast_exit_code == 0
+            success = (failure is None and forecast_exit_code == 0
+                       and (not self._shared_gpu_lease or self._shared_safe_to_release))
             if success:
                 self.state = SupervisorState.IDLE
                 self._write_state()
