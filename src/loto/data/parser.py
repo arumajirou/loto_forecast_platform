@@ -64,7 +64,11 @@ def _find_number_columns(
                 if 1 <= idx <= max(count, 12):
                     cols.append((idx, str(col)))
     seen: set[str] = set()
-    ordered = [c for _, c in sorted(cols) if not (c in seen or seen.add(c))]
+    ordered: list[str] = []
+    for _, c in sorted(cols):
+        if c not in seen:
+            seen.add(c)
+            ordered.append(c)
     return ordered[:count]
 
 
@@ -188,8 +192,8 @@ def normalize_raw_dataframe(df: pd.DataFrame, spec: LotterySpec, source_url: str
         main_cols = filtered[: spec.main_count or 0]
 
     for i in range(spec.main_count or 0):
-        col = main_cols[i] if i < len(main_cols) else None
-        out[f"n{i + 1}"] = df[col].map(_result_int).astype("Int64") if col else pd.NA
+        main_col = main_cols[i] if i < len(main_cols) else None
+        out[f"n{i + 1}"] = df[main_col].map(_result_int).astype("Int64") if main_col else pd.NA
 
     bonus_cols = _find_number_columns(df, [r"ボーナス数字", r"bonus", r"b"], spec.bonus_count)
     if len(bonus_cols) < spec.bonus_count:
@@ -198,8 +202,10 @@ def normalize_raw_dataframe(df: pd.DataFrame, spec: LotterySpec, source_url: str
         candidates = [c for c in _candidate_numeric_columns(df) if c not in main_cols]
         bonus_cols = (bonus_cols + candidates)[: spec.bonus_count]
     for i in range(spec.bonus_count):
-        col = bonus_cols[i] if i < len(bonus_cols) else None
-        out[f"bonus{i + 1}"] = df[col].map(_result_int).astype("Int64") if col else pd.NA
+        bonus_col = bonus_cols[i] if i < len(bonus_cols) else None
+        out[f"bonus{i + 1}"] = (
+            df[bonus_col].map(_result_int).astype("Int64") if bonus_col else pd.NA
+        )
 
     return _add_calendar(out)
 
