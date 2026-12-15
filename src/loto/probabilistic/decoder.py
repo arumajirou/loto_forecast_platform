@@ -175,7 +175,7 @@ def decode_select_positions(probabilities: np.ndarray, geometry: GameGeometry) -
             probs = validate_mass(probs, rank=2, classes=geometry.universe_size, positions=1)
             if np.count_nonzero(probs[0]) < geometry.positions:
                 raise InvalidProbability("insufficient positive candidate mass")
-            chosen = np.argsort(-probs[0], kind="stable")[:geometry.positions]
+            chosen = np.argsort(-probs[0], kind="stable")[: geometry.positions]
             values = sorted((chosen + geometry.value_min).tolist())
             geometry.validate_outcome(values)
             return values
