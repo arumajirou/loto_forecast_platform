@@ -1,4 +1,5 @@
 """Read-only legacy asset inventory. No deserialization of model binaries."""
+
 from __future__ import annotations
 
 import csv
@@ -47,8 +48,7 @@ def _constant(value: str) -> Any:
 
 
 def _parse(text: str) -> Any:
-    return json.loads(text, object_pairs_hook=_pairs, parse_float=_number,
-                      parse_constant=_constant)
+    return json.loads(text, object_pairs_hook=_pairs, parse_float=_number, parse_constant=_constant)
 
 
 def _source(root: Path, relative: str) -> Path:
@@ -101,16 +101,25 @@ def inspect_asset(root: Path, relative: str, *, parse_limit: int = 8 * 1024 * 10
             status, missing, invalid = _inspect_records(raw, suffix)
     after = path.stat()
     if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
-        after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns
+        after.st_dev,
+        after.st_ino,
+        after.st_size,
+        after.st_mtime_ns,
+        after.st_ctime_ns,
     ):
         raise ValueError("asset changed during inspection")
-    return LegacyAsset(relative, digest, before.st_size, status, missing,
-                       invalid_provenance=invalid)
+    return LegacyAsset(
+        relative, digest, before.st_size, status, missing, invalid_provenance=invalid
+    )
 
 
 def inventory_batch(
-    root: Path, paths: tuple[str, ...], *, completed: tuple[LegacyAsset, ...] = (),
-    batch_size: int = 256, parse_limit: int = 8 * 1024 * 1024,
+    root: Path,
+    paths: tuple[str, ...],
+    *,
+    completed: tuple[LegacyAsset, ...] = (),
+    batch_size: int = 256,
+    parse_limit: int = 8 * 1024 * 1024,
 ) -> tuple[LegacyAsset, ...]:
     """Return a bounded batch plus verified prior records; caller persists cursor."""
     if type(batch_size) is not int or batch_size < 1:
@@ -125,7 +134,7 @@ def inventory_batch(
     start = len(completed)
     return completed + tuple(
         inspect_asset(root, relative, parse_limit=parse_limit)
-        for relative in paths[start:start + batch_size]
+        for relative in paths[start : start + batch_size]
     )
 
 
@@ -169,7 +178,8 @@ def _inspect_records(raw: bytes, suffix: str) -> tuple[str, tuple[str, ...], tup
             if metadata.num_rows > 100_000 or decoded_bytes > 64 * 1024 * 1024:
                 return "DECODE_LIMIT", REQUIRED_PROVENANCE, ()
             records = (
-                row for batch in parquet.iter_batches(batch_size=1024, columns=columns)
+                row
+                for batch in parquet.iter_batches(batch_size=1024, columns=columns)
                 for row in batch.to_pylist()
             )
         else:
@@ -199,8 +209,10 @@ def _inspect_records(raw: bytes, suffix: str) -> tuple[str, tuple[str, ...], tup
                     invalid.add(key)
         if not count:
             return "EMPTY_RECORDS", REQUIRED_PROVENANCE, ()
-        return "PARSED", tuple(k for k in REQUIRED_PROVENANCE if k in missing), tuple(
-            k for k in REQUIRED_PROVENANCE if k in invalid
+        return (
+            "PARSED",
+            tuple(k for k in REQUIRED_PROVENANCE if k in missing),
+            tuple(k for k in REQUIRED_PROVENANCE if k in invalid),
         )
     except UnicodeDecodeError:
         return "ENCODING_ERROR", REQUIRED_PROVENANCE, ()
@@ -213,5 +225,8 @@ def _inspect_records(raw: bytes, suffix: str) -> tuple[str, tuple[str, ...], tup
     except ImportError:
         return "PARSER_UNAVAILABLE", REQUIRED_PROVENANCE, ()
     except (ValueError, OSError, RecursionError):
-        return ("INVALID_PARQUET" if suffix in {".parquet", ".pq"} else "INVALID_JSON",
-                REQUIRED_PROVENANCE, ())
+        return (
+            "INVALID_PARQUET" if suffix in {".parquet", ".pq"} else "INVALID_JSON",
+            REQUIRED_PROVENANCE,
+            (),
+        )
