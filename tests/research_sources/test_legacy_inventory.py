@@ -14,10 +14,10 @@ from loto.registry.legacy_inventory import duplicate_groups, inspect_asset, inve
         ("a.json", b'{"x":1,"x":2}', "DUPLICATE_JSON_KEY"),
         ("a.json", b'{"x":NaN}', "NONFINITE_JSON"),
         ("a.json", b'{"x":1e999}', "NONFINITE_JSON"),
-        ("a.json", b'\xff', "ENCODING_ERROR"),
-        ("a.json", b'[]', "UNSUPPORTED_JSON_STRUCTURE"),
+        ("a.json", b"\xff", "ENCODING_ERROR"),
+        ("a.json", b"[]", "UNSUPPORTED_JSON_STRUCTURE"),
         ("a.jsonl", b'{"x":1}\n{"x":2}\n', "PARSED"),
-        ("a.pkl", b'not a pickle', "OPAQUE"),
+        ("a.pkl", b"not a pickle", "OPAQUE"),
     ],
 )
 def test_format_classification(tmp_path: Path, name: str, raw: bytes, status: str) -> None:
@@ -76,8 +76,10 @@ def test_csv_typed_provenance(tmp_path: Path) -> None:
     path = tmp_path / "records.csv"
     path.write_text(
         "dataset_hash,protocol_hash,model_revision,seed,fold_id\n"
-        + ",".join(["a" * 64, "b" * 64, "c" * 40, "1", "fold-1"]) + "\n"
-        + ",".join(["", "bad", "main", "1.5", "fold-2"]) + "\n",
+        + ",".join(["a" * 64, "b" * 64, "c" * 40, "1", "fold-1"])
+        + "\n"
+        + ",".join(["", "bad", "main", "1.5", "fold-2"])
+        + "\n",
         encoding="utf-8",
     )
     result = inspect_asset(tmp_path, path.name)
@@ -87,12 +89,15 @@ def test_csv_typed_provenance(tmp_path: Path) -> None:
     assert result.status == "LEGACY_UNVERIFIED"
 
 
-@pytest.mark.parametrize("text,status", [
-    ("seed,seed\n1,2\n", "DUPLICATE_COLUMNS"),
-    ("seed\n1,2\n", "INVALID_CSV"),
-    ("seed\n", "EMPTY_RECORDS"),
-    ('seed\n"unterminated\n', "INVALID_CSV"),
-])
+@pytest.mark.parametrize(
+    "text,status",
+    [
+        ("seed,seed\n1,2\n", "DUPLICATE_COLUMNS"),
+        ("seed\n1,2\n", "INVALID_CSV"),
+        ("seed\n", "EMPTY_RECORDS"),
+        ('seed\n"unterminated\n', "INVALID_CSV"),
+    ],
+)
 def test_csv_format_classification(tmp_path: Path, text: str, status: str) -> None:
     (tmp_path / "a.csv").write_text(text, encoding="utf-8")
     assert inspect_asset(tmp_path, "a.csv").format_status == status
@@ -102,10 +107,18 @@ def test_parquet_typed_provenance(tmp_path: Path) -> None:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    pq.write_table(pa.table({
-        "dataset_hash": ["a" * 64], "protocol_hash": ["b" * 64],
-        "model_revision": ["c" * 40], "seed": [True], "fold_id": ["fold-1"],
-    }), tmp_path / "a.parquet")
+    pq.write_table(
+        pa.table(
+            {
+                "dataset_hash": ["a" * 64],
+                "protocol_hash": ["b" * 64],
+                "model_revision": ["c" * 40],
+                "seed": [True],
+                "fold_id": ["fold-1"],
+            }
+        ),
+        tmp_path / "a.parquet",
+    )
     record = inspect_asset(tmp_path, "a.parquet")
     assert record.format_status == "PARSED"
     assert record.missing_provenance == ()
