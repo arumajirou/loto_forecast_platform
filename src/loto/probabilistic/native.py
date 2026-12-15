@@ -6,6 +6,8 @@ from typing import Any
 
 import numpy as np
 
+from loto.probabilistic.pmf import validate_mass
+
 
 @dataclass
 class NativePosterior:
@@ -27,20 +29,12 @@ class NativePosterior:
     native_payload: Any | None = None
 
     def __post_init__(self) -> None:
-        draws = np.asarray(self.probability_draws, dtype=float)
+        # Preserve the documented legacy rank-two shorthand, but validate
+        # every raw row before any normalization or aggregation.
+        draws = np.asarray(self.probability_draws)
         if draws.ndim == 2:
             draws = draws[:, None, :]
-        if draws.ndim != 3:
-            raise ValueError(
-                f"probability_draws must have shape (draw, position, class); got {draws.shape}"
-            )
-        if draws.shape[0] < 1 or draws.shape[1] < 1 or draws.shape[2] < 2:
-            raise ValueError(f"invalid probability_draws shape: {draws.shape}")
-        if not np.isfinite(draws).all():
-            raise ValueError("probability_draws contains non-finite values")
-        draws = np.clip(draws, 1e-15, None)
-        draws /= draws.sum(axis=-1, keepdims=True)
-        self.probability_draws = draws
+        self.probability_draws = validate_mass(draws, rank=3)
 
     @property
     def probabilities(self) -> np.ndarray:
