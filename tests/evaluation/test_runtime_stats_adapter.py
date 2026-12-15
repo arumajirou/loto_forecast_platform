@@ -10,17 +10,33 @@ from loto.evaluation.runtime_stats_adapter import SUPPORTED, StatsSeriesRuntime
 
 
 def request(adapter, **changes):
-    return RuntimeManifest.model_validate(dict(
-        game="mini", series_id="n1", model_id=adapter.spec.model_id,
-        model_revision=adapter.revision,
-        dataset=IdentityRef(identity="fixture", sha256="b" * 64),
-        protocol_hash="c" * 64, feature_hash="d" * 64,
-        environment_hash=adapter.environment_hash, parameter_hash=adapter.parameter_hash,
-        git_commit=adapter.revision, mode="univariate", fold_id="fold-1",
-        seed=42, train_start=0, train_end=60, test_start=60,
-        horizon=3, development_rows=64, device="cpu", cpu_count=1,
-        gpu_count=0, wall_time_seconds=120,
-    ) | changes)
+    return RuntimeManifest.model_validate(
+        dict(
+            game="mini",
+            series_id="n1",
+            model_id=adapter.spec.model_id,
+            model_revision=adapter.revision,
+            dataset=IdentityRef(identity="fixture", sha256="b" * 64),
+            protocol_hash="c" * 64,
+            feature_hash="d" * 64,
+            environment_hash=adapter.environment_hash,
+            parameter_hash=adapter.parameter_hash,
+            git_commit=adapter.revision,
+            mode="univariate",
+            fold_id="fold-1",
+            seed=42,
+            train_start=0,
+            train_end=60,
+            test_start=60,
+            horizon=3,
+            development_rows=64,
+            device="cpu",
+            cpu_count=1,
+            gpu_count=0,
+            wall_time_seconds=120,
+        )
+        | changes
+    )
 
 
 @pytest.mark.parametrize("model_id", sorted(SUPPORTED))

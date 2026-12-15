@@ -17,15 +17,28 @@ def test_neural_cpu_route(model_id, monkeypatch):
     adapter = NeuralSeriesRuntime(model_id, "a" * 40, input_size=16, max_steps=1)
     assert build_series_runtime(model_id, "a" * 40).describe().model_id == model_id
     request = RuntimeManifest(
-        game="mini", series_id="n1", model_id=model_id,
+        game="mini",
+        series_id="n1",
+        model_id=model_id,
         model_revision="a" * 40,
         dataset=IdentityRef(identity="fixture", sha256="b" * 64),
-        protocol_hash="c" * 64, feature_hash="d" * 64,
-        environment_hash=adapter.environment_hash, parameter_hash=adapter.parameter_hash,
-        git_commit="a" * 40, mode="univariate", fold_id="fold-1",
-        seed=42, train_start=0, train_end=64, test_start=64,
-        horizon=1, development_rows=65, device="cpu", cpu_count=1,
-        gpu_count=0, wall_time_seconds=120,
+        protocol_hash="c" * 64,
+        feature_hash="d" * 64,
+        environment_hash=adapter.environment_hash,
+        parameter_hash=adapter.parameter_hash,
+        git_commit="a" * 40,
+        mode="univariate",
+        fold_id="fold-1",
+        seed=42,
+        train_start=0,
+        train_end=64,
+        test_start=64,
+        horizon=1,
+        development_rows=65,
+        device="cpu",
+        cpu_count=1,
+        gpu_count=0,
+        wall_time_seconds=120,
     )
     result = execute_series(request, adapter, 10 + np.sin(np.arange(64) / 3))
     assert len(result.values) == 1
@@ -39,9 +52,15 @@ def test_unsupported_neural_route(model_id):
         NeuralSeriesRuntime(model_id, "a" * 40)
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"input_size": 0}, {"input_size": True}, {"max_steps": 0}, {"max_steps": 201},
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"input_size": 0},
+        {"input_size": True},
+        {"max_steps": 0},
+        {"max_steps": 201},
+    ],
+)
 def test_invalid_training_budget(kwargs):
     with pytest.raises(ValueError):
         NeuralSeriesRuntime("nf-dlinear", "a" * 40, **kwargs)

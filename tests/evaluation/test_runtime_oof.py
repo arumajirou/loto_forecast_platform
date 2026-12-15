@@ -16,21 +16,40 @@ from loto.evaluation.runtime_oof import PairedStep, evaluate_paired_oof
 
 
 def step(end: int, **changes) -> PairedStep:
-    manifest = RuntimeManifest.model_validate(dict(
-        game="mini", series_id="n1", model_id="fixture",
-        model_revision="a" * 40,
-        dataset=IdentityRef(identity="fixture", sha256="b" * 64),
-        protocol_hash="c" * 64, feature_hash="d" * 64,
-        environment_hash="e" * 64, parameter_hash="f" * 64,
-        git_commit="a" * 40, mode="univariate", fold_id=f"fold-{end}",
-        seed=42, train_start=0, train_end=end, test_start=end,
-        horizon=1, development_rows=24, device="cpu", cpu_count=1,
-        gpu_count=0, wall_time_seconds=60,
-    ) | changes)
-    return PairedStep(manifest, pd.DataFrame(
-        [[1, 5, 10, 15, 20]] * end,
-        columns=["n1", "n2", "n3", "n4", "n5"],
-    ))
+    manifest = RuntimeManifest.model_validate(
+        dict(
+            game="mini",
+            series_id="n1",
+            model_id="fixture",
+            model_revision="a" * 40,
+            dataset=IdentityRef(identity="fixture", sha256="b" * 64),
+            protocol_hash="c" * 64,
+            feature_hash="d" * 64,
+            environment_hash="e" * 64,
+            parameter_hash="f" * 64,
+            git_commit="a" * 40,
+            mode="univariate",
+            fold_id=f"fold-{end}",
+            seed=42,
+            train_start=0,
+            train_end=end,
+            test_start=end,
+            horizon=1,
+            development_rows=24,
+            device="cpu",
+            cpu_count=1,
+            gpu_count=0,
+            wall_time_seconds=60,
+        )
+        | changes
+    )
+    return PairedStep(
+        manifest,
+        pd.DataFrame(
+            [[1, 5, 10, 15, 20]] * end,
+            columns=["n1", "n2", "n3", "n4", "n5"],
+        ),
+    )
 
 
 class FixtureAdapter:
@@ -84,7 +103,8 @@ def test_invalid_inventory_never_reads_actual(tmp_path, case):
         second = step(21, run_id=first.manifest.run_id)
     with pytest.raises(ValueError):
         evaluate_paired_oof(
-            [first, second], tmp_path,
+            [first, second],
+            tmp_path,
             lambda _: pytest.fail("model constructed"),
             lambda _: pytest.fail("actual read"),
         )
@@ -94,9 +114,14 @@ def test_invalid_inventory_never_reads_actual(tmp_path, case):
 def test_tampered_timestamp_rejected(tmp_path):
     import json
 
-    sealed = seal_prediction_record(tmp_path, stem="fixture", record={
-        "prediction": [1], "target_actual_included": False,
-    })
+    sealed = seal_prediction_record(
+        tmp_path,
+        stem="fixture",
+        record={
+            "prediction": [1],
+            "target_actual_included": False,
+        },
+    )
     payload = json.loads(sealed.seal_path.read_bytes())
     payload["sealed_at_utc"] = "invalid"
     sealed.seal_path.write_text(json.dumps(payload))

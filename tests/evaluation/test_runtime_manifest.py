@@ -71,8 +71,6 @@ def test_invalid_execution_rejected(changes: dict) -> None:
 
 
 def test_explicit_cuda_contract() -> None:
-    value = RuntimeManifest.model_validate(
-        payload() | {"device": "cuda:0", "gpu_count": 1}
-    )
+    value = RuntimeManifest.model_validate(payload() | {"device": "cuda:0", "gpu_count": 1})
     assert value.device == "cuda:0"
     assert value.gpu_count == 1

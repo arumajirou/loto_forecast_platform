@@ -16,12 +16,19 @@ def test_auto_route_identity(model_id, backend):
     assert build_series_runtime(model_id, "a" * 40).describe().model_id == model_id
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"trials": 1}, {"trials": 13}, {"trials": True},
-    {"max_steps": 0}, {"max_steps": 201},
-    {"input_size": 3}, {"validation_size": 1},
-    {"backend": "unknown"},
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"trials": 1},
+        {"trials": 13},
+        {"trials": True},
+        {"max_steps": 0},
+        {"max_steps": 201},
+        {"input_size": 3},
+        {"validation_size": 1},
+        {"backend": "unknown"},
+    ],
+)
 def test_invalid_budget(kwargs):
     with pytest.raises(ValueError):
         AutoSeriesRuntime("nf-auto-rnn", "a" * 40, **kwargs)
@@ -29,11 +36,13 @@ def test_invalid_budget(kwargs):
 
 def test_inner_validation_never_uses_external_history():
     adapter = AutoSeriesRuntime("nf-auto-rnn", "a" * 40)
+
     class RecordingRuntime:
         def fit(self, df, val_size):
             assert df["ds"].tolist() == list(range(40))
             assert df["y"].tolist() == list(range(40))
             assert val_size == 4
+
     adapter._runtime = RecordingRuntime()
     adapter.fit(np.arange(40, dtype=float))
     assert adapter._length == 40

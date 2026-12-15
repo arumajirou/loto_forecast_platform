@@ -12,17 +12,33 @@ from loto.game.geometry import geometry_for, known_games
 
 def request(adapter: RidgeLagRuntime, game: str = "mini", **changes) -> RuntimeManifest:
     geometry = geometry_for(game)
-    return RuntimeManifest.model_validate(dict(
-        game=game, series_id=geometry.column_names()[0], model_id="ridge-position",
-        model_revision=adapter.revision,
-        dataset=IdentityRef(identity="fixture", sha256="b" * 64),
-        protocol_hash="c" * 64, feature_hash="d" * 64,
-        environment_hash=adapter.environment_hash, parameter_hash=adapter.parameter_hash,
-        git_commit=adapter.revision, mode="univariate", fold_id="fold-1",
-        seed=42, train_start=0, train_end=10, test_start=10,
-        horizon=1, development_rows=12, device="cpu", cpu_count=1,
-        gpu_count=0, wall_time_seconds=60,
-    ) | changes)
+    return RuntimeManifest.model_validate(
+        dict(
+            game=game,
+            series_id=geometry.column_names()[0],
+            model_id="ridge-position",
+            model_revision=adapter.revision,
+            dataset=IdentityRef(identity="fixture", sha256="b" * 64),
+            protocol_hash="c" * 64,
+            feature_hash="d" * 64,
+            environment_hash=adapter.environment_hash,
+            parameter_hash=adapter.parameter_hash,
+            git_commit=adapter.revision,
+            mode="univariate",
+            fold_id="fold-1",
+            seed=42,
+            train_start=0,
+            train_end=10,
+            test_start=10,
+            horizon=1,
+            development_rows=12,
+            device="cpu",
+            cpu_count=1,
+            gpu_count=0,
+            wall_time_seconds=60,
+        )
+        | changes
+    )
 
 
 @pytest.mark.parametrize("game", known_games())
