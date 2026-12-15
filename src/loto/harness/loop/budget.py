@@ -1,4 +1,5 @@
 """Shared in-process budget for bounded engineering sessions."""
+
 from __future__ import annotations
 
 import math
@@ -26,9 +27,12 @@ class SessionBudget:
 
     def __post_init__(self) -> None:
         limits = (
-            (self.max_repairs, 20), (self.max_task_repairs, 5),
-            (self.max_skill_improvements, 3), (self.max_transient_retries, 2),
-            (self.max_experiments, 12), (self.max_wall_seconds, 7200),
+            (self.max_repairs, 20),
+            (self.max_task_repairs, 5),
+            (self.max_skill_improvements, 3),
+            (self.max_transient_retries, 2),
+            (self.max_experiments, 12),
+            (self.max_wall_seconds, 7200),
         )
         if any(type(value) is not int or not 1 <= value <= cap for value, cap in limits):
             raise ValueError("budget exceeds policy bounds")
@@ -84,7 +88,6 @@ class SessionBudget:
                 "remaining_seconds": max(0.0, self.deadline - time.monotonic()),
             }
 
-
     @classmethod
     def restore(cls, snapshot: dict[str, object]) -> SessionBudget:
         """Restore a trusted snapshot without replenishing consumed time or counts."""
@@ -92,8 +95,12 @@ class SessionBudget:
             raise ValueError("unsupported budget snapshot")
         limits = snapshot.get("limits")
         expected = {
-            "max_repairs", "max_task_repairs", "max_skill_improvements",
-            "max_transient_retries", "max_experiments", "max_wall_seconds",
+            "max_repairs",
+            "max_task_repairs",
+            "max_skill_improvements",
+            "max_transient_retries",
+            "max_experiments",
+            "max_wall_seconds",
         }
         if not isinstance(limits, dict) or set(limits) != expected:
             raise ValueError("invalid budget limits")
@@ -102,8 +109,8 @@ class SessionBudget:
         def counters(key: str) -> dict[str, int]:
             values = snapshot.get(key)
             if not isinstance(values, dict) or any(
-                not isinstance(k, str) or not k.strip()
-                or type(v) is not int or v < 1 for k, v in values.items()
+                not isinstance(k, str) or not k.strip() or type(v) is not int or v < 1
+                for k, v in values.items()
             ):
                 raise ValueError("invalid budget counters")
             return dict(values)
@@ -125,15 +132,19 @@ class SessionBudget:
         remaining = snapshot.get("remaining_seconds")
         saved_at = snapshot.get("saved_at")
         if (
-            not isinstance(remaining, (int, float)) or isinstance(remaining, bool) or not math.isfinite(remaining)
+            not isinstance(remaining, (int, float))
+            or isinstance(remaining, bool)
+            or not math.isfinite(remaining)
             or not 0 <= remaining <= budget.max_wall_seconds
-            or not isinstance(saved_at, (int, float)) or isinstance(saved_at, bool) or not math.isfinite(saved_at)
-            or saved_at <= 0 or saved_at > time.time()
+            or not isinstance(saved_at, (int, float))
+            or isinstance(saved_at, bool)
+            or not math.isfinite(saved_at)
+            or saved_at <= 0
+            or saved_at > time.time()
         ):
             raise ValueError("invalid budget timestamp")
         left = max(0.0, remaining - (time.time() - saved_at))
-        object.__setattr__(budget, "_started",
-                           time.monotonic() - (budget.max_wall_seconds - left))
+        object.__setattr__(budget, "_started", time.monotonic() - (budget.max_wall_seconds - left))
         budget._counts.update(counts)
         budget._task_repairs.update(repairs)
         budget._transient.update(transient)

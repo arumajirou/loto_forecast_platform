@@ -1,4 +1,5 @@
 """Bounded dependency scheduler for the existing EngineeringLoop."""
+
 from __future__ import annotations
 
 import asyncio
@@ -46,7 +47,9 @@ class TaskScheduler:
         self._session = asyncio.Lock()
 
     async def execute(
-        self, tasks: Sequence[ScheduledTask], *,
+        self,
+        tasks: Sequence[ScheduledTask],
+        *,
         completed: dict[str, LoopResult] | None = None,
     ) -> dict[str, LoopResult]:
         nodes = validate_dag(tasks)
@@ -59,21 +62,32 @@ class TaskScheduler:
             return await self._execute(nodes, restored)
 
     async def _execute(
-        self, nodes: dict[str, ScheduledTask], results: dict[str, LoopResult],
+        self,
+        nodes: dict[str, ScheduledTask],
+        results: dict[str, LoopResult],
     ) -> dict[str, LoopResult]:
         pending = set(nodes) - results.keys()
         active: dict[str, asyncio.Task[LoopResult]] = {}
 
         def failure(key: str, status: HarnessStatus, signature: str) -> LoopResult:
-            return LoopResult(task_id=key, status=status, final_phase=LoopPhase.FAILED,
-                              iterations=0, events=[], failure_signature=signature)
+            return LoopResult(
+                task_id=key,
+                status=status,
+                final_phase=LoopPhase.FAILED,
+                iterations=0,
+                events=[],
+                failure_signature=signature,
+            )
 
         async def invoke(key: str) -> LoopResult:
             try:
                 result = await self.run(nodes[key].task)
                 if result.task_id != key:
                     return failure(key, HarnessStatus.FAILED, "task_identity_mismatch")
-                if result.status == HarnessStatus.VERIFIED and result.final_phase != LoopPhase.ACCEPT:
+                if (
+                    result.status == HarnessStatus.VERIFIED
+                    and result.final_phase != LoopPhase.ACCEPT
+                ):
                     return failure(key, HarnessStatus.FAILED, "invalid_acceptance")
                 return result
             except Exception as exc:
@@ -85,8 +99,9 @@ class TaskScheduler:
                     node = nodes[key]
                     if any(dep not in results for dep in node.dependencies):
                         continue
-                    if any(results[dep].status != HarnessStatus.VERIFIED
-                           for dep in node.dependencies):
+                    if any(
+                        results[dep].status != HarnessStatus.VERIFIED for dep in node.dependencies
+                    ):
                         results[key] = failure(key, HarnessStatus.BLOCKED, "dependency_failed")
                         pending.remove(key)
                         continue
@@ -95,9 +110,10 @@ class TaskScheduler:
                         continue
                     if node.resource == "gpu" and any(item.resource == "gpu" for item in running):
                         continue
-                    if node.resource == "cpu" and sum(
-                        item.resource == "cpu" for item in running
-                    ) >= self.cpu_slots:
+                    if (
+                        node.resource == "cpu"
+                        and sum(item.resource == "cpu" for item in running) >= self.cpu_slots
+                    ):
                         continue
                     active[key] = asyncio.create_task(invoke(key))
                     pending.remove(key)
