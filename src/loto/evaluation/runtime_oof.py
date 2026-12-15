@@ -14,12 +14,16 @@ import numpy as np
 import pandas as pd
 
 from loto.evaluation.metric_registry import REQUIRED_BASELINE_IDS
+from loto.evaluation.prediction_seal import (
+    seal_prediction_record,
+    verify_sealed_prediction,
+    write_json_once,
+)
+from loto.evaluation.protocol_v2 import canonical_sha256
 from loto.evaluation.runtime_baselines import predict_required_baselines
 from loto.evaluation.runtime_lifecycle import SeriesRuntime, execute_series
 from loto.evaluation.runtime_manifest import RuntimeManifest
-from loto.evaluation.runtime_scoring import seal_runtime_prediction, score_sealed_series
-from loto.evaluation.prediction_seal import seal_prediction_record, verify_sealed_prediction, write_json_once
-from loto.evaluation.protocol_v2 import canonical_sha256
+from loto.evaluation.runtime_scoring import score_sealed_series, seal_runtime_prediction
 from loto.game.geometry import geometry_for
 
 
@@ -68,7 +72,11 @@ def evaluate_paired_oof(
         matrix = step.history[columns].to_numpy()
         if matrix.shape != (m.train_end - m.train_start, len(columns)):
             raise ValueError("training slice shape mismatch")
-        if matrix.dtype.kind not in "fiu" or not np.isfinite(matrix).all() or np.any(matrix != np.trunc(matrix)):
+        if (
+            matrix.dtype.kind not in "fiu"
+            or not np.isfinite(matrix).all()
+            or np.any(matrix != np.trunc(matrix))
+        ):
             raise ValueError("invalid training history values")
         for index, row in enumerate(matrix, start=m.train_start):
             outcome = tuple(int(v) for v in row)
@@ -115,7 +123,7 @@ def evaluate_paired_oof(
         geometry = geometry_for(m.game)
         if not geometry.value_min <= actual <= geometry.value_max:
             raise ValueError("actual outside game range")
-        metrics = score_sealed_series(m, sealed, lambda _: np.array([actual]))
+        metrics = score_sealed_series(m, sealed, lambda _, actual=actual: np.array([actual]))
         baseline_errors = {}
         for key in REQUIRED_BASELINE_IDS:
             verify_sealed_prediction(control_seals[key])
