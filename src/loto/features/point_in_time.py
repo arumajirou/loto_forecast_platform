@@ -34,9 +34,9 @@ def point_in_time_join(
     )
     if (joined[feature_time] > joined[observation_time]).fillna(False).any():
         raise AssertionError("point-in-time violation detected")
-    return joined.sort_values(
-        [*entity_keys, observation_time], kind="stable"
-    ).reset_index(drop=True)
+    return joined.sort_values([*entity_keys, observation_time], kind="stable").reset_index(
+        drop=True
+    )
 
 
 LOTTERY_PIT_KEYS = ("loto", "unique_id", "ts_type", "ds")
@@ -79,7 +79,11 @@ def lottery_point_in_time_join(
     order = "__pit_observation_order__"
     effective = "__pit_effective_availability__"
     provenance = [name for name in (event_time, ingested_time) if name is not None]
-    if len(set(provenance)) != len(provenance) or set(provenance) & {*keys, observation_time, feature_time}:
+    if len(set(provenance)) != len(provenance) or set(provenance) & {
+        *keys,
+        observation_time,
+        feature_time,
+    }:
         raise ValueError("provenance time columns must be distinct")
     if not set(provenance).issubset(features.columns):
         raise ValueError("missing provenance time column")
@@ -137,4 +141,8 @@ def lottery_point_in_time_join(
         raise AssertionError("point-in-time violation detected")
     if len(result) != len(observations) or (result[effective] > result[observation_time]).any():
         raise AssertionError("PIT cardinality or effective availability violation")
-    return result.sort_values(order, kind="stable").drop(columns=[order, effective]).reset_index(drop=True)
+    return (
+        result.sort_values(order, kind="stable")
+        .drop(columns=[order, effective])
+        .reset_index(drop=True)
+    )
