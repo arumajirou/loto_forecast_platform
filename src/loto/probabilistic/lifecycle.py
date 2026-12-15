@@ -20,6 +20,7 @@ from loto.probabilistic.decoder import decode
 from loto.probabilistic.diagnostics import diagnose_probabilities
 from loto.probabilistic.models.reference import ReferencePosterior
 from loto.probabilistic.native import NativePosterior
+from loto.probabilistic.pmf import InvalidProbability, validate_mass
 from loto.probabilistic.predictive import summarize_draws
 
 
@@ -88,24 +89,22 @@ def _protocol(
 def _normalize_probabilities(
     probabilities: np.ndarray, bundle: DatasetBundle, target_mode: str
 ) -> np.ndarray:
-    probs = np.asarray(probabilities, dtype=float)
     geometry = bundle.geometry
+    probs = validate_mass(probabilities, rank=2, classes=geometry.universe_size)
+    if probs.shape[0] not in {1, geometry.positions}:
+        raise InvalidProbability("invalid position count")
     if geometry.family == "digits" and probs.shape[0] == 1:
         probs = np.repeat(probs, geometry.positions, axis=0)
     if geometry.family == "select" and target_mode in {
-        "select_candidate_inclusion",
-        "window_count",
-    }:
-        if probs.shape[0] != 1:
-            probs = probs.mean(axis=0, keepdims=True)
+        "select_candidate_inclusion", "window_count",
+    } and probs.shape[0] != 1:
+        probs = probs.mean(axis=0, keepdims=True)
     if (
         geometry.family == "select"
         and target_mode == "select_position_inclusion"
-        and probs.shape[0] != geometry.positions
+        and probs.shape[0] == 1
     ):
-        probs = np.repeat(probs.mean(axis=0, keepdims=True), geometry.positions, axis=0)
-    probs = np.maximum(probs, 1e-15)
-    probs /= probs.sum(axis=-1, keepdims=True)
+        probs = np.repeat(probs, geometry.positions, axis=0)
     return probs
 
 
@@ -398,7 +397,9 @@ def run_trial(
         return result
     except Exception as exc:
         result = TrialResult(
-            status="MODEL_BUILD_FAILED"
+            status="POSTERIOR_INVALID"
+            if isinstance(exc, InvalidProbability)
+            else "MODEL_BUILD_FAILED"
             if isinstance(exc, (ValueError, NotImplementedError))
             else "INFERENCE_FAILED",
             trial_id=trial.trial_id,
