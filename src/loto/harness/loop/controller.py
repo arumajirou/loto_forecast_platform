@@ -13,6 +13,7 @@ from ..contracts import (
     LoopResult,
     LoopTask,
 )
+from .budget import SessionBudget
 from .state import LoopStateMachine
 
 PhaseCallback = Callable[[LoopTask, int], Awaitable[dict]]
@@ -33,11 +34,13 @@ class LoopCallbacks:
 
 
 class EngineeringLoop:
-    def __init__(self, callbacks: LoopCallbacks) -> None:
+    def __init__(self, callbacks: LoopCallbacks, *, budget: SessionBudget | None = None) -> None:
         self.callbacks = callbacks
+        self.budget = budget
 
     async def run(self, task: LoopTask) -> LoopResult:
-        deadline = time.monotonic() + task.limits.max_wall_seconds
+        budget = self.budget if self.budget is not None else SessionBudget()
+        deadline = min(time.monotonic() + task.limits.max_wall_seconds, budget.deadline)
         rollback_timeout = 30.0
         state = LoopStateMachine()
         events: list[LoopEvent] = []
@@ -135,6 +138,8 @@ class EngineeringLoop:
         while iteration < task.limits.max_iterations:
             if time.monotonic() >= deadline:
                 return await fail_after_change("wall_clock_limit")
+            if iteration > 0 and not budget.reserve("repair", task.task_id):
+                return await fail_after_change("repair_budget_exhausted")
             iteration += 1
             change = await execute(LoopPhase.CHANGE, self.callbacks.change)
             if change.get("ok") is not True:
