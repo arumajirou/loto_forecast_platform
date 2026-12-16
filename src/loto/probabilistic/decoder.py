@@ -48,7 +48,7 @@ def build_within_tau_utility(
     one, but negative/non-finite/zero-mass rows are rejected.
     """
     if isinstance(tau, bool) or not isinstance(tau, (int, np.integer)) or tau < 0:
-        raise ValueError("tau must be a nonnegative integer")
+        raise ValueError("tau must be >= 0 and an integer")
     probs = validate_positional_probabilities(probabilities, geometry)
     tau = min(int(tau), geometry.universe_size - 1)
     indexes = np.arange(geometry.universe_size)
