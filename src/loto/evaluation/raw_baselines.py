@@ -75,7 +75,11 @@ def _random_prediction(
 ) -> np.ndarray:
     rng = np.random.default_rng(seed)
 
-    if geometry.family == "digits":
+    if geometry.family == "sections":
+        return np.array(
+            [int(rng.choice(geometry.slot_values(i))) for i in range(geometry.positions)]
+        ).astype(float)
+    elif geometry.family == "digits":
         return rng.integers(
             geometry.value_min,
             geometry.value_max + 1,
@@ -100,6 +104,11 @@ def _random_prediction(
 
 
 def _fixed_prediction(geometry: GameGeometry) -> np.ndarray:
+    if geometry.family == "sections":
+        return np.array(
+            [geometry.slot_values(i)[geometry.slot_width // 2] for i in range(geometry.positions)],
+            dtype=float,
+        )
     if geometry.family == "digits":
         return np.full(
             geometry.positions,

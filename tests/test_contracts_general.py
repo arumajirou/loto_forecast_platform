@@ -95,7 +95,11 @@ def _forecast_kwargs(game, **overrides):
         )
         for v in g.values
     ] * (g.positions if g.family == "digits" else 1)
-    values = list(g.values)[: g.positions] if g.family == "select" else [0] * g.positions
+    values = (
+        list(g.values)[: g.positions]
+        if g.family == "select"
+        else [g.slot_values(i)[0] for i in range(g.positions)]
+    )
     kwargs = dict(
         forecast_id="f1",
         draw_id="d1",
@@ -149,3 +153,15 @@ def test_digit_game_forecast_uses_the_flattened_vector_width():
     c, kwargs = _forecast_kwargs("numbers3")
     package = c.ForecastPackage(**kwargs)
     assert len(package.candidates) == geometry_for("numbers3").inclusion_vector_length == 30
+
+
+def test_section_contract():
+    c, kwargs = _forecast_kwargs("bingo5")
+    c.ForecastPackage(**kwargs)
+    with pytest.raises(ValidationError):
+        c.PositionProbability(position=1, candidate_number=6, probability=0.2)
+    kwargs["candidates"][0] = c.CandidateProbability(
+        candidate_number=1, probability=0.4, rank_score=1.0
+    )
+    with pytest.raises(ValidationError):
+        c.ForecastPackage(**kwargs)

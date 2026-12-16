@@ -12,6 +12,10 @@ from loto.probabilistic.statuses import CompatibilityReason
 
 
 def compatible_task(spec: ProbabilisticModelSpec, geometry: GameGeometry) -> str | None:
+    preference: tuple[str, ...]
+    if geometry.family == "sections":
+        # Subset and digit backends do not enforce section-specific support.
+        return None
     if geometry.family == "digits":
         preference = (
             "categorical_context",

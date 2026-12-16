@@ -173,9 +173,7 @@ def _flat_results(results: list[dict[str, Any]]) -> pd.DataFrame:
 
 def _checksums(output: Path) -> None:
     paths = sorted(
-        path
-        for path in output.rglob("*")
-        if path.is_file() and path.name != "SHA256SUMS"
+        path for path in output.rglob("*") if path.is_file() and path.name != "SHA256SUMS"
     )
     lines = [
         f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(output).as_posix()}"
@@ -340,7 +338,11 @@ def _synthetic(game: str, rows: int, seed: int) -> pd.DataFrame:
     universe = np.arange(geometry.value_min, geometry.value_max + 1)
     payload = []
     for draw in range(rows):
-        if geometry.family == "select":
+        if geometry.family == "sections":
+            values = np.array(
+                [int(rng.choice(geometry.slot_values(i))) for i in range(geometry.positions)]
+            )
+        elif geometry.family == "select":
             values = np.sort(rng.choice(universe, size=geometry.positions, replace=False))
         else:
             values = rng.choice(universe, size=geometry.positions, replace=True)
@@ -471,8 +473,7 @@ def _status_snapshot(root: Path, hardware: bool) -> tuple[str, bool, str]:
     percent = completed / total * 100 if total else 100.0
     lines.insert(
         2,
-        f"OVERALL [{'█' * filled}{'·' * (width - filled)}] "
-        f"{completed}/{total} ({percent:.2f}%)",
+        f"OVERALL [{'█' * filled}{'·' * (width - filled)}] {completed}/{total} ({percent:.2f}%)",
     )
     status = str(progress.get("status", "UNKNOWN"))
     lines.append(f"STATUS: {status}")

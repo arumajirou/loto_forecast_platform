@@ -18,6 +18,7 @@ observed draws. That is either a real departure from uniformity or a leak, and
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 
 import numpy as np
@@ -74,6 +75,10 @@ def uniform_outcomes(game: str, *, n_samples: int, seed: int = 42) -> np.ndarray
     """``(n_samples, positions)`` array of i.i.d. uniform legal outcomes."""
     geometry = geometry_for(game)
     rng = np.random.default_rng(seed)
+    if geometry.family == "sections":
+        return rng.integers(geometry.slot_width, size=(n_samples, geometry.positions)) + np.array(
+            [geometry.slot_values(i)[0] for i in range(geometry.positions)]
+        )
     if geometry.family == "select":
         values = np.arange(geometry.value_min, geometry.value_max + 1)
         out = np.empty((n_samples, geometry.positions), dtype=np.int64)
@@ -170,7 +175,7 @@ def empirical_coverage(
 
 def per_draw_hits(
     draws: np.ndarray,
-    pool: np.ndarray | list[tuple[int, ...]],
+    pool: np.ndarray | Sequence[Sequence[int]],
     *,
     tolerance: int = 1,
     chunk: int = 512,

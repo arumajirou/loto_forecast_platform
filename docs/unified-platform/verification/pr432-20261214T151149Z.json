@@ -1,0 +1,67 @@
+{
+  "run_id": "pr432-20261214T151149Z",
+  "pr": 432,
+  "issue": "414",
+  "branch": "fix/bingo5-geometry",
+  "parent": "d7529cf36334c30a1ddb3d1a121a74c217fa5b14",
+  "policy_revision": "6d1ba14a71efb55ee54d804fc700cb45e1f911ad",
+  "status": "PARTIALLY_VERIFIED",
+  "environment": "Work isolated CPU, synthetic fixtures",
+  "files": {
+    "src/loto/adapters/chronos2/geometry.py": "52da875709bc570d27b7388d6e5a29ccca87fdbc3fe628666ba65385487fc8d1",
+    "src/loto/cli_v3.py": "05fea8ed54fe91838d8172910cbb33258585813e90ab732da1204d4b720d5ea2",
+    "src/loto/combinatorics/bounds.py": "06772fe2d734e0c73b8948580f9e659ad81ca47ffa3e4b9fb40ac9ac0a348b1c",
+    "src/loto/combinatorics/designs.py": "ee4939a902129ea523fd99ffb480f333923f28b416550a35a8475dc5225c0d3d",
+    "src/loto/combinatorics/estimate.py": "c8288c19158bfbfacd393814bc237be8453cba118250ba8559b4bdcd993d6370",
+    "src/loto/contracts_general.py": "74d495314c76cbbdd6faa133dc1146fc7220347fe5191af51ea5c8af06355ef2",
+    "src/loto/evaluation/metrics.py": "88183a785adb288c2aaa10722553a08337e5161745b23391545981eab95f1ed9",
+    "src/loto/evaluation/parallel_campaign.py": "7466b92fb50f20a203fff43489ee546b3153a1a8928967cd897d74d15f271407",
+    "src/loto/evaluation/raw_baselines.py": "fcc7a1a396be3605775109fce7db48f12abc516f9c291cebf65bfd476dfcef05",
+    "src/loto/evaluation/theory_general.py": "b7636231e37628eca6ea801349bd7a2ebbe4a14c2b103ee108bf13590a4bc5f2",
+    "src/loto/evaluation/unified_campaign.py": "b754de728993a4b5c60e7d3ba8a309f9c9f4b898e85cc90761e7ac968f4344d7",
+    "src/loto/evaluation/unified_campaign_cli.py": "7b3b2d2a0161f77112688c1d509002637bd1a267c0305e1569a545e39f2b6e32",
+    "src/loto/game/geometry.py": "a3c9b3488f9ba6322f086e68b757779a8c021feee85ce27413988ece429d2d91",
+    "src/loto/kpi_lab/arms.py": "1319728abb4d47c61c78a8f0c176c8ea9c436dd553980bf219561b3b1338d8fd",
+    "src/loto/kpi_lab/negative_controls.py": "c22c2d6a83997dae9d3a148709f3a83bbc3a6f83c9e757a0f234fcfa4be60cd2",
+    "src/loto/orchestration/research_v3.py": "4f8fb5f707cee2fcb7859d3ac8667857fe7a095a479937288c1d7d23df7b3c21",
+    "src/loto/probabilistic/compatibility.py": "850cc4ecdd72e957bf919a5fadffde83e272f3d13f0306950d9fd27919f56620",
+    "src/loto/probabilistic/dataset.py": "c69581096498b709222a29b12094bcda2e5d2490eb3aedafd24e431a22bcc1c0",
+    "src/loto/probabilistic/decoder.py": "cdcc26304016e1374336c4647102f85f7d508fed38a0d72c7130ca745ec53a4d",
+    "src/loto/reconciliation/hierarchy.py": "9be35b23d6cd79b1babe1ae554d8609150e2290f41bd3f68ee47e50d1df6984b",
+    "src/loto/reconciliation/runtime_certification.py": "3bc67b38e521a3248f2af770d4e591fb30c390541f69a1abdca7e811585d52d1",
+    "tests/adapters/chronos2/test_geometry.py": "6433197a13c3a2e7c0ade7359787d06d471581897171131709a1ca85b18a4f95",
+    "tests/evaluation/test_parallel_campaign.py": "0883e73243acd310ae545c56310979235402abe9619d3f357847716c0794a22e",
+    "tests/test_bingo_sections.py": "8c74d62eab67d929535902a908a4f5fde963ab882ab305755f0e82fd0df9dfb7",
+    "tests/test_contracts_general.py": "e11aa48da6ec95cebdf2099b62687a8b6c3cb6263e7f746514f13f54bbd00c7b",
+    "tests/test_geometry.py": "2ed77f3bba3eda05d8ce7584084ec32c0a12a96d889317211cb73bddf65ab896",
+    "tests/test_hit_at_1_decoder.py": "7396700e4041c7fbdf9c093f159729638db444547dc9d51980675db46ed58363",
+    "tests/test_metrics_general.py": "58145993d12209f24d931dda81d744b8f0b675df4c1295e8b3217b0d6148bd7b",
+    "tests/test_metrics_geometry_general.py": "5f17cafeffe1028c80b8b75f6b7781be589cbd27f1db247730725c8c6be44b68",
+    "tests/test_research_v3.py": "75d56534228fdf947bb9612775ecd8202f46a2f24f636fafc64362cf86a549ad",
+    "tests/test_taj21_full_evidence.py": "f2cdb3282976fdce3e1c64c892fe7bf51efc460a3474f26a9c3e5c46e3896d4c",
+    "tests/test_unified_campaign.py": "6fbab35917cdebcef08b7689a5551d22a3845b1e237287da12b547f9e73ed048"
+  },
+  "commands": [
+    "ruff check",
+    "ruff format --check",
+    "mypy --follow-imports=silent",
+    "python -m pytest -q -o addopts= tests/test_{bingo_sections,geometry,hit_at_1_decoder,metrics_general,theory_general,contracts_general,unified_campaign,cli_v3}.py tests/adapters/chronos2/test_geometry.py tests/test_{research_v3,taj21_full_evidence,metrics_geometry_general,kpi_lab_minimal}.py tests/evaluation/test_parallel_campaign.py tests/test_reconciliation{,_runtime_certification}.py"
+  ],
+  "ruff_exit": 0,
+  "logs": {
+    "test": {
+      "sha256": "2012512e72689f95df1af63094d3b35a3424c766d7fd8e56dc5631d6e4880197",
+      "exit": 0,
+      "summary": "235 passed, 1 warning in 20.41s"
+    },
+    "my": {
+      "sha256": "dc70adaeaa0ce7a678de717ab80ff25c94db059ed79f2fb25a712d835d37636e",
+      "exit": 0,
+      "summary": "Success: no issues found in 32 source files"
+    }
+  },
+  "details": "All 390625 outcomes verified. Independent checks reproduced then cleared hierarchy, precision, lattice, tie and support issues. Synthetic logistic route covered. Unsupported generic probabilistic backends stay gated. #395 sweep is separate. Cross-branch integration with #431 and #434 pending.",
+  "formal_acceptance_delta": 0,
+  "scanner_sha256": "88f91962aa2f93ac6ab281d553b9e125f5197bbbce38f9f2437f7299c32e5509",
+  "remaining": "Local machine, integrated full suite, independent final acceptance and merge approval pending. No CI requested."
+}
