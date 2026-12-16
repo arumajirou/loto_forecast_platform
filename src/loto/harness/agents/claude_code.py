@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import shutil
 from typing import Any
@@ -8,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from ..errors import EngineUnavailable
+from ..loop.workspace import SafeCommandRunner
 from ..security import ensure_allowed_path
 
 
@@ -63,19 +63,19 @@ class ClaudeCodeRunner:
             "--permission-mode",
             "dontAsk",
             "--tools",
-            "Read,Grep,Glob,Bash" if read_only else "Read,Grep,Glob,Edit,Write,Bash",
+            "Read,Grep,Glob" if read_only else "Read,Grep,Glob,Edit,Write,Bash",
             "--allowedTools",
         ]
         tools = [
             tool
             for tool in self.config.allowed_tools
-            if not read_only or tool not in {"Edit", "Write"}
+            if not read_only or tool in {"Read", "Grep", "Glob"}
         ]
         command.extend(tools)
         command.append("--disallowedTools")
         blocked = list(self.config.disallowed_tools)
         if read_only:
-            blocked.extend(["Edit", "Write"])
+            blocked.extend(["Edit", "Write", "Bash"])
         command.extend(blocked)
         return command
 
@@ -83,28 +83,24 @@ class ClaudeCodeRunner:
         worktree = ensure_allowed_path(cwd, self.allowed_roots)
         if shutil.which(self.config.executable) is None:
             raise EngineUnavailable(f"Claude Code executable not found: {self.config.executable}")
-        process = await asyncio.create_subprocess_exec(
-            *self.command(prompt, read_only=read_only),
-            cwd=worktree,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
+        command = self.command(prompt, read_only=read_only)
+        runner = SafeCommandRunner(
+            self.allowed_roots,
+            default_timeout=self.config.timeout_seconds,
+            allowed_commands=[tuple(command)],
         )
-        timed_out = False
-        try:
-            stdout, stderr = await asyncio.wait_for(
-                process.communicate(), timeout=self.config.timeout_seconds
-            )
-        except TimeoutError:
-            timed_out = True
-            process.terminate()
-            try:
-                stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=10)
-            except TimeoutError:
-                process.kill()
-                stdout, stderr = await process.communicate()
-        text = stdout.decode("utf-8", errors="replace")
-        error = stderr.decode("utf-8", errors="replace")
+        result = await runner.run(command, cwd=str(worktree))
+        text = result.stdout
+        error = result.stderr
+        if result.stdout_truncated or result.stderr_truncated:
+            return {
+                "exit_code": 125,
+                "timed_out": result.timed_out,
+                "stdout_truncated": result.stdout_truncated,
+                "stderr_truncated": result.stderr_truncated,
+                "cwd": str(worktree),
+                "error": "agent output exceeded capture limit",
+            }
         payload: dict[str, Any]
         try:
             parsed = json.loads(text)
@@ -113,8 +109,8 @@ class ClaudeCodeRunner:
             payload = {"raw_output": text}
         payload.update(
             {
-                "exit_code": 124 if timed_out else int(process.returncode or 0),
-                "timed_out": timed_out,
+                "exit_code": result.exit_code,
+                "timed_out": result.timed_out,
                 "stderr": error,
                 "cwd": str(worktree),
             }
