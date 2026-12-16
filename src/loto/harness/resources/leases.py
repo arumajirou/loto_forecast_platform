@@ -47,12 +47,17 @@ class FileResourceLeaseManager:
         fd = os.open(
             path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, 0o600
         )
-        with os.fdopen(fd, "r+", encoding="utf-8") as handle:
-            info = os.fstat(handle.fileno())
+        try:
+            info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
                 raise GpuHandoffBlocked("lock must be a regular same-user file")
-            self._verify_identity(handle, path)
-            yield handle
+
+            handle = os.fdopen(fd, "r+", encoding="utf-8", closefd=False)
+            with handle:
+                self._verify_identity(handle, path)
+                yield handle
+        finally:
+            os.close(fd)
 
     @staticmethod
     def _verify_identity(handle: IO[str], path: Path) -> None:
