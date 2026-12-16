@@ -112,7 +112,7 @@ def _validated_integer_matrix(frame: pd.DataFrame, geometry: GameGeometry) -> np
             or not geometry.value_min <= number <= geometry.value_max
             or number != number.to_integral_value()
         ):
-            raise ValueError(f"invalid result integer or out-of-range value at {index}")
+            raise ValueError(f"invalid result integer or value outside allowed range at {index}")
         result[index] = int(number)
     return result
 
