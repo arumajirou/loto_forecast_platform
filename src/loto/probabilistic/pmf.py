@@ -42,7 +42,7 @@ def validate_mass(
     elif kind not in {"weights", "pmf"}:
         raise InvalidProbability("unknown probability input kind")
     if np.any(array < 0):
-        raise InvalidProbability("negative probability mass")
+        raise InvalidProbability("negative probability mass (must be non-negative)")
     with np.errstate(over="ignore", invalid="ignore"):
         total = array.sum(axis=-1, keepdims=True)
     if not np.isfinite(total).all() or np.any(total <= 0):
