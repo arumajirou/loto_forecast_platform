@@ -123,7 +123,11 @@ def _cmd_research(args: argparse.Namespace) -> int:
         rng = np.random.default_rng(args.seed)
         rows = []
         for i in range(args.synthetic_rows):
-            if geometry.family == "select":
+            if geometry.family == "sections":
+                values = [
+                    int(rng.choice(geometry.slot_values(i))) for i in range(geometry.positions)
+                ]
+            elif geometry.family == "select":
                 values = sorted(
                     rng.choice(
                         np.arange(geometry.value_min, geometry.value_max + 1),
@@ -638,7 +642,7 @@ def build_parser() -> argparse.ArgumentParser:
     hierarchy = sub.add_parser("hierarchy", help="inspect and test the reconciliation hierarchy")
     hierarchy.add_argument(
         "--game",
-        choices=[g for g in known_games() if geometry_for(g).family == "select"],
+        choices=[g for g in known_games() if geometry_for(g).family != "digits"],
         default="loto7",
     )
     hierarchy.add_argument("--method", default="wls_struct")

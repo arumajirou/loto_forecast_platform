@@ -33,7 +33,7 @@ def _pmf_matrix(geometry: GameGeometry) -> np.ndarray:
         ("mini", [2, 8, 16, 24, 30], 0.29409396684146405),
         ("loto6", [2, 9, 18, 26, 35, 42], 0.23501935168651591),
         ("loto7", [2, 7, 13, 19, 25, 31, 36], 0.2922598539296832),
-        ("bingo5", [2, 6, 12, 18, 23, 29, 35, 39], 0.28949324738798426),
+        ("bingo5", [3, 8, 13, 18, 23, 28, 33, 38], 0.6),
     ],
 )
 def test_within_tau_decoder_reproduces_exact_iid_null_optimum(

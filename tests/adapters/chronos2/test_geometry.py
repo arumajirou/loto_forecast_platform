@@ -115,3 +115,11 @@ def test_compiled_timestamps_are_numpy_int64_view_safe() -> None:
     viewed = array.view("int64")
 
     assert viewed.shape == array.shape
+
+
+@pytest.mark.parametrize("value", [True, 1.1])
+def test_bingo5_requires_integer(value: object) -> None:
+    payload = make_payload("bingo5")
+    payload["history"][0]["n1"] = value  # type: ignore[index]
+    with pytest.raises(ValueError):
+        compile_chronos_input(Chronos2RequestV2.model_validate(payload))

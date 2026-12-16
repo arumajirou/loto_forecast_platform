@@ -127,6 +127,6 @@ def test_smape_handles_the_zero_denominator():
 
 def test_evaluate_all_skips_probabilistic_when_absent():
     g = geometry_for("bingo5")
-    a = np.tile(np.arange(1, 9, dtype=float), (5, 1))
+    a = np.tile(np.arange(3, 41, 5, dtype=float), (5, 1))
     out = evaluate_all(a, a, g)
     assert "brier" not in out and out["position_mae"] == 0.0

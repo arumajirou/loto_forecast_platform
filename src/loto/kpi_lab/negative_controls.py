@@ -113,7 +113,9 @@ def shuffle_pool_values(pool: Sequence[Sequence[int]], *, game: str, seed: int =
 def constant_pool(game: str, *, n_tickets: int) -> list[tuple[int, ...]]:
     """A single ticket repeated -- the degenerate predictor a coverage metric must not reward."""
     geometry = geometry_for(game)
-    if geometry.family == "select":
+    if geometry.family == "sections":
+        base = tuple(geometry.slot_values(i)[0] for i in range(geometry.positions))
+    elif geometry.family == "select":
         base = tuple(range(geometry.value_min, geometry.value_min + geometry.positions))
     else:
         mid = (geometry.value_min + geometry.value_max) // 2

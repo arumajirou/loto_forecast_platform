@@ -6,7 +6,7 @@ from functools import cache
 import numpy as np
 
 from loto.game.geometry import GameGeometry
-from loto.probabilistic.pmf import validate_mass
+from loto.probabilistic.pmf import InvalidProbability, validate_mass
 
 
 class DecodeObjective(StrEnum):
@@ -16,13 +16,22 @@ class DecodeObjective(StrEnum):
     WITHIN_TAU = "within_tau"
 
 
-def _validate_positional_probabilities(
+def validate_positional_probabilities(
     probabilities: np.ndarray, geometry: GameGeometry
 ) -> np.ndarray:
-    return validate_mass(
-        probabilities, rank=2, classes=geometry.universe_size,
-        positions=geometry.positions,
-    )
+    raw = np.asarray(probabilities)
+    if raw.dtype.kind not in "fiu":
+        raise InvalidProbability("probabilities must be real numeric")
+    expected = (geometry.positions, geometry.universe_size)
+    if geometry.family == "sections":
+        mask = np.array([geometry.candidate_mask(i) for i in range(geometry.positions)])
+        if raw.shape == (geometry.positions, geometry.slot_width):
+            dense = np.zeros(expected, dtype=raw.dtype)
+            dense[mask] = raw.ravel()
+            raw = dense
+        elif raw.shape == expected and np.any(raw[~mask] != 0):
+            raise InvalidProbability("probability outside section")
+    return validate_mass(raw, rank=2, classes=geometry.universe_size, positions=geometry.positions)
 
 
 def build_within_tau_utility(
@@ -40,7 +49,7 @@ def build_within_tau_utility(
     """
     if isinstance(tau, bool) or not isinstance(tau, (int, np.integer)) or tau < 0:
         raise ValueError("tau must be >= 0 and an integer")
-    probs = _validate_positional_probabilities(probabilities, geometry)
+    probs = validate_positional_probabilities(probabilities, geometry)
     tau = min(int(tau), geometry.universe_size - 1)
     indexes = np.arange(geometry.universe_size)
     mask = np.abs(indexes[:, None] - indexes[None, :]) <= tau
@@ -95,10 +104,30 @@ def decode_select_distribution(
     ``MAP`` preserves the existing maximum-log-probability constrained decode.
     ``WITHIN_TAU`` maximises expected positional Hit@±``tau`` while keeping the output legal.
     """
+    if geometry.family == "sections":
+        probs = validate_positional_probabilities(probabilities, geometry)
+        scores = (
+            probs
+            if DecodeObjective(objective) == DecodeObjective.MAP
+            else build_within_tau_utility(probs, geometry, tau=tau)
+        )
+        domain = np.array(geometry.values)
+        result = []
+        for i, row in enumerate(scores):
+            # Fixed tie break by expected squared error, then numerical order.
+            values = np.array(geometry.slot_values(i))
+            utilities = row[values - geometry.value_min]
+            # Limit tolerance to accumulation noise. Zero never ties a positive MAP.
+            eps = 8 * np.finfo(float).eps
+            best = values[np.isclose(utilities, utilities.max(), rtol=eps, atol=0)]
+            mse = ((best[:, None] - domain) ** 2) @ probs[i]
+            result.append(int(best[np.isclose(mse, mse.min(), rtol=eps, atol=0)][0]))
+        geometry.validate_outcome(result)
+        return result
     if geometry.family != "select":
         raise ValueError("decode_select_distribution requires a select-family geometry")
     resolved = DecodeObjective(objective)
-    probs = _validate_positional_probabilities(probabilities, geometry)
+    probs = validate_positional_probabilities(probabilities, geometry)
     if resolved is DecodeObjective.MAP:
         with np.errstate(divide="ignore"):
             scores = np.log(probs)
@@ -118,7 +147,7 @@ def decode_digit_distribution(
     if geometry.family != "digits":
         raise ValueError("decode_digit_distribution requires a digits-family geometry")
     resolved = DecodeObjective(objective)
-    probs = _validate_positional_probabilities(probabilities, geometry)
+    probs = validate_positional_probabilities(probabilities, geometry)
     scores = (
         probs
         if resolved is DecodeObjective.MAP
@@ -136,15 +165,17 @@ def decode_select_positions(probabilities: np.ndarray, geometry: GameGeometry) -
     This compatibility API intentionally keeps its historical MAP semantics. Use
     :func:`decode_select_distribution` with ``objective=\"within_tau\"`` for Hit@±tau decoding.
     """
-    probs = np.asarray(probabilities, dtype=float)
+    probs = np.asarray(probabilities)
+    if geometry.family == "sections":
+        return decode_select_distribution(probs, geometry)
     if probs.shape != (geometry.positions, geometry.universe_size):
         # Candidate inclusion distribution: select the top-k candidates. This compatibility path
         # is intentionally left unchanged and is not a positional Hit@±tau decoder.
         if probs.ndim == 2 and probs.shape[0] == 1 and probs.shape[1] == geometry.universe_size:
             probs = validate_mass(probs, rank=2, classes=geometry.universe_size, positions=1)
             if np.count_nonzero(probs[0]) < geometry.positions:
-                raise ValueError("insufficient positive candidate mass")
-            chosen = np.argsort(-probs[0], kind="stable")[:geometry.positions]
+                raise InvalidProbability("insufficient positive candidate mass")
+            chosen = np.argsort(-probs[0], kind="stable")[: geometry.positions]
             values = sorted((chosen + geometry.value_min).tolist())
             geometry.validate_outcome(values)
             return values

@@ -182,11 +182,15 @@ def point_forecast(
     raise ValueError(f"unknown point_method={method!r}")
 
 
-def _legalise(values: Sequence[float], geometry: GameGeometry) -> tuple[int, ...] | None:
+def _legalise(
+    values: Sequence[float] | np.ndarray, geometry: GameGeometry
+) -> tuple[int, ...] | None:
     """Project a real-valued vector onto the legal outcome set, or reject it."""
     lo, hi = geometry.value_min, geometry.value_max
     ints = [int(round(float(v))) for v in values]
     ints = [min(max(v, lo), hi) for v in ints]
+    if geometry.family == "sections":
+        return tuple(ints) if geometry.is_legal(ints) else None
     if geometry.family == "digits":
         return tuple(ints)
     seen: list[int] = []

@@ -15,7 +15,7 @@ def _legal_row(game: str) -> list[int]:
     geometry = geometry_for(game)
     if geometry.family == "select":
         return list(range(geometry.value_min, geometry.value_min + geometry.positions))
-    return [geometry.value_min] * geometry.positions
+    return [geometry.slot_values(i)[0] for i in range(geometry.positions)]
 
 
 @pytest.mark.parametrize("game", known_games())

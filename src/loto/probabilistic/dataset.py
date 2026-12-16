@@ -42,7 +42,7 @@ class DatasetBundle:
 
 def _resolve_columns(frame: pd.DataFrame, geometry: GameGeometry) -> list[str]:
     candidates = [geometry.column_names()]
-    if geometry.family == "select":
+    if geometry.family != "digits":
         candidates.extend(
             [
                 [f"N{i}" for i in range(1, geometry.positions + 1)],
@@ -254,7 +254,7 @@ def bundle_from_frame(
         candidate_indicator = _candidate_indicator(values, geometry)
         set_members = tuple(tuple(int(item) for item in row) for row in values)
         set_cardinality = geometry.positions
-    else:
+    elif geometry.family == "digits":
         position_tokens = values.copy()
         joint_tokens = tuple("".join(str(int(item)) for item in row) for row in values)
 
@@ -284,7 +284,9 @@ def synthetic_dataset(game: str, *, rows: int = 240, seed: int = 42) -> DatasetB
     # without pretending that the signal represents a real lottery mechanism.
     phase = rng.uniform(0.0, 2 * np.pi, size=geometry.positions)
     for index in range(rows):
-        if geometry.family == "digits":
+        if geometry.family == "sections":
+            vals = [int(rng.choice(geometry.slot_values(i))) for i in range(geometry.positions)]
+        elif geometry.family == "digits":
             vals = []
             for position in range(geometry.positions):
                 base = int(round(4.5 + 1.25 * np.sin(index / 19.0 + phase[position])))

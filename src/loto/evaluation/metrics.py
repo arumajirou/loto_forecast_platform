@@ -48,6 +48,13 @@ def evaluate_outcomes(
     if tau < 0:
         raise ValueError("tau must be >= 0")
     resolved = geometry_for(geometry) if isinstance(geometry, str) else geometry
+    if resolved.family == "sections":
+        for matrix in (actual, predicted):
+            raw = np.asarray(matrix, dtype=object)
+            if raw.ndim != 2:
+                raise ValueError("expected matrix shape")
+            for row in raw.tolist():
+                resolved.validate_outcome(row)
     actual_array = np.asarray(actual, dtype=int)
     predicted_array = np.asarray(predicted, dtype=int)
     expected_width = resolved.positions

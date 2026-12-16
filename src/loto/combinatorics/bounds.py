@@ -28,6 +28,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
+from math import prod
 
 from loto.game.geometry import GameGeometry, geometry_for, known_games
 
@@ -119,6 +120,11 @@ def neighbourhood_size(ticket: Sequence[int], geometry: GameGeometry, tolerance:
         )
     if geometry.family == "select":
         return _select_neighbourhood_size(seq, geometry, tolerance)
+    if geometry.family == "sections":
+        geometry.validate_outcome(seq)
+        return prod(
+            sum(abs(v - x) <= tolerance for x in geometry.slot_values(i)) for i, v in enumerate(seq)
+        )
     return _digits_neighbourhood_size(seq, geometry, tolerance)
 
 
@@ -133,6 +139,11 @@ def max_neighbourhood_size(game: str, tolerance: int = 1) -> tuple[int, tuple[in
     """
     geometry = geometry_for(game)
     span = 2 * tolerance + 1
+    if geometry.family == "sections":
+        middle = tuple(
+            geometry.slot_values(i)[geometry.slot_width // 2] for i in range(geometry.positions)
+        )
+        return neighbourhood_size(middle, geometry, tolerance), middle
     if geometry.family == "digits":
         # every interior digit attains the full window; clipping only hurts at the edges
         interior = geometry.value_min + tolerance
@@ -181,7 +192,7 @@ def mean_neighbourhood_size(
         if geometry.family == "select":
             ticket = tuple(sorted(rng.sample(list(geometry.values), geometry.positions)))
         else:
-            ticket = tuple(rng.choice(list(geometry.values)) for _ in range(geometry.positions))
+            ticket = tuple(rng.choice(geometry.slot_values(i)) for i in range(geometry.positions))
         total += neighbourhood_size(ticket, geometry, tolerance)
     return total / samples
 
