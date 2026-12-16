@@ -6,6 +6,9 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
+from loto.harness.resources.leases import ResourceLeaseTimeout
 from loto.models.catalog_full import ModelEntry, build_catalog
 from loto.orchestration.resource_scheduler import ResourcePolicy
 from loto.orchestration.weighted_resource_scheduler import (
@@ -48,7 +51,8 @@ def test_evidence_backed_light_profiles_and_conservative_defaults() -> None:
     )
 
 
-def test_light_jobs_can_fill_six_base_gpu_slots() -> None:
+def test_light_jobs_use_one_slot_and_are_exclusive(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     configure_weighted_profiles(build_catalog())
     scheduler = WeightedResourceScheduler(
         ResourcePolicy(
@@ -67,25 +71,26 @@ def test_light_jobs_can_fill_six_base_gpu_slots() -> None:
         "nfauto-deepar",
         "nfauto-dilatedrnn",
     )
-    leases = [
-        scheduler.acquire(
+    assert scheduler.gpu_capacity_slots == 6
+    for model_id in model_ids:
+        lease = scheduler.acquire(
             requires_gpu=True,
             lease_id=f"{model_id}::numbers4",
             timeout=0.5,
         )
-        for model_id in model_ids
-    ]
-
-    assert [lease.slots for lease in leases] == [1] * 6
-    assert {lease.resource_profile for lease in leases} == {"GPU_LIGHT"}
-
-    for lease in leases:
-        scheduler.release(lease)
+        try:
+            assert lease.slots == 1
+            assert lease.resource_profile == "GPU_LIGHT"
+            with pytest.raises(ResourceLeaseTimeout):
+                scheduler.acquire(requires_gpu=True, lease_id="overlap", timeout=0.03)
+        finally:
+            scheduler.release(lease)
 
     assert all(row["released_at"] is not None for row in scheduler.report())
 
 
-def test_medium_jobs_consume_two_slots_each() -> None:
+def test_medium_jobs_consume_two_slots_each(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     configure_weighted_profiles(build_catalog())
     scheduler = WeightedResourceScheduler(
         ResourcePolicy(
@@ -96,23 +101,23 @@ def test_medium_jobs_consume_two_slots_each() -> None:
         )
     )
 
-    leases = [
-        scheduler.acquire(
+    for _ in range(3):
+        lease = scheduler.acquire(
             requires_gpu=True,
             lease_id="nf-dlinear::numbers4",
             timeout=0.5,
         )
-        for _ in range(3)
-    ]
+        try:
+            assert lease.slots == 2
+            assert lease.resource_profile == "GPU_MEDIUM"
+            with pytest.raises(ResourceLeaseTimeout):
+                scheduler.acquire(requires_gpu=True, lease_id="overlap", timeout=0.03)
+        finally:
+            scheduler.release(lease)
 
-    assert [lease.slots for lease in leases] == [2, 2, 2]
-    assert {lease.resource_profile for lease in leases} == {"GPU_MEDIUM"}
 
-    for lease in leases:
-        scheduler.release(lease)
-
-
-def test_exclusive_job_waits_until_all_weighted_slots_are_free() -> None:
+def test_exclusive_job_waits_until_all_weighted_slots_are_free(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     configure_weighted_profiles(build_catalog())
     scheduler = WeightedResourceScheduler(
         ResourcePolicy(
