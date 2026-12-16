@@ -7,6 +7,7 @@ import pandas as pd
 
 from loto.game.geometry import GameGeometry
 from loto.probabilistic.contracts import PredictiveDistribution
+from loto.probabilistic.pmf import InvalidProbability, validate_mass
 
 
 def summarize_draws(
@@ -20,7 +21,9 @@ def summarize_draws(
     protocol_hash: str,
     execution_fingerprint: str,
 ) -> tuple[np.ndarray, pd.DataFrame]:
-    draws = np.asarray(draws, dtype=float)
+    draws = validate_mass(draws, rank=3, classes=geometry.universe_size)
+    if draws.shape[1] not in {1, geometry.positions}:
+        raise InvalidProbability("invalid posterior position count")
     mean = draws.mean(axis=0)
     sd = draws.std(axis=0, ddof=1) if draws.shape[0] > 1 else np.zeros_like(mean)
     low = np.quantile(draws, 0.025, axis=0)
