@@ -33,12 +33,21 @@ def test_lease_rejects_symlink_without_modifying_target(
     assert protected.read_text() == "fixture"
 
 
-def test_lease_rejects_fifo(tmp_path: Path) -> None:
+@pytest.mark.parametrize("async_mode", [False, True])
+def test_lease_rejects_fifo(tmp_path: Path, async_mode: bool) -> None:
     manager = FileResourceLeaseManager(tmp_path)
     os.mkfifo(tmp_path / "gpu_0.lock")
-    with pytest.raises(GpuHandoffBlocked, match="regular same-user"):
-        with manager.acquire("gpu:0"):
+
+    async def acquire() -> None:
+        async with manager.acquire_async("gpu:0"):
             pytest.fail("FIFO lease admitted")
+
+    with pytest.raises(GpuHandoffBlocked, match="regular same-user"):
+        if async_mode:
+            asyncio.run(acquire())
+        else:
+            with manager.acquire("gpu:0"):
+                pytest.fail("FIFO lease admitted")
 
 
 def test_lease_records_process_identity(tmp_path: Path) -> None:
@@ -72,3 +81,42 @@ def test_replaced_inode_rejected_before_admission(
         with manager.acquire("gpu:0"):
             pytest.fail("replaced lease admitted")
     assert path.read_text() == "replacement"
+
+
+@pytest.mark.parametrize("failure", ["fifo", "fdopen"])
+def test_lease_closes_descriptor_on_rejection(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    manager = FileResourceLeaseManager(tmp_path)
+    path = tmp_path / "gpu_0.lock"
+    opened: list[int] = []
+    original_open = os.open
+
+    if failure == "fifo":
+        os.mkfifo(path)
+
+    def tracked_open(*args, **kwargs):
+        fd = original_open(*args, **kwargs)
+        opened.append(fd)
+        return fd
+
+    def rejected_fdopen(*args, **kwargs):
+        raise OSError("injected fdopen failure")
+
+    monkeypatch.setattr(os, "open", tracked_open)
+
+    if failure == "fdopen":
+        monkeypatch.setattr(os, "fdopen", rejected_fdopen)
+
+    expected = GpuHandoffBlocked if failure == "fifo" else OSError
+
+    with pytest.raises(expected):
+        with manager.acquire("gpu:0"):
+            pytest.fail("invalid lease admitted")
+
+    assert len(opened) == 1
+
+    with pytest.raises(OSError):
+        os.fstat(opened[0])
