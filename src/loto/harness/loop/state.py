@@ -14,7 +14,7 @@ _ALLOWED: dict[LoopPhase, set[LoopPhase]] = {
     LoopPhase.JUDGE: {LoopPhase.ACCEPT, LoopPhase.REPAIR, LoopPhase.ROLLBACK},
     LoopPhase.REPAIR: {LoopPhase.CHANGE, LoopPhase.ROLLBACK, LoopPhase.FAILED},
     LoopPhase.ACCEPT: set(),
-    LoopPhase.ROLLBACK: set(),
+    LoopPhase.ROLLBACK: {LoopPhase.FAILED},
     LoopPhase.FAILED: set(),
 }
 
