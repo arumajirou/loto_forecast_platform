@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from loto.api.app import create_app
 from loto.data.integrated import acquire_and_build_many
 from loto.data.lotteries import select_lottery_specs
+from loto.game.geometry import geometry_for
 from loto.models.catalog import get_model_spec
 from loto.models.workers import position_values_to_candidate_probabilities
 from loto.notifications import NotificationConfig, NotificationSender, build_run_summary
@@ -57,8 +58,11 @@ def test_all_game_local_acquisition_and_lineage(tmp_path):
             )
         else:
             data: dict[str, list] = {"回号": [1, 2, 3], "抽選日": dates}
+            geometry = geometry_for(game)
             for i in range(1, (spec.main_count or 0) + 1):
-                data[f"本数字{i}"] = [i, i + 1, i + 2]
+                # Bingo5 positions have disjoint domains, unlike select games.
+                start = geometry.slot_values(i - 1).start if geometry.family == "sections" else i
+                data[f"本数字{i}"] = [start, start + 1, start + 2]
             for i in range(1, spec.bonus_count + 1):
                 data[f"ボーナス数字{i}"] = [spec.main_count + i + j for j in range(3)]
             _write_source(path, data)
