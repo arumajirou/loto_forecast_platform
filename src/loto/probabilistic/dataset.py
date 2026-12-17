@@ -167,8 +167,27 @@ def load_dataset(
         header = next(csv.reader(io.StringIO(text)), [])
         if len({name.lower() for name in header}) != len(header):
             raise ValueError("ambiguous CSV column names")
-        # Preserve decimal spellings until exact integer validation.
-        frame = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+        # Resolve legacy unnamed numeric columns using the original inferred schema,
+        # but validate result and draw-order tokens before any numeric conversion.
+        frame = pd.read_csv(io.StringIO(text))
+        exact = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+        geometry = geometry_for(game)
+        if frame.empty:
+            raise ValueError("empty dataset")
+        columns = _resolve_columns(frame, geometry)
+        values = _validated_integer_matrix(exact[columns], geometry)
+        frame[columns] = values
+        if draw_order_columns is not None:
+            ordered_values = _validated_draw_order(
+                exact, columns=draw_order_columns, values=values, geometry=geometry
+            )
+            frame[_resolve_named_columns(frame, draw_order_columns)] = ordered_values
+        # Keep leading zeros in identifiers without changing other columns' dtypes
+        # or default missing-value semantics.
+        id_names = {"draw_no", "draw", "round", "id"}
+        for col in frame.columns:
+            if str(col).lower() in id_names:
+                frame[col] = exact[col].where(frame[col].notna())
     return bundle_from_frame(
         frame,
         game=game,

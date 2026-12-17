@@ -165,3 +165,52 @@ def test_duplicate_csv_header(tmp_path: Path) -> None:
 def test_empty_frame_rejected() -> None:
     with pytest.raises(ValueError, match="empty dataset"):
         bundle_from_frame(valid_frame("numbers3").iloc[:0], game="numbers3")
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "cp932"])
+def test_legacy_numeric_csv_fallback_preserves_exact_values(tmp_path: Path, encoding: str) -> None:
+    path = tmp_path / "digits.csv"
+    path.write_text("draw_no,first,second,third,備考\n001,00,0,7.0,正常\n", encoding=encoding)
+    bundle = load_dataset(path, "numbers3")
+    assert bundle.joint_tokens == ("007",)
+    assert bundle.draw_ids == ("001",)
+    path.write_text("first,second,third\n0,0,7.00000000000000000001\n", encoding=encoding)
+    with pytest.raises(ValueError, match="invalid result integer"):
+        load_dataset(path, "numbers3")
+
+
+def test_legacy_csv_fallback_remains_unambiguous(tmp_path: Path) -> None:
+    path = tmp_path / "digits.csv"
+    path.write_text("first,second,third,extra\n0,0,7,3\n")
+    with pytest.raises(ValueError, match="ambiguous numeric"):
+        load_dataset(path, "numbers3")
+
+
+def test_csv_non_target_dtype_and_missing_value_preserved(tmp_path: Path) -> None:
+    path = tmp_path / "digits.csv"
+    path.write_text("draw_no,d1,d2,d3,feature,comment\n001,0,0,7,2.5,\n002,1,2,3,4.5,ok\n")
+    bundle = load_dataset(path, "numbers3")
+    assert bundle.draw_ids == ("001", "002")
+    assert bundle.frame["feature"].tolist() == [2.5, 4.5]
+    assert pd.isna(bundle.frame.loc[0, "comment"])
+
+
+def test_csv_draw_order_exact_validation(tmp_path: Path) -> None:
+    path = tmp_path / "draws.csv"
+    path.write_text("n1,n2,n3,n4,n5,o1,o2,o3,o4,o5\n1,2,3,4,5,5.00000000000000000001,3,1,4,2\n")
+    with pytest.raises(ValueError, match="invalid result integer"):
+        load_dataset(path, "mini", draw_order_columns=("o1", "o2", "o3", "o4", "o5"))
+
+
+def test_empty_csv_retains_error(tmp_path: Path) -> None:
+    path = tmp_path / "empty.csv"
+    path.write_text("first,second,third\n")
+    with pytest.raises(ValueError, match="empty dataset"):
+        load_dataset(path, "numbers3")
+
+
+def test_csv_invalid_draw_order_contract_preserved(tmp_path: Path) -> None:
+    path = tmp_path / "digits.csv"
+    path.write_text("d1,d2,d3\n0,0,7\n")
+    with pytest.raises(ValueError, match="draw order is only valid"):
+        load_dataset(path, "numbers3", draw_order_columns=("d1", "d2", "d3"))

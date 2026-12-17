@@ -160,3 +160,37 @@ def test_valid_input_published_before_feature_stage(
         integrated.acquire_and_build(game=game, output_dir=out, source_file=raw)
     stage = json.loads((out / "manifests" / "parse_validate.json").read_text())
     assert stage["status"] == "SUCCEEDED"
+
+
+@pytest.mark.parametrize("slot", range(1, 9))
+def test_bingo5_rejects_illegal_section(slot: int) -> None:
+    frame = valid_frame("bingo5")
+    original = frame.copy(deep=True)
+    assert integrated._quality_report(frame, spec("bingo5"))["status"] == "PASS"
+    pd.testing.assert_frame_equal(frame, original)
+    frame[f"n{slot}"] = 6 if slot == 1 else 1
+    assert integrated._quality_report(frame, spec("bingo5"))["status"] == "FAIL"
+
+
+def test_bingo5_invalid_section_preserves_normalized_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    game = "bingo5"
+    monkeypatch.setattr(integrated, "get_lottery_spec", lambda _: spec(game))
+    out = tmp_path / "out"
+    normalized = out / "normalized"
+    normalized.mkdir(parents=True)
+    csv = normalized / "bingo5.csv"
+    quality = normalized / "bingo5.quality.json"
+    csv.write_bytes(b"previous valid csv\n")
+    quality.write_bytes(b'{"status":"PASS"}\n')
+    raw = tmp_path / "raw.csv"
+    invalid = valid_frame(game).assign(n1=6, n2=7)
+    invalid.to_csv(raw, index=False)
+    original = raw.read_bytes()
+    with pytest.raises(ValueError, match="normalized data quality failed"):
+        integrated.acquire_and_build(game=game, output_dir=out, source_file=raw)
+    assert csv.read_bytes() == b"previous valid csv\n"
+    assert quality.read_bytes() == b'{"status":"PASS"}\n'
+    assert raw.read_bytes() == original
+    assert not (out / "features" / "normalized_draws.csv").exists()

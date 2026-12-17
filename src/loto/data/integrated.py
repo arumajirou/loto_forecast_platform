@@ -26,6 +26,7 @@ from loto.data.lotteries import LotterySpec, get_lottery_spec, select_lottery_sp
 from loto.data.parser import parse_file
 from loto.features.legacy import make_draw_features, make_occurrence_features
 from loto.features.pipeline import build_candidate_features
+from loto.game.geometry import geometry_for
 
 
 def _append_event(path: Path, event: Mapping[str, Any]) -> None:
@@ -60,6 +61,8 @@ def _quality_report(frame: pd.DataFrame, spec: LotterySpec) -> dict[str, Any]:
     range_violations = 0
     missing_numbers = 0
     non_integer_numbers = 0
+    section_violations = 0
+    geometry = geometry_for(spec.key) if spec.kind == "bingo5" else None
     for col in number_columns:
         raw = frame[col]
         values = pd.to_numeric(raw, errors="coerce")
@@ -68,6 +71,11 @@ def _quality_report(frame: pd.DataFrame, spec: LotterySpec) -> dict[str, Any]:
             ((values < spec.number_min) | (values > spec.number_max)).fillna(False).sum()
         )
         non_integer_numbers += int((values.notna() & values.mod(1).ne(0)).sum())
+        if geometry is not None:
+            domain = geometry.slot_values(expected_columns.index(col))
+            section_violations += int(
+                ((values < domain.start) | (values >= domain.stop)).fillna(False).sum()
+            )
         if pd.api.types.is_bool_dtype(raw.dtype):
             non_integer_numbers += int(raw.notna().sum())
     if missing_numbers:
@@ -76,6 +84,8 @@ def _quality_report(frame: pd.DataFrame, spec: LotterySpec) -> dict[str, Any]:
         issues.append(f"number_range_violations:{range_violations}")
     if non_integer_numbers:
         issues.append(f"non_integer_numbers:{non_integer_numbers}")
+    if section_violations:
+        issues.append(f"bingo5_section_violations:{section_violations}")
     unordered_rows = 0
     if spec.kind == "lotto" and number_columns == expected_columns:
         ordered = frame[number_columns].apply(pd.to_numeric, errors="coerce")

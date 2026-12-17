@@ -120,3 +120,59 @@ def test_missing_packed_value_remains_missing() -> None:
     s = spec("numbers3")
     out = normalize_raw_dataframe(packed(None), s, s.url)
     assert out[["d1", "d2", "d3"]].isna().all().all()
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "cp932"])
+@pytest.mark.parametrize(
+    "columns, values",
+    [
+        ("d1,d2,d3", "1.00000000000000000001,0,7"),
+        ("digits", "7.00000000000000000001"),
+        ("d1,d2,d3", "1e0,0,7"),
+    ],
+)
+def test_csv_rejects_noninteger_lexemes(
+    tmp_path: Path, encoding: str, columns: str, values: str
+) -> None:
+    path = tmp_path / "data.csv"
+    path.write_text(f"draw_no,draw_date,{columns}\n1,2026-01-01,{values}\n", encoding=encoding)
+    with pytest.raises(ValueError, match="invalid result integer"):
+        parse_file(path, spec("numbers3"))
+
+
+def test_csv_legal_integral_lexemes_and_missing_values(tmp_path: Path) -> None:
+    path = tmp_path / "data.csv"
+    path.write_text("draw_no,date,digits\n1,2026-01-01,007.00\n2,2026-01-02,\n")
+    out, _ = parse_file(path, spec("numbers3"))
+    assert out[["d1", "d2", "d3"]].iloc[0].tolist() == [0, 0, 7]
+    assert out[["d1", "d2", "d3"]].iloc[1].isna().all()
+
+
+def test_csv_bonus_lexical_precision(tmp_path: Path) -> None:
+    path = tmp_path / "data.csv"
+    path.write_text(
+        "draw_no,date,n1,n2,n3,n4,n5,bonus1\n1,2026-01-01,1,2,3,4,5,6.00000000000000000001\n"
+    )
+    s = LotterySpec(
+        "mini",
+        "mini",
+        "https://example.invalid",
+        "lotto",
+        main_count=5,
+        bonus_count=1,
+        number_max=31,
+    )
+    with pytest.raises(ValueError, match="invalid result integer"):
+        parse_file(path, s)
+
+
+def test_compressed_csv_preserves_lexemes(tmp_path: Path) -> None:
+    import gzip
+
+    path = tmp_path / "data.csv.gz"
+    path.write_bytes(gzip.compress(b"draw_no,date,digits\n1,2026-01-01,007\n"))
+    out, _ = parse_file(path, spec("numbers3"))
+    assert out[["d1", "d2", "d3"]].iloc[0].tolist() == [0, 0, 7]
+    path.write_bytes(gzip.compress(b"draw_no,date,digits\n1,2026-01-01,7.00000000000000001\n"))
+    with pytest.raises(ValueError, match="invalid result integer"):
+        parse_file(path, spec("numbers3"))
