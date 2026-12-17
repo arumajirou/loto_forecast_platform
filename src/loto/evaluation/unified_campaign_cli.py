@@ -39,7 +39,11 @@ def _synthetic(game: str, rows: int, seed: int) -> pd.DataFrame:
     payload = []
     universe = np.arange(geometry.value_min, geometry.value_max + 1)
     for draw in range(rows):
-        if geometry.family == "select":
+        if geometry.family == "sections":
+            values = np.array(
+                [int(rng.choice(geometry.slot_values(i))) for i in range(geometry.positions)]
+            )
+        elif geometry.family == "select":
             values = np.sort(rng.choice(universe, size=geometry.positions, replace=False))
         else:
             values = rng.choice(universe, size=geometry.positions, replace=True)

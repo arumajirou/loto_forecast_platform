@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import csv
+import hashlib
+import io
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +42,7 @@ class DatasetBundle:
 
 def _resolve_columns(frame: pd.DataFrame, geometry: GameGeometry) -> list[str]:
     candidates = [geometry.column_names()]
-    if geometry.family == "select":
+    if geometry.family != "digits":
         candidates.extend(
             [
                 [f"N{i}" for i in range(1, geometry.positions + 1)],
@@ -53,15 +58,24 @@ def _resolve_columns(frame: pd.DataFrame, geometry: GameGeometry) -> list[str]:
             ]
         )
     lower_map = {str(col).lower(): str(col) for col in frame.columns}
-    for group in candidates:
-        resolved = [lower_map.get(col.lower()) for col in group]
-        if all(resolved):
-            return [str(x) for x in resolved]
+    if len(lower_map) != len(frame.columns):
+        raise ValueError("ambiguous case-insensitive column names")
+    matches = {
+        tuple(str(x) for x in resolved)
+        for group in candidates
+        if all(resolved := [lower_map.get(col.lower()) for col in group])
+    }
+    if len(matches) > 1:
+        raise ValueError("ambiguous target column groups")
+    if matches:
+        return list(next(iter(matches)))
     numeric = [str(col) for col in frame.select_dtypes(include=["number"]).columns]
     ignored = {"draw_no", "draw", "round", "id", "year", "month", "day"}
     numeric = [col for col in numeric if col.lower() not in ignored]
-    if len(numeric) >= geometry.positions:
-        return numeric[: geometry.positions]
+    if len(numeric) == geometry.positions:
+        return numeric
+    if len(numeric) > geometry.positions:
+        raise ValueError("ambiguous numeric target columns")
     raise ValueError(
         f"could not resolve {geometry.positions} target columns for {geometry.key}; "
         f"available={list(frame.columns)}"
@@ -70,11 +84,37 @@ def _resolve_columns(frame: pd.DataFrame, geometry: GameGeometry) -> list[str]:
 
 def _resolve_named_columns(frame: pd.DataFrame, names: Sequence[str]) -> list[str]:
     lower_map = {str(col).lower(): str(col) for col in frame.columns}
+    if len(lower_map) != len(frame.columns):
+        raise ValueError("ambiguous case-insensitive column names")
     resolved = [lower_map.get(str(name).lower()) for name in names]
     if not all(resolved):
         missing = [name for name, value in zip(names, resolved, strict=True) if value is None]
         raise ValueError(f"draw order columns are missing: {missing}")
     return [str(value) for value in resolved]
+
+
+def _validated_integer_matrix(frame: pd.DataFrame, geometry: GameGeometry) -> np.ndarray:
+    """Validate exact integer values and bounds before any integer conversion."""
+    result = np.empty(frame.shape, dtype=int)
+    for index, value in np.ndenumerate(frame.to_numpy(dtype=object)):
+        if isinstance(value, (bool, np.bool_)) or not isinstance(
+            value, (int, float, np.integer, np.floating, Decimal, str)
+        ):
+            raise ValueError(f"invalid result integer at {index}")
+        if isinstance(value, str) and not re.fullmatch(r"[+-]?\d+(?:\.\d+)?", value.strip()):
+            raise ValueError(f"invalid result integer at {index}")
+        try:
+            number = Decimal(str(value).strip())
+        except InvalidOperation as exc:
+            raise ValueError(f"invalid result integer at {index}") from exc
+        if (
+            not number.is_finite()
+            or not geometry.value_min <= number <= geometry.value_max
+            or number != number.to_integral_value()
+        ):
+            raise ValueError(f"invalid result integer or value outside allowed range at {index}")
+        result[index] = int(number)
+    return result
 
 
 def _candidate_indicator(values: np.ndarray, geometry: GameGeometry) -> np.ndarray:
@@ -97,7 +137,7 @@ def _validated_draw_order(
     if len(columns) != geometry.positions:
         raise ValueError(f"draw order requires {geometry.positions} columns, got {len(columns)}")
     resolved = _resolve_named_columns(frame, columns)
-    ordered = frame[resolved].to_numpy(dtype=int)
+    ordered = _validated_integer_matrix(frame[resolved], geometry)
     for index, (ordered_row, sorted_row) in enumerate(zip(ordered, values, strict=True)):
         if len(set(ordered_row.tolist())) != geometry.positions:
             raise ValueError(f"draw order row {index} contains duplicates")
@@ -116,14 +156,42 @@ def load_dataset(
     draw_order_verified: bool = False,
 ) -> DatasetBundle:
     source = Path(path)
+    raw = source.read_bytes()
     if source.suffix.lower() in {".parquet", ".pq"}:
-        frame = pd.read_parquet(source)
+        frame = pd.read_parquet(io.BytesIO(raw))
     else:
-        frame = pd.read_csv(source)
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("cp932")
+        header = next(csv.reader(io.StringIO(text)), [])
+        if len({name.lower() for name in header}) != len(header):
+            raise ValueError("ambiguous CSV column names")
+        # Resolve legacy unnamed numeric columns using the original inferred schema,
+        # but validate result and draw-order tokens before any numeric conversion.
+        frame = pd.read_csv(io.StringIO(text))
+        exact = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+        geometry = geometry_for(game)
+        if frame.empty:
+            raise ValueError("empty dataset")
+        columns = _resolve_columns(frame, geometry)
+        values = _validated_integer_matrix(exact[columns], geometry)
+        frame[columns] = values
+        if draw_order_columns is not None:
+            ordered_values = _validated_draw_order(
+                exact, columns=draw_order_columns, values=values, geometry=geometry
+            )
+            frame[_resolve_named_columns(frame, draw_order_columns)] = ordered_values
+        # Keep leading zeros in identifiers without changing other columns' dtypes
+        # or default missing-value semantics.
+        id_names = {"draw_no", "draw", "round", "id"}
+        for col in frame.columns:
+            if str(col).lower() in id_names:
+                frame[col] = exact[col].where(frame[col].notna())
     return bundle_from_frame(
         frame,
         game=game,
-        data_version=f"{source.name}-{source.stat().st_size}",
+        data_version=f"sha256:{hashlib.sha256(raw).hexdigest()}",
         draw_order_columns=draw_order_columns,
         draw_order_verified=draw_order_verified,
     )
@@ -138,11 +206,13 @@ def bundle_from_frame(
     draw_order_verified: bool = False,
 ) -> DatasetBundle:
     geometry = geometry_for(game)
+    if frame.empty:
+        raise ValueError("empty dataset")
     columns = _resolve_columns(frame, geometry)
     target = frame[columns].copy()
     if target.isna().any().any():
         raise ValueError("target columns contain nulls")
-    values = target.to_numpy(dtype=int)
+    values = _validated_integer_matrix(target, geometry)
     for row in values:
         geometry.validate_outcome(row.tolist())
 
@@ -157,21 +227,42 @@ def bundle_from_frame(
             geometry=geometry,
         )
 
-    draw_col = next(
-        (col for col in frame.columns if str(col).lower() in {"draw_no", "draw", "round", "id"}),
-        None,
-    )
-    draw_ids = (
-        tuple(frame[draw_col].astype(str).tolist())
-        if draw_col is not None
-        else tuple(str(i + 1) for i in range(len(frame)))
-    )
-    version = data_version or f"{game}-frame-{len(frame)}-{stable_hash(values.tolist())[:12]}"
+    id_columns = [
+        col for col in frame.columns if str(col).lower() in {"draw_no", "draw", "round", "id"}
+    ]
+    if len(id_columns) > 1:
+        raise ValueError("ambiguous draw ID columns")
+    if id_columns:
+        ids = frame[id_columns[0]]
+        if ids.isna().any():
+            raise ValueError("missing draw ID")
+        draw_ids = tuple(str(value).strip() for value in ids)
+        if any(not value for value in draw_ids):
+            raise ValueError("empty draw ID")
+        if len(set(draw_ids)) != len(draw_ids):
+            raise ValueError("duplicate draw ID")
+    else:
+        draw_ids = tuple(str(i + 1) for i in range(len(frame)))
+    if data_version:
+        version = data_version
+    else:
+        frame_hash = stable_hash(
+            {
+                "values": values.tolist(),
+                "draw_ids": draw_ids,
+                "draw_order": draw_order.tolist() if draw_order is not None else None,
+                "draw_order_verified": draw_order_verified,
+            }
+        )
+        version = f"{game}-frame-{frame_hash}"
     feature_set_hash = stable_hash({"columns": columns, "rows": len(frame), "game": game})
     normalized = frame.copy()
     normalized = normalized.rename(
         columns=dict(zip(columns, geometry.column_names(), strict=False))
     )
+
+    for index, name in enumerate(geometry.column_names()):
+        normalized[name] = values[:, index]
 
     candidate_indicator = None
     set_members = None
@@ -182,7 +273,7 @@ def bundle_from_frame(
         candidate_indicator = _candidate_indicator(values, geometry)
         set_members = tuple(tuple(int(item) for item in row) for row in values)
         set_cardinality = geometry.positions
-    else:
+    elif geometry.family == "digits":
         position_tokens = values.copy()
         joint_tokens = tuple("".join(str(int(item)) for item in row) for row in values)
 
@@ -212,7 +303,9 @@ def synthetic_dataset(game: str, *, rows: int = 240, seed: int = 42) -> DatasetB
     # without pretending that the signal represents a real lottery mechanism.
     phase = rng.uniform(0.0, 2 * np.pi, size=geometry.positions)
     for index in range(rows):
-        if geometry.family == "digits":
+        if geometry.family == "sections":
+            vals = [int(rng.choice(geometry.slot_values(i))) for i in range(geometry.positions)]
+        elif geometry.family == "digits":
             vals = []
             for position in range(geometry.positions):
                 base = int(round(4.5 + 1.25 * np.sin(index / 19.0 + phase[position])))

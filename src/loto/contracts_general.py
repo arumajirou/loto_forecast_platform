@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from functools import lru_cache
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
@@ -44,9 +44,17 @@ class GameContracts:
             rank_score=(float, ...),
         )
 
+        def _validate_position(self: Any) -> Any:
+            if self.probability > 0 and self.candidate_number not in g.slot_values(
+                self.position - 1
+            ):
+                raise ValueError("outside section support")
+            return self
+
         position = create_model(
             f"PositionProbability_{g.key}",
             __base__=_Strict,
+            __validators__={"_check": cast(Any, model_validator(mode="after")(_validate_position))},
             position=(int, Field(ge=1, le=g.positions)),
             candidate_number=(int, Field(ge=g.value_min, le=g.value_max)),
             probability=(float, Field(ge=0.0, le=1.0)),
@@ -61,18 +69,25 @@ class GameContracts:
             __base__=_Strict,
             values=(list[int], Field(min_length=g.positions, max_length=g.positions)),
             score=(float, ...),
-            __validators__={"_check": model_validator(mode="after")(_validate_combination)},
+            __validators__={
+                "_check": cast(Any, model_validator(mode="after")(_validate_combination))
+            },
         )
 
         width = g.inclusion_vector_length
 
         def _validate_forecast(self: Any) -> Any:
             numbers = [c.candidate_number for c in self.candidates]
-            if g.family == "select" and sorted(numbers) != list(g.values):
+            if g.family != "digits" and sorted(numbers) != list(g.values):
                 raise ValueError(
                     f"candidates must contain every value in "
                     f"[{g.value_min}, {g.value_max}] exactly once"
                 )
+            if g.family == "sections":
+                probs = {c.candidate_number: c.probability for c in self.candidates}
+                for i in range(g.positions):
+                    if abs(sum(probs[v] for v in g.slot_values(i)) - 1) > 1e-9:
+                        raise ValueError("section mass must equal one")
             if self.created_at >= self.draw_time:
                 raise ValueError("forecast must be created strictly before draw_time")
             return self
@@ -90,9 +105,12 @@ class GameContracts:
             created_at=(datetime, ...),
             draw_time=(datetime, ...),
             combination=(combination, ...),
-            candidates=(list[candidate], Field(min_length=width, max_length=width)),
+            candidates=(
+                list.__class_getitem__(candidate),
+                Field(min_length=width, max_length=width),
+            ),
             metadata=(dict[str, Any], Field(default_factory=dict)),
-            __validators__={"_check": model_validator(mode="after")(_validate_forecast)},
+            __validators__={"_check": cast(Any, model_validator(mode="after")(_validate_forecast))},
         )
 
         self.CandidateProbability = candidate

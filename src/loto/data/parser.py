@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import re
 import unicodedata
 from collections.abc import Iterable
@@ -11,6 +12,23 @@ from loto.data.lotteries import LotterySpec
 
 _ENCODINGS = ("utf-8-sig", "utf-8", "cp932", "shift_jis", "euc_jp")
 _SEPS = (",", "\t", ";")
+_COMPRESSIONS = (
+    (".tar.gz", "tar"),
+    (".tar.bz2", "tar"),
+    (".tar.xz", "tar"),
+    (".tar", "tar"),
+    (".gz", "gzip"),
+    (".bz2", "bz2"),
+    (".zip", "zip"),
+    (".xz", "xz"),
+    (".zst", "zstd"),
+)
+
+
+def _csv_compression(path: Path) -> str | None:
+    return next(
+        (kind for suffix, kind in _COMPRESSIONS if path.name.lower().endswith(suffix)), None
+    )
 
 
 def _normalize_label(value: object) -> str:
@@ -21,12 +39,19 @@ def _normalize_label(value: object) -> str:
 
 
 def read_csv_flexible(path: str | Path) -> tuple[pd.DataFrame, dict[str, str]]:
-    path = Path(path)
+    return _read_csv_flexible(Path(path))
+
+
+def _read_csv_flexible(
+    path: Path, content: bytes | None = None
+) -> tuple[pd.DataFrame, dict[str, str]]:
     last_error: Exception | None = None
     for enc in _ENCODINGS:
         for sep in _SEPS:
             try:
-                df = pd.read_csv(path, encoding=enc, sep=sep)
+                source = path if content is None else io.BytesIO(content)
+                compression = "infer" if content is None else _csv_compression(path)
+                df = pd.read_csv(source, encoding=enc, sep=sep, compression=compression)
                 if df.shape[1] >= 2:
                     return df, {"encoding": enc, "sep": sep}
             except Exception as exc:  # noqa: BLE001
@@ -64,7 +89,11 @@ def _find_number_columns(
                 if 1 <= idx <= max(count, 12):
                     cols.append((idx, str(col)))
     seen: set[str] = set()
-    ordered = [c for _, c in sorted(cols) if not (c in seen or seen.add(c))]
+    ordered: list[str] = []
+    for _, c in sorted(cols):
+        if c not in seen:
+            seen.add(c)
+            ordered.append(c)
     return ordered[:count]
 
 
@@ -76,14 +105,36 @@ def _to_int_or_none(value: object) -> int | None:
     return int(m.group(0)) if m else None
 
 
-def _split_digits(value: object, digits: int) -> list[int | None]:
+def _result_digits(value: object) -> str | None:
     if pd.isna(value):
-        return [None] * digits
+        return None
     text = unicodedata.normalize("NFKC", str(value)).strip()
-    text = re.sub(r"\D", "", text)
-    if len(text) < digits:
-        text = text.zfill(digits)
-    return [int(ch) for ch in text[-digits:]]
+    # CSV inference can represent integer results as floats when a row is missing.
+    # Accept only an exact non-negative integer, never a digit substring.
+    if not re.fullmatch(r"[0-9]+(?:\.0+)?", text):
+        raise ValueError("invalid result integer")
+    return text.split(".", 1)[0]
+
+
+def _result_int(value: object) -> int | None:
+    text = _result_digits(value)
+    return int(text) if text is not None else None
+
+
+def _single_digit(value: object) -> int | None:
+    number = _result_int(value)
+    if number is not None and not 0 <= number <= 9:
+        raise ValueError("digit outside 0..9")
+    return number
+
+
+def _split_digits(value: object, digits: int) -> list[int | None]:
+    text = _result_digits(value)
+    if text is None:
+        return [None] * digits
+    if len(text) > digits:
+        raise ValueError("packed result exceeds digit count")
+    return [int(ch) for ch in text.zfill(digits)]
 
 
 def _candidate_numeric_columns(df: pd.DataFrame) -> list[str]:
@@ -109,6 +160,12 @@ def _candidate_numeric_columns(df: pd.DataFrame) -> list[str]:
 
 
 def normalize_raw_dataframe(df: pd.DataFrame, spec: LotterySpec, source_url: str) -> pd.DataFrame:
+    return _normalize_raw_dataframe(df, spec, source_url, result_tokens=df)
+
+
+def _normalize_raw_dataframe(
+    df: pd.DataFrame, spec: LotterySpec, source_url: str, *, result_tokens: pd.DataFrame
+) -> pd.DataFrame:
     out = pd.DataFrame()
     out["game"] = spec.key
     out["game_display_name"] = spec.display_name
@@ -138,15 +195,15 @@ def normalize_raw_dataframe(df: pd.DataFrame, spec: LotterySpec, source_url: str
         )
         if digit_cols and len(digit_cols) >= (spec.digits_count or 0):
             for i, col in enumerate(digit_cols[: spec.digits_count or 0], start=1):
-                out[f"d{i}"] = df[col].map(_to_int_or_none).astype("Int64")
+                out[f"d{i}"] = result_tokens[col].map(_single_digit).astype("Int64")
         elif digit_col:
-            split = df[digit_col].map(lambda x: _split_digits(x, spec.digits_count or 0))
+            split = result_tokens[digit_col].map(lambda x: _split_digits(x, spec.digits_count or 0))
             for i in range(spec.digits_count or 0):
                 out[f"d{i + 1}"] = split.map(lambda xs, j=i: xs[j]).astype("Int64")
         else:
             candidates = _candidate_numeric_columns(df)[: spec.digits_count or 0]
             for i, col in enumerate(candidates, start=1):
-                out[f"d{i}"] = df[col].map(_to_int_or_none).astype("Int64")
+                out[f"d{i}"] = result_tokens[col].map(_single_digit).astype("Int64")
         return _add_calendar(out)
 
     main_cols = _find_number_columns(
@@ -166,8 +223,10 @@ def normalize_raw_dataframe(df: pd.DataFrame, spec: LotterySpec, source_url: str
         main_cols = filtered[: spec.main_count or 0]
 
     for i in range(spec.main_count or 0):
-        col = main_cols[i] if i < len(main_cols) else None
-        out[f"n{i + 1}"] = df[col].map(_to_int_or_none).astype("Int64") if col else pd.NA
+        main_col = main_cols[i] if i < len(main_cols) else None
+        out[f"n{i + 1}"] = (
+            result_tokens[main_col].map(_result_int).astype("Int64") if main_col else pd.NA
+        )
 
     bonus_cols = _find_number_columns(df, [r"ボーナス数字", r"bonus", r"b"], spec.bonus_count)
     if len(bonus_cols) < spec.bonus_count:
@@ -176,8 +235,10 @@ def normalize_raw_dataframe(df: pd.DataFrame, spec: LotterySpec, source_url: str
         candidates = [c for c in _candidate_numeric_columns(df) if c not in main_cols]
         bonus_cols = (bonus_cols + candidates)[: spec.bonus_count]
     for i in range(spec.bonus_count):
-        col = bonus_cols[i] if i < len(bonus_cols) else None
-        out[f"bonus{i + 1}"] = df[col].map(_to_int_or_none).astype("Int64") if col else pd.NA
+        bonus_col = bonus_cols[i] if i < len(bonus_cols) else None
+        out[f"bonus{i + 1}"] = (
+            result_tokens[bonus_col].map(_result_int).astype("Int64") if bonus_col else pd.NA
+        )
 
     return _add_calendar(out)
 
@@ -194,6 +255,20 @@ def _add_calendar(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def parse_file(raw_path: str | Path, spec: LotterySpec) -> tuple[pd.DataFrame, dict[str, str]]:
-    raw, meta = read_csv_flexible(raw_path)
-    normalized = normalize_raw_dataframe(raw, spec, source_url=spec.url)
+    path = Path(raw_path)
+    try:
+        content = path.read_bytes()
+    except OSError as exc:
+        raise RuntimeError(f"Could not parse CSV: {path}: {exc}") from exc
+    raw, meta = _read_csv_flexible(path, content)
+    # Keep inference for legacy column selection and metadata, but use the same
+    # immutable CSV bytes to preserve exact result tokens and default missing values.
+    tokens = pd.read_csv(
+        io.BytesIO(content),
+        encoding=meta["encoding"],
+        sep=meta["sep"],
+        dtype=str,
+        compression=_csv_compression(path),
+    )
+    normalized = _normalize_raw_dataframe(raw, spec, spec.url, result_tokens=tokens)
     return normalized, meta

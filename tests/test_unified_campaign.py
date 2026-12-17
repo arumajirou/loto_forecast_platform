@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -23,7 +24,11 @@ def _synthetic(game: str, *, rows: int = 32, seed: int = 7) -> pd.DataFrame:
     payload = []
     for draw in range(rows):
         universe = np.arange(geometry.value_min, geometry.value_max + 1)
-        if geometry.family == "select":
+        if geometry.family == "sections":
+            values = np.array(
+                [int(rng.choice(geometry.slot_values(i))) for i in range(geometry.positions)]
+            )
+        elif geometry.family == "select":
             values = np.sort(rng.choice(universe, size=geometry.positions, replace=False))
         else:
             values = rng.choice(universe, size=geometry.positions, replace=True)
@@ -37,7 +42,7 @@ def _synthetic(game: str, *, rows: int = 32, seed: int = 7) -> pd.DataFrame:
 
 
 def _config(tmp_path: Path, **updates) -> UnifiedCampaignConfig:
-    base = {
+    base: dict[str, Any] = {
         "output_dir": tmp_path / "campaign",
         "git_commit": "1" * 40,
         "seeds": (1, 2),
@@ -129,7 +134,7 @@ def test_probability_matrix_routing_uses_family_specific_within_tau_decoders() -
 
 
 def test_candidate_bridge_executes_logistic_for_digit_and_select_games(tmp_path: Path) -> None:
-    games = ("numbers3", "loto7")
+    games = ("numbers3", "loto7", "bingo5")
     config = _config(
         tmp_path,
         games=games,
@@ -138,11 +143,15 @@ def test_candidate_bridge_executes_logistic_for_digit_and_select_games(tmp_path:
     )
     summary = run_unified_campaign({game: _synthetic(game) for game in games}, config)
     rows = [row for row in summary["results"] if row["source"] == "catalog"]
-    assert len(rows) == 2
+    assert len(rows) == 3
     assert all(row["status"] == "SUCCEEDED" for row in rows)
     assert all(row["seed_summary"]["hit_at_1"]["count"] == 1 for row in rows)
 
     by_game = {row["game"]: row for row in rows}
+    assert (
+        by_game["bingo5"]["seed_results"][0]["runtime_samples"][0]["metadata"]["decoder_id"]
+        == "within-tau-sections-v1"
+    )
     digit_metadata = by_game["numbers3"]["seed_results"][0]["runtime_samples"][0]["metadata"]
     select_metadata = by_game["loto7"]["seed_results"][0]["runtime_samples"][0]["metadata"]
     assert digit_metadata["decoder_id"] == "within-tau-independent-slot-v1"

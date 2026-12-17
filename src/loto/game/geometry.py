@@ -3,17 +3,19 @@
 Constitution principle IV: no module outside ``loto.game`` may hard-code a universe size,
 a draw size, or a digit count. Every such value flows from :class:`GameGeometry`.
 
-Two families of Japanese lottery are modelled:
+Three families of Japanese lottery are modelled:
 
 ``select``  Draw ``k`` distinct numbers without replacement from ``1..n``
-            (mini/loto6/loto7/bingo5). The natural target is either the ascending
+            (mini/loto6/loto7). The natural target is either the ascending
             position vector (length ``k``) or the inclusion indicator over ``n`` numbers.
 
 ``digits``  Draw ``d`` independent digits from ``0..9`` with replacement
             (numbers3/numbers4). Leading zeros are significant. There is no
             "ascending" constraint and no inclusion vector over a large universe.
 
-The two families need genuinely different metrics and decoders, so the geometry carries a
+``sections``  One value per disjoint, equally sized interval (Bingo5).
+
+The three families need genuinely different metrics and decoders, so the geometry carries a
 ``family`` discriminator rather than pretending ``digits`` is a degenerate ``select``.
 """
 
@@ -22,9 +24,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 from math import comb
+from numbers import Integral
 from typing import Literal
 
-Family = Literal["select", "digits"]
+Family = Literal["select", "digits", "sections"]
 
 __all__ = [
     "Family",
@@ -59,17 +62,38 @@ class GameGeometry:
             raise ValueError(f"{self.key}: value_max must be >= value_min")
         if self.family == "select" and self.positions > self.universe_size:
             raise ValueError(f"{self.key}: cannot draw {self.positions} of {self.universe_size}")
-        if self.family not in ("select", "digits"):
+        if self.family == "sections" and self.universe_size % self.positions:
+            raise ValueError("sections require equal widths")
+        if self.family not in ("select", "digits", "sections"):
             raise ValueError(f"{self.key}: unknown family {self.family!r}")
 
     @property
     def universe_size(self) -> int:
-        """Number of distinct values a single slot can take."""
+        """Number of values in the global domain."""
         return self.value_max - self.value_min + 1
 
     @property
     def values(self) -> range:
         return range(self.value_min, self.value_max + 1)
+
+    @property
+    def slot_width(self) -> int:
+        return (
+            self.universe_size // self.positions
+            if self.family == "sections"
+            else self.universe_size
+        )
+
+    def slot_values(self, index: int) -> range:
+        """Zero-based slot domain for independent draws, global domain for select."""
+        if not 0 <= index < self.positions:
+            raise IndexError(index)
+        start = self.value_min + (index * self.slot_width if self.family == "sections" else 0)
+        return range(start, start + self.slot_width)
+
+    def candidate_mask(self, index: int) -> tuple[bool, ...]:
+        domain = self.slot_values(index)
+        return tuple(v in domain for v in self.values)
 
     @property
     def n(self) -> int:
@@ -84,18 +108,18 @@ class GameGeometry:
     @property
     def ascending(self) -> bool:
         """Whether slot values are constrained to be strictly increasing."""
-        return self.family == "select"
+        return self.family != "digits"
 
     @property
     def distinct(self) -> bool:
-        return self.family == "select"
+        return self.family != "digits"
 
     @property
     def outcome_space(self) -> int:
         """Total number of legal outcomes."""
         if self.family == "select":
             return comb(self.universe_size, self.positions)
-        return self.universe_size**self.positions
+        return self.slot_width**self.positions
 
     @property
     def inclusion_vector_length(self) -> int:
@@ -107,7 +131,7 @@ class GameGeometry:
         """
         if self.family == "select":
             return self.universe_size
-        return self.positions * self.universe_size
+        return self.positions * self.slot_width
 
     @property
     def expected_inclusion_mass(self) -> float:
@@ -118,14 +142,18 @@ class GameGeometry:
         """Probability a given value appears, under the uniform legal distribution."""
         if self.family == "select":
             return self.positions / self.universe_size
-        return 1.0 / self.universe_size
+        return 1.0 / self.slot_width
 
     def validate_outcome(self, values: list[int] | tuple[int, ...]) -> None:
         """Raise ``ValueError`` when ``values`` is not a legal outcome for this game."""
         seq = list(values)
         if len(seq) != self.positions:
             raise ValueError(f"{self.key}: expected {self.positions} values, got {len(seq)}")
-        for v in seq:
+        for i, v in enumerate(seq):
+            if self.family == "sections" and (
+                isinstance(v, bool) or not isinstance(v, Integral) or v not in self.slot_values(i)
+            ):
+                raise ValueError(f"{self.key}: invalid integer or outside section {i + 1}")
             if not (self.value_min <= v <= self.value_max):
                 raise ValueError(
                     f"{self.key}: value {v} outside [{self.value_min}, {self.value_max}]"
@@ -143,7 +171,7 @@ class GameGeometry:
         return True
 
     def column_names(self) -> list[str]:
-        prefix = "n" if self.family == "select" else "d"
+        prefix = "n" if self.family != "digits" else "d"
         return [f"{prefix}{i}" for i in range(1, self.positions + 1)]
 
     def bonus_column_names(self) -> list[str]:
@@ -196,7 +224,7 @@ GEOMETRIES: dict[str, GameGeometry] = {
     ),
     "bingo5": GameGeometry(
         key="bingo5",
-        family="select",
+        family="sections",
         positions=8,
         value_min=1,
         value_max=40,

@@ -99,6 +99,11 @@ def game_geometry_preset(game_id: str) -> tuple[GameGeometry, tuple[str, ...]]:
 
 
 def _validate_history(request: Chronos2RequestV2) -> None:
+    sections = request.game_geometry.game_id.lower() == "bingo5"
+    if sections:
+        preset, columns = game_geometry_preset("bingo5")
+        if request.game_geometry != preset or tuple(request.position_columns) != columns:
+            raise ValueError("noncanonical Bingo5 geometry")
     previous_draw: int | None = None
     previous_date: datetime | None = None
     seen_draws: set[int] = set()
@@ -132,6 +137,8 @@ def _validate_history(request: Chronos2RequestV2) -> None:
                 raise ValueError(f"history row {index} {name!r} is not numeric") from exc
             if not math.isfinite(value):
                 raise ValueError(f"history row {index} {name!r} is not finite")
+            if sections and (isinstance(row[name], bool) or not value.is_integer()):
+                raise ValueError("invalid Bingo5 integer")
             value_range = request.game_geometry.position_ranges.get(name)
             lower = value_range.minimum if value_range else request.game_geometry.candidate_min
             upper = value_range.maximum if value_range else request.game_geometry.candidate_max

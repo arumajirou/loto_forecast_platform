@@ -26,6 +26,7 @@ from loto.data.lotteries import LotterySpec, get_lottery_spec, select_lottery_sp
 from loto.data.parser import parse_file
 from loto.features.legacy import make_draw_features, make_occurrence_features
 from loto.features.pipeline import build_candidate_features
+from loto.game.geometry import geometry_for
 
 
 def _append_event(path: Path, event: Mapping[str, Any]) -> None:
@@ -48,21 +49,45 @@ def _quality_report(frame: pd.DataFrame, spec: LotterySpec) -> dict[str, Any]:
     )
     if date_invalid:
         issues.append(f"invalid_draw_date:{date_invalid}")
-    number_columns = [c for c in frame.columns if c.startswith("n") and c[1:].isdigit()]
+    prefix = "d" if spec.kind == "numbers" else "n"
+    count = spec.digits_count if spec.kind == "numbers" else spec.main_count
+    expected_columns = [f"{prefix}{i}" for i in range(1, (count or 0) + 1)]
+    position_columns = [
+        c for c in frame.columns if isinstance(c, str) and c[:1] in {"n", "d"} and c[1:].isdigit()
+    ]
+    if not expected_columns or position_columns != expected_columns:
+        issues.append("invalid_result_columns")
+    number_columns = [c for c in expected_columns if position_columns.count(c) == 1]
     range_violations = 0
     missing_numbers = 0
+    non_integer_numbers = 0
+    section_violations = 0
+    geometry = geometry_for(spec.key) if spec.kind == "bingo5" else None
     for col in number_columns:
-        values = pd.to_numeric(frame[col], errors="coerce")
+        raw = frame[col]
+        values = pd.to_numeric(raw, errors="coerce")
         missing_numbers += int(values.isna().sum())
         range_violations += int(
             ((values < spec.number_min) | (values > spec.number_max)).fillna(False).sum()
         )
+        non_integer_numbers += int((values.notna() & values.mod(1).ne(0)).sum())
+        if geometry is not None:
+            domain = geometry.slot_values(expected_columns.index(col))
+            section_violations += int(
+                ((values < domain.start) | (values >= domain.stop)).fillna(False).sum()
+            )
+        if pd.api.types.is_bool_dtype(raw.dtype):
+            non_integer_numbers += int(raw.notna().sum())
     if missing_numbers:
         issues.append(f"missing_numbers:{missing_numbers}")
     if range_violations:
         issues.append(f"number_range_violations:{range_violations}")
+    if non_integer_numbers:
+        issues.append(f"non_integer_numbers:{non_integer_numbers}")
+    if section_violations:
+        issues.append(f"bingo5_section_violations:{section_violations}")
     unordered_rows = 0
-    if spec.kind == "lotto" and number_columns:
+    if spec.kind == "lotto" and number_columns == expected_columns:
         ordered = frame[number_columns].apply(pd.to_numeric, errors="coerce")
         unordered_rows = int((ordered.diff(axis=1).iloc[:, 1:] <= 0).any(axis=1).sum())
         if unordered_rows:
@@ -75,6 +100,7 @@ def _quality_report(frame: pd.DataFrame, spec: LotterySpec) -> dict[str, Any]:
         "duplicate_draws": duplicate_draws,
         "invalid_draw_dates": date_invalid,
         "missing_numbers": missing_numbers,
+        "non_integer_numbers": non_integer_numbers,
         "range_violations": range_violations,
         "unordered_rows": unordered_rows,
         "issues": issues,
@@ -210,11 +236,13 @@ def acquire_and_build(
 
     def parse_stage():
         normalized, parse_meta = parse_file(raw_path, spec)
-        normalized_path = atomic_write_frame_csv(normalized, normalized_dir / f"{game}.csv")
         quality = _quality_report(normalized, spec)
-        atomic_write_json(normalized_dir / f"{game}.quality.json", quality)
         if quality["status"] != "PASS":
+            failure_path = manifest_dir / f"parse_validate.quality.{uuid.uuid4().hex}.failed.json"
+            atomic_write_json(failure_path, {**quality, "run_id": run_id, "game": game})
             raise ValueError("normalized data quality failed: " + ",".join(quality["issues"]))
+        normalized_path = atomic_write_frame_csv(normalized, normalized_dir / f"{game}.csv")
+        atomic_write_json(normalized_dir / f"{game}.quality.json", quality)
         return (
             (normalized, parse_meta, normalized_path, quality),
             [artifact_descriptor(raw_path, role="raw")],

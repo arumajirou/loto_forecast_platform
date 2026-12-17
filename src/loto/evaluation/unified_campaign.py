@@ -183,10 +183,17 @@ def _normalise_development(frame: pd.DataFrame, geometry: GameGeometry) -> pd.Da
         np.arange(len(data), dtype=int) * 7, unit="D"
     )
     for column in columns:
+        if (
+            geometry.family == "sections"
+            and data[column].map(lambda v: isinstance(v, (bool, np.bool_))).any()
+        ):
+            raise ValueError("boolean target")
         data[column] = pd.to_numeric(data[column], errors="raise")
         if not np.isfinite(data[column].to_numpy(dtype=float)).all():
             raise ValueError(f"{geometry.key}: non-finite target values in {column}")
     for row in data[columns].itertuples(index=False, name=None):
+        if any(value != int(value) for value in row):
+            raise ValueError("fractional target")
         geometry.validate_outcome(tuple(int(value) for value in row))
     return data
 
@@ -308,6 +315,15 @@ def _prepare_game(
 
 def _legalise(values: np.ndarray, geometry: GameGeometry) -> np.ndarray:
     row = np.clip(np.rint(np.asarray(values, dtype=float)), geometry.value_min, geometry.value_max)
+    if geometry.family == "sections":
+        if row.shape != (geometry.positions,) or not np.isfinite(values).all():
+            raise ValueError("invalid section forecast")
+        return np.array(
+            [
+                int(np.clip(v, geometry.slot_values(i)[0], geometry.slot_values(i)[-1]))
+                for i, v in enumerate(row)
+            ]
+        )
     if not geometry.ascending:
         return row.astype(int)
     row = np.sort(row)
@@ -345,7 +361,11 @@ def _baseline_prediction(
     if baseline_id == "random":
         rng = np.random.default_rng(seed * 1_000_003 + target_index)
         universe = np.arange(geometry.value_min, geometry.value_max + 1)
-        if geometry.family == "select":
+        if geometry.family == "sections":
+            pred = np.array(
+                [int(rng.choice(geometry.slot_values(i))) for i in range(geometry.positions)]
+            )
+        elif geometry.family == "select":
             pred = np.sort(rng.choice(universe, size=geometry.positions, replace=False))
         else:
             pred = rng.choice(universe, size=geometry.positions, replace=True)
@@ -386,13 +406,12 @@ def _slot_candidate_rows(
 
     columns = geometry.column_names()
     matrix = history[columns].to_numpy(dtype=int)
-    candidate_values = np.arange(geometry.value_min, geometry.value_max + 1, dtype=int)
     target_indexes = [len(matrix)] if query_only else list(range(len(matrix)))
     rows: list[dict[str, Any]] = []
     for idx in target_indexes:
         for slot in range(geometry.positions):
             slot_history = matrix[:idx, slot]
-            for candidate in candidate_values:
+            for candidate in geometry.slot_values(slot):
                 row: dict[str, Any] = {
                     "draw_no": idx + 1,
                     "candidate_number": int(candidate),
@@ -451,14 +470,18 @@ def _decode_candidate_probability_matrix(
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Decode the slot-conditioned binary candidate surface without inventing worker PMFs."""
     adapter_id = "row-normalized-slot-binary-probability-v1"
-    if geometry.family == "select":
+    if geometry.family != "digits":
         values = decode_select_distribution(
             matrix,
             geometry,
             objective=DecodeObjective.WITHIN_TAU,
             tau=tau,
         )
-        decoder_id = "within-tau-constrained-dp-v1"
+        decoder_id = (
+            "within-tau-sections-v1"
+            if geometry.family == "sections"
+            else "within-tau-constrained-dp-v1"
+        )
     else:
         values = decode_digit_distribution(
             matrix,
@@ -504,12 +527,12 @@ def _model_prediction(
         runtime = RuntimeModel(spec, seed=seed).fit_candidate(train)
         result = runtime.predict_candidate(query)
         probabilities = np.asarray(result.candidate_probabilities, dtype=float)
-        expected = geometry.positions * geometry.universe_size
+        expected = geometry.positions * geometry.slot_width
         if probabilities.shape != (expected,) or not np.isfinite(probabilities).all():
             raise ValueError(
                 f"candidate probabilities must have shape ({expected},), got {probabilities.shape}"
             )
-        matrix = probabilities.reshape(geometry.positions, geometry.universe_size)
+        matrix = probabilities.reshape(geometry.positions, geometry.slot_width)
         pred, decoder_metadata = _decode_candidate_probability_matrix(
             matrix,
             geometry,
@@ -837,7 +860,7 @@ def _evaluate_candidate(
                 protocol_hash=prepared.protocol.protocol_hash,
             )
         except _NotRoutable as exc:
-            status: Status = "NON_STANDALONE_METHOD" if task == "reconciliation" else "NOT_ROUTABLE"
+            status = "NON_STANDALONE_METHOD" if task == "reconciliation" else "NOT_ROUTABLE"
             return _result_from_failure(
                 game=prepared.geometry.key,
                 candidate_id=candidate_id,

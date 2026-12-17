@@ -222,6 +222,13 @@ def _legalise(prediction: np.ndarray, geometry: GameGeometry) -> np.ndarray:
     out = np.clip(
         np.rint(np.asarray(prediction, dtype=float)), geometry.value_min, geometry.value_max
     )
+    if geometry.family == "sections":
+        if out.ndim != 2 or out.shape[1] != geometry.positions or not np.isfinite(prediction).all():
+            raise ValueError("invalid section forecast")
+        for i in range(geometry.positions):
+            domain = geometry.slot_values(i)
+            out[:, i] = np.clip(out[:, i], domain[0], domain[-1])
+        return out
     if not geometry.ascending:
         return out
     fixed = np.empty_like(out)

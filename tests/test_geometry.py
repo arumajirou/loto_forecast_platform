@@ -18,7 +18,7 @@ def test_all_six_games_present():
         ("mini", 5, 1, 31, "select"),
         ("loto6", 6, 1, 43, "select"),
         ("loto7", 7, 1, 37, "select"),
-        ("bingo5", 8, 1, 40, "select"),
+        ("bingo5", 8, 1, 40, "sections"),
         ("numbers3", 3, 0, 9, "digits"),
         ("numbers4", 4, 0, 9, "digits"),
     ],

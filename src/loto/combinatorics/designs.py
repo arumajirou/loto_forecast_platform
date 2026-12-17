@@ -74,6 +74,8 @@ def _legal(geometry: GameGeometry, values: Sequence[int]) -> bool:
 
 def _cell_centres(geometry: GameGeometry, tolerance: int, offset: int) -> list[int]:
     """Representative values, spaced ``2*tolerance+1`` apart, starting at ``offset``."""
+    if tolerance < 0:
+        raise ValueError("negative tolerance")
     span = 2 * tolerance + 1
     start = geometry.value_min + offset + tolerance
     centres = []
@@ -92,13 +94,21 @@ def lattice_pool(
     """Tickets whose values sit on cell centres, in combination order.
 
     Deterministic and data-free. Enumeration is lazy and truncated at ``limit`` so this
-    is safe to call on bingo5 (7.69e7 outcomes) without exhausting memory.
+    is safe to call on bingo5 (390625 outcomes) without exhausting memory.
     """
     geometry = geometry_for(game)
     centres = _cell_centres(geometry, tolerance, offset)
     pool: list[tuple[int, ...]] = []
     if geometry.family == "select":
         source: Iterator[tuple[int, ...]] = itertools.combinations(centres, geometry.positions)
+    elif geometry.family == "sections":
+        source = itertools.product(
+            *[
+                tuple(geometry.slot_values(i)[offset + tolerance :: 2 * tolerance + 1])
+                or (geometry.slot_values(i)[geometry.slot_width // 2],)
+                for i in range(geometry.positions)
+            ]
+        )
     else:
         source = itertools.product(centres, repeat=geometry.positions)
     for candidate in source:
@@ -126,6 +136,8 @@ def offset_lattice_pool(
     """
     geometry = geometry_for(game)
     span = 2 * tolerance + 1
+    if tolerance < 0:
+        raise ValueError("negative tolerance")
     n_offsets = span if max_offsets is None else min(span, max_offsets)
     per_offset = [
         lattice_pool(game, tolerance=tolerance, limit=limit, offset=off)[0]
@@ -165,7 +177,7 @@ def multiplicity_augmented_pool(
     in proportion to how much of the outcome space they represent.
     """
     geometry = geometry_for(game)
-    if geometry.family == "digits":
+    if geometry.family != "select":
         # digit games allow repetition, so the lattice already covers everything
         pool, _ = offset_lattice_pool(game, tolerance=tolerance, limit=limit)
         spec = PoolSpec(
@@ -174,7 +186,7 @@ def multiplicity_augmented_pool(
             tolerance=tolerance,
             n_tickets=len(pool),
             seed=seed,
-            parameters={"clustered_fraction": 0.0, "reason": "digits allow repetition"},
+            parameters={"clustered_fraction": 0.0, "reason": "independent slots"},
         )
         return pool, spec
 
@@ -240,7 +252,7 @@ def random_legal_pool(
         if geometry.family == "select":
             ticket = tuple(sorted(rng.sample(list(geometry.values), geometry.positions)))
         else:
-            ticket = tuple(rng.choice(list(geometry.values)) for _ in range(geometry.positions))
+            ticket = tuple(rng.choice(geometry.slot_values(i)) for i in range(geometry.positions))
         if ticket in seen:
             continue
         seen.add(ticket)
