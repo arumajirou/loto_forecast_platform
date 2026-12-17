@@ -18,12 +18,30 @@ class ExogenousPayload:
     static_df: pd.DataFrame | None
 
 
+def _context_with_history_features(inp: ForecastInput) -> pd.DataFrame:
+    history = inp.history.copy()
+    if inp.historical_exogenous is not None:
+        features = inp.historical_exogenous
+        if not history.index.equals(features.index):
+            raise ValueError("historical exogenous index mismatch")
+        if set(history.columns).intersection(features.columns):
+            raise ValueError("historical feature collides with context column")
+        for name in features.columns:
+            history[name] = features[name].to_numpy(copy=True)
+    return history
+
+
 def neuralforecast_payload(inp: ForecastInput) -> ExogenousPayload:
     hist = tuple(() if inp.historical_exogenous is None else inp.historical_exogenous.columns)
     futr = tuple(() if inp.future_exogenous is None else inp.future_exogenous.columns)
     stat = tuple(() if inp.static_exogenous is None else inp.static_exogenous.columns)
     return ExogenousPayload(
-        hist, futr, stat, inp.history, inp.future_exogenous, inp.static_exogenous
+        hist,
+        futr,
+        stat,
+        _context_with_history_features(inp),
+        inp.future_exogenous,
+        inp.static_exogenous,
     )
 
 
@@ -45,7 +63,7 @@ def mlforecast_predict_kwargs(inp: ForecastInput) -> dict[str, Any]:
 
 def chronos2_predict_kwargs(inp: ForecastInput) -> dict[str, Any]:
     return {
-        "context_df": inp.history,
+        "context_df": _context_with_history_features(inp),
         "future_df": inp.future_exogenous,
         "prediction_length": 1,
     }
