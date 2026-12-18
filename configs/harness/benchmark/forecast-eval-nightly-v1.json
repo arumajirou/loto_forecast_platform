@@ -1,0 +1,23 @@
+{
+  "schema_version": "loto.benchmark.profile.v1",
+  "profile_id": "forecast-eval-nightly-v1",
+  "description": "Nightly robustness profile: all three lanes, multi-seed sampling for stochastic tasks, resumable, generous budgets, fail-fast disabled.",
+  "budgets": {
+    "wall_clock_seconds": 28800.0,
+    "generated_token_limit": 200000,
+    "per_task_timeout_seconds": 120.0,
+    "max_tool_calls_per_task": 4,
+    "infra_retry_limit": 2
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_tokens_cap": 1024,
+    "stop": []
+  },
+  "seeds": [0, 1, 2],
+  "lanes": ["MODEL_ONLY", "HARNESS_ONLY", "END_TO_END"],
+  "fail_fast": false,
+  "task_manifest_path": "forecast-eval-nightly-v1.tasks.json",
+  "task_manifest_sha256": null
+}
