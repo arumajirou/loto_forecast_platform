@@ -106,13 +106,13 @@ jobs:
 
           torch = next(
               p for p in packages
-              if p.get("name") == "torch" and p.get("version") == "2.9.1"
+              if p.get("name") == "torch" and p.get("version") == "2.15.0"
           )
           triton_edges = [
               d for d in torch.get("dependencies", [])
               if d.get("name") == "triton"
           ]
-          expected_marker = "platform_machine == 'x86_64' and sys_platform == 'linux'"
+          expected_marker = "sys_platform == 'linux'"
           assert len(triton_edges) == 1, triton_edges
           assert triton_edges[0].get("marker") == expected_marker, triton_edges
 
