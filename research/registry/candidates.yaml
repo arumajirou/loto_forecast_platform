@@ -1,0 +1,88 @@
+# Research candidate register (研究候補台帳) for program 005.
+# Facts gathered 2026-12-21 from Hugging Face model cards and PyPI; revisions are NOT pinned here
+# (pins go through specs/004-tsfm-revision-pins via a reviewed network read). Re-verify before design.
+# decision: ADOPT_P0 | ADOPT_LATER | REJECT | PRESENT (already in repo)
+schema_version: 1
+as_of: 2026-12-21
+candidates:
+  - id: chronos-3-base
+    kind: ts-foundation
+    hub_id: amazon/chronos-3-base
+    package: chronos-forecasting>=3.0
+    params: 473M
+    license: Apache-2.0
+    license_class: commercial
+    context: 32768
+    output: 103 quantiles
+    decision: ADOPT_P0
+    spec: "006"
+    note: large (1.5B) is an extra verification slot only (Q10)
+  - id: timesfm-3.0
+    kind: ts-foundation
+    package: timesfm 3.0.2
+    params: 331M
+    license_class: research-only
+    decision: ADOPT_P0
+    spec: "007"
+    note: existing TimesFM-2.x providers stay unchanged (Q11)
+  - id: timestral-209m
+    kind: ts-foundation
+    params: 209M
+    license: modified MIT
+    license_class: unverified   # read the license text before design
+    install: not on PyPI; source must be resolved before design
+    decision: ADOPT_P0
+    spec: "008"
+  - id: tabpfn-3.5
+    kind: tabular
+    package: tabpfn 10.5.0
+    limits: 1M rows / 6000 features
+    license_class: research-only
+    decision: ADOPT_P0
+    spec: "009"
+  - id: kumo-tabular
+    kind: tabular
+    package: structured-data-models 0.4.0
+    license: OpenMDW
+    license_class: commercial
+    limits: 10 classes per pass
+    decision: ADOPT_P0
+    spec: "010"
+  - id: toto-2.0
+    kind: ts-foundation
+    decision: PRESENT
+    note: environments/toto2-4m-py312
+  - id: tirex-2
+    kind: ts-foundation
+    decision: PRESENT
+    note: environments/tirex2-supported-py312
+  - id: google-tabfm
+    kind: tabular
+    decision: ADOPT_LATER
+    note: re-evaluate after G2
+  - id: exaone-tabular
+    kind: tabular
+    decision: ADOPT_LATER
+  - id: timeh2o
+    kind: ts-foundation
+    license_class: gated
+    decision: ADOPT_LATER
+    note: gated access; needs owner decision on terms
+  - id: causilo-1.5
+    kind: causal
+    decision: ADOPT_LATER
+methods:
+  - id: quantile-to-pmf
+    decision: ADOPT_P0
+    spec: "011"
+  - id: retrieval-augmented-forecasting
+    decision: ADOPT_P0
+    spec: "012"
+    note: with validity gate (Q14)
+  - id: negative-controls-shuffled-uniform
+    decision: ADOPT_P0
+    spec: "013"
+  - id: autoresearch-loop
+    decision: ADOPT_P0
+    phase: P3
+    note: fixed budget, one editable file, keep/revert (Q42-Q47)

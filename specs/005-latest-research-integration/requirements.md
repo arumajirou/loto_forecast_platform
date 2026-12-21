@@ -7,6 +7,7 @@ PROPOSED (requirements confirmed by the owner on 2026-12-21; implementation not 
 - Plan: "最新研究の追加実装計画とSDD/TDD開発体系" (Claude Doc, 2026-12-21)
 - Requirements interview: grilling-style question sheet Q1–Q48, all recommended answers adopted on 2026-12-21
 - Governing rules: `AGENTS.md` v4.8. Where this file and AGENTS.md differ, AGENTS.md wins.
+- PM document set (15 documents) and methodology gap audit: `pm/README.md`.
 
 ## 1. Goal
 Raise the accuracy with which the platform can *test whether draws are predictable* by adding

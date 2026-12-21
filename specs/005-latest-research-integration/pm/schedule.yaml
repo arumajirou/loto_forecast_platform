@@ -1,0 +1,163 @@
+# WBS / 工程管理表 (detail). Baseline phases and gates: ../roadmap.yaml.
+# Dates are planning estimates (Q4). Status uses the 7 AGENTS.md statuses only.
+# Update weekly from each spec's tasks.yaml; record slips in `slips`, never move dates silently.
+program: 005-latest-research-integration
+as_of: 2026-12-21
+calendar: Asia/Tokyo
+work_packages:
+  - id: WP-00
+    name: program docs (requirements, roadmap, risks, templates, skills, PM set, gap audit)
+    phase: P0
+    owner: claude
+    start: 2026-12-21
+    end: 2026-12-22
+    status: EXECUTED
+    pr: 449
+  - id: WP-01
+    name: "spec 006 Chronos-3: RED tests (T-0601)"
+    phase: P0
+    owner: claude
+    start: 2026-12-21
+    end: 2026-12-21
+    status: EXECUTED
+    pr: 449
+  - id: WP-02
+    name: "spec 006: env (T-0602) + HF SHA resolution (T-0606)"
+    phase: P0
+    owner: claude
+    start: 2026-12-22
+    end: 2026-12-23
+    status: PROPOSED
+    depends_on: [WP-01]
+  - id: WP-03
+    name: "spec 006: local-LLM pilot T-0603..T-0605 (G0 evidence)"
+    phase: P0
+    owner: local-llm
+    start: 2026-12-23
+    end: 2026-12-27
+    status: PROPOSED
+    depends_on: [WP-01]
+  - id: WP-04
+    name: LLM unload step for GPU supervisor (NFR-07)
+    phase: P0
+    owner: claude
+    start: 2026-12-24
+    end: 2026-12-27
+    status: PROPOSED
+  - id: WP-05
+    name: "quality gates G-1/G-2/G-5 (spec 014, if approved)"
+    phase: P0
+    owner: claude
+    start: 2026-12-24
+    end: 2026-12-28
+    status: PROPOSED
+    note: proposal from pm/methodology-gap-audit.md; needs spec-confirmation approval
+  - id: G0
+    name: "gate G0: local LLM completes one task card"
+    phase: P0
+    owner: human
+    date: 2026-12-28
+    status: PROPOSED
+    depends_on: [WP-03]
+  - id: WP-06
+    name: "spec 006: GPU smoke (T-0607) + review (T-0608)"
+    phase: P1
+    owner: human
+    start: 2026-12-29
+    end: 2026-12-30
+    status: PROPOSED
+    depends_on: [WP-02, WP-03, WP-04]
+  - id: WP-07
+    name: spec 007 TimesFM-3.0 (spec → RED → GREEN → GPU smoke)
+    phase: P1
+    owner: claude+local-llm
+    start: 2026-12-29
+    end: 2027-01-04
+    status: PROPOSED
+    depends_on: [G0]
+  - id: WP-08
+    name: spec 008 Timestral (install source first)
+    phase: P1
+    owner: claude+local-llm
+    start: 2027-01-02
+    end: 2027-01-08
+    status: PROPOSED
+    depends_on: [G0]
+  - id: WP-09
+    name: spec 011 PMF layer (with Hypothesis properties)
+    phase: P1
+    owner: claude+local-llm
+    start: 2026-12-29
+    end: 2027-01-04
+    status: PROPOSED
+    depends_on: [G0]
+  - id: WP-10
+    name: spec 013 negative controls + EVALUATION_PROTOCOL metric text (Q48)
+    phase: P1
+    owner: claude+local-llm
+    start: 2027-01-04
+    end: 2027-01-10
+    status: PROPOSED
+    depends_on: [WP-09]
+  - id: G1
+    name: "gate G1: runtime certification of P1 models + both negative controls run"
+    phase: P1
+    owner: human
+    date: 2027-01-11
+    status: PROPOSED
+    depends_on: [WP-06, WP-07, WP-08, WP-10]
+  - id: WP-11
+    name: spec 009 TabPFN-3.5
+    phase: P2
+    owner: claude+local-llm
+    start: 2027-01-12
+    end: 2027-01-18
+    status: PROPOSED
+    depends_on: [G1]
+  - id: WP-12
+    name: spec 010 Kumo-Tabular
+    phase: P2
+    owner: claude+local-llm
+    start: 2027-01-12
+    end: 2027-01-18
+    status: PROPOSED
+    depends_on: [G1]
+  - id: WP-13
+    name: spec 012 RAF gate
+    phase: P2
+    owner: claude+local-llm
+    start: 2027-01-15
+    end: 2027-01-22
+    status: PROPOSED
+    depends_on: [G1, WP-09]
+  - id: WP-14
+    name: six-game OOF evaluation + Judge decisions with Holm
+    phase: P2
+    owner: claude-reviewer
+    start: 2027-01-20
+    end: 2027-01-25
+    status: PROPOSED
+    depends_on: [WP-11, WP-12, WP-13]
+  - id: G2
+    name: "gate G2: Judge decision recorded for each P0 model"
+    phase: P2
+    owner: human
+    date: 2027-01-25
+    status: PROPOSED
+    depends_on: [WP-14]
+  - id: WP-15
+    name: autonomous research loop (strategy.py only, 10 min/experiment)
+    phase: P3
+    owner: local-llm
+    start: 2027-01-26
+    end: 2027-02-06
+    status: PROPOSED
+    depends_on: [G2]
+  - id: G3
+    name: "gate G3: research-cycle report incl. local-LLM first-try pass rate"
+    phase: P3
+    owner: human
+    date: 2027-02-08
+    status: PROPOSED
+    depends_on: [WP-15]
+slips: []
