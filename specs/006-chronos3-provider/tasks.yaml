@@ -3,10 +3,13 @@ tasks:
   - id: T-0601
     title: Write failing provider and runner tests (RED)
     owner: claude
-    status: PROPOSED
+    status: EXECUTED
     depends_on: []
     paths: [tests/models/providers/test_chronos3_provider.py, tests/scripts/test_run_chronos_3_provider.py]
-    test_hash: ""
+    test_hash:
+      tests/models/providers/test_chronos3_provider.py: sha256:fad9e42459434025df60b30e747b01c2259c53f179a4266e6c84838fa7169da8
+      tests/scripts/test_run_chronos_3_provider.py: sha256:60881221df7bfb854f5b54d62544a8548cc179e246944bad47fba39780f98294
+    evidence: "RED 2026-12-21: 1 failed, 38 errors (module/runner missing); scratch reference impl 39 passed, discarded"
   - id: T-0602
     title: Isolated environment environments/chronos3-py313
     owner: claude

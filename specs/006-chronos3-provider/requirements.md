@@ -22,8 +22,8 @@ The existing `ChronosProvider` (Chronos-Bolt, T5, Chronos-2) SHALL NOT be modifi
 | REQ-007 | WHEN the runner returns a non-OK status, THE Chronos3Provider SHALL raise FoundationProviderError carrying that status and message. | test_runner_error_propagates |
 | REQ-008 | WHEN the runner produces no response file, THE Chronos3Provider SHALL raise FoundationProviderError with status `PROVIDER_EXECUTION_FAILED` including the return code. | test_missing_response_fails |
 | REQ-009 | THE runner SHALL reject requests whose model_id, repo_id or revision differ from its constants, or whose local_files_only is not true, by writing a response with a non-OK status and exiting 0. | test_runner_rejects_unsupported_request |
-| REQ-010 | THE runner SHALL call Chronos3Pipeline.predict_quantiles with prediction_length 1, the fixed QUANTILE_LEVELS, seed 42 and context_length 2048, and SHALL accept a pipeline factory argument so tests run without weights or GPU. | test_runner_uses_fixed_parameters |
-| REQ-011 | THE runner response SHALL include device, peak_vram_bytes (0 on CPU), weight_sha256 and config_sha256. | test_runner_response_fields |
+| REQ-010 | THE runner SHALL call Chronos3Pipeline.predict_quantiles with prediction_length 1 and the fixed QUANTILE_LEVELS on the last 2048 draws, SHALL reject a request whose seed, prediction_length, context_length or batch_size differ from the fixed values with `INVALID_REQUEST`, and SHALL accept a pipeline factory argument so tests run without weights or GPU. | test_runner_uses_fixed_parameters, test_runner_rejects_non_fixed_parameters |
+| REQ-011 | THE runner response SHALL include device, peak_vram_bytes (0 on CPU), weight_sha256 and config_sha256; WHEN snapshot files are missing or differ from pinned hashes, THE runner SHALL return `MODEL_WEIGHTS_MISSING` without loading the pipeline. | test_runner_response_fields, test_runner_rejects_missing_snapshot_files, test_runner_rejects_pinned_hash_mismatch |
 | REQ-012 | Existing Chronos tests SHALL still pass unchanged. | existing suite |
 
 ## Non-functional
