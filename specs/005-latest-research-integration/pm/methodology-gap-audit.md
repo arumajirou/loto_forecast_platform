@@ -1,6 +1,8 @@
 # Methodology gap audit (program 005)
 
-- Status: PROPOSED (audit result; recommendations need owner approval before work starts)
+- Status: PROPOSED (audit result). Owner approved G-1..G-5 on 2026-12-21: G-1 and the judge rule are in place,
+  G-2/G-5 tools are RED-tested in spec 014, G-4 is spec 015, G-3 lands with specs 011/013.
+  Item 18 fixed: `docs/EVALUATION_PROTOCOL.md` now names Hit@±1 primary.
 - Audited revision: branch `docs/latest-research-sdd-v1` on top of `origin/main` cfdc82c, 2026-12-21
 - Method: read the source tree, CI workflows and docs at that revision. Every row cites a path.
   "未実装" means no matching code, config or test was found by the searches listed in §5.
@@ -43,7 +45,7 @@ Top 5 additions (recommended order; see §3):
 | 15 | GitOps | 実装済み | AGENTS.md v4.8 "Git is the source of truth"; `docs/unified-platform/REMOTE_FIRST.md` | — | Keep | — |
 | 16 | Trunk-Based | 部分的 | 1 spec = 1 Draft PR (decided); long-lived Draft PRs #428–#442 | Long-lived branches increase merge risk | Keep 1 spec = 1 PR, but merge each spec PR within its phase window (schedule.yaml) | 低 |
 | 17 | AI-Assisted / Agentic | 部分的 | Harness loop: `src/loto/harness/loop/{controller,budget,resume,scheduler,state,workspace}.py`; skills `.claude/skills/forecast-*`; task cards in spec 006 | Local-LLM first-pass success rate and repair count are not collected | Record per task in the ledger (G-5); report weekly (pm/progress-report.md) | 高 |
-| 18 | Evaluation-Driven | 実装済み | `docs/EVALUATION_PROTOCOL.md`; Holm in 8 source files; Diebold-Mariano/bootstrap in 34; negative controls in 15; prediction lock/seal in 125 | `EVALUATION_PROTOCOL.md` still names mean Hits@7 as primary; Q48 decided Hit@±1 primary | Update the protocol text in spec 013 (doc-only change, needs approval because it is a protocol document) | 高 |
+| 18 | Evaluation-Driven | 実装済み | `docs/EVALUATION_PROTOCOL.md`; Holm in 8 source files; Diebold-Mariano/bootstrap in 34; negative controls in 15; prediction lock/seal in 125 | (fixed 2026-12-21) protocol item 5 now names Hit@±1 primary, Hits@7 + calibration as secondary | Done | — |
 | 19 | Independent Judge | 部分的 | `src/loto/harness/loop/judge_evidence.py` checks evidence content and actor identity; its docstring says it does not verify OS isolation, authentication or the 48-item policy | Judge model is not separated from implementer by rule | Rule: Judge runs on a different model than the implementer (e.g. implementer Qwen3-Coder-30B-A3B, judge Claude or Qwen3.6-27B) and reads only test output + diff + spec (G-5) | 高 |
 | 20 | Evidence-Driven | 部分的 | Many campaign-specific ledgers (`src/loto/*_campaign/*registry*`, `approval_authorization.py`); `evidence/` holds only `ci/` | No single per-task ledger for program 005 | `evidence/ledger.jsonl` with the schema in `pm/ledger-schema.md` (G-5) | 高 |
 | 21 | Observability-Driven | 実装済み | OpenTelemetry in 9 files; MLflow in 29; `src/loto/harness/telemetry` | Stall detection for the autonomous loop is not specified | Add stall rule to P3 loop spec: no ledger line for 15 min → BLOCKED | 中 |
@@ -65,6 +67,14 @@ These are proposals. They become specs only after owner approval (spec-confirmat
 | G-3 | Property tests | Hypothesis properties for PMF, decoding legality, quantile monotonicity | claude | specs 011, 013 | inside 011 / 013 |
 | G-4 | Mutation testing | mutmut config scoped to new modules; manual/nightly; score in ledger | claude | G-2; dependency approval | 015-mutation-testing |
 | G-5 | Judge + ledger | Judge-model separation rule, `evidence/ledger.jsonl` append script, first-pass success metric | claude | — | 014-quality-gates |
+
+### Finding raised by G-1 (needs an owner decision)
+pip-audit on `uv.lock` (2026-12-21) reports 190 advisories (171 unique) in 23 packages, e.g. pillow,
+filelock, gitpython, tornado, transformers, torch, mlflow, aiohttp, cryptography, urllib3. They are frozen in
+`.github/pip-audit-baseline.txt` so CI fails only on new ones. Upgrading is a separate lock change: torch
+2.9.1 and transformers 4.57.6 are pinned for runtime certification, so a bulk upgrade can break certified
+providers. Recommended: upgrade the low-risk libraries (pillow, filelock, urllib3, certifi, tornado,
+aiohttp, gitpython, cryptography, sqlparse, werkzeug) in one PR, and torch/transformers only with re-certification.
 
 ## 4. Fit with the pasted 2026 comparison
 

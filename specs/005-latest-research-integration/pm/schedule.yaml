@@ -45,13 +45,13 @@ work_packages:
     end: 2026-12-27
     status: PROPOSED
   - id: WP-05
-    name: "quality gates G-1/G-2/G-5 (spec 014, if approved)"
+    name: "quality gates G-1/G-2/G-5 (spec 014) + mutation testing G-4 (spec 015)"
     phase: P0
-    owner: claude
-    start: 2026-12-24
+    owner: claude+local-llm
+    start: 2026-12-21
     end: 2026-12-28
-    status: PROPOSED
-    note: proposal from pm/methodology-gap-audit.md; needs spec-confirmation approval
+    status: EXECUTION_PENDING
+    note: owner approved 2026-12-21; G-1 CI steps and RED tests done, T-1403/T-1404 for the local LLM
   - id: G0
     name: "gate G0: local LLM completes one task card"
     phase: P0

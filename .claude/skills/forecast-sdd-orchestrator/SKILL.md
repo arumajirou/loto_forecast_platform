@@ -32,3 +32,10 @@ RTX 5070 Ti 16 GB, peak VRAM <= 14 GB, LLM unloaded before GPU runs, one environ
 (Python 3.13), HF revisions pinned via specs/004-tsfm-revision-pins, license class recorded.
 Hit@±1 primary; Hits@7 and calibration non-inferiority always reported; Holm correction; shuffled and
 uniform-random negative controls. Statuses: AGENTS.md only. Never mark VERIFIED without a Judge result.
+
+## Independent judge (spec 014, G-5)
+The model that implemented a task never reviews or judges it. Reviewer = a different Claude session or a
+different model (implementer Qwen3-Coder-30B-A3B -> reviewer Claude or Qwen3.6-27B). The reviewer reads only
+the card, the test output, the diff, trace.csv and the ledger; it recomputes test hashes
+(`scripts/sdd/check_spec_trace.py`) and appends a `review` line with `implementer` set
+(`scripts/sdd/ledger.py append`). VERIFIED is valid only when `check_verified` is true.

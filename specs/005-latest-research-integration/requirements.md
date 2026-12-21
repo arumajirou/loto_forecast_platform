@@ -45,7 +45,7 @@ Already present and therefore not re-specified here: `environments/toto2-4m-py31
 `environments/tirex2-supported-py312`.
 
 ## 4. Evaluation requirements
-- Protocol: current `docs/EVALUATION_PROTOCOL.md`, unchanged in this program (Q16).
+- Protocol: current `docs/EVALUATION_PROTOCOL.md`, unchanged in this program (Q16) except item 5, updated on 2026-12-21 to make Hit@±1 primary (Q48, owner approved).
 - Primary metric: Hit@±1 (AGENTS.md). Hits@7 and calibration non-inferiority SHALL always be reported as secondary metrics (Q48).
 - Secondary metrics: MAE, MSE, RMSE, CRPS, PMF log loss (Q17; log loss already exists in `src/loto/evaluation/metrics.py`).
 - Holdout: last 50 draws (`--holdout-size` default 50). Prospective: sealed before the draw, minimum 20, formal 50 evaluations. Periods are not re-cut for new models (Q18).

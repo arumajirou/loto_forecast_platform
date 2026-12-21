@@ -1,0 +1,17 @@
+spec: 015-mutation-testing
+tasks:
+  - id: T-1501
+    title: mutation scope file + run script (scratch smoke on an existing module)
+    owner: claude
+    status: PROPOSED
+    depends_on: []
+  - id: T-1502
+    title: first real mutation run on chronos3.py with ledger line
+    owner: claude
+    status: PROPOSED
+    depends_on: [T-1501, T-0604]
+  - id: T-1503
+    title: mutation score row in weekly progress report
+    owner: claude
+    status: PROPOSED
+    depends_on: [T-1502]

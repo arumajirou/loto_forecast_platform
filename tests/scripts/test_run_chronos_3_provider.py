@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -44,6 +45,8 @@ def runner() -> ModuleType:
     spec = importlib.util.spec_from_file_location("run_chronos_3_provider_under_test", RUNNER_PATH)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    # Registered so dataclasses and pickling inside the module work.
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 

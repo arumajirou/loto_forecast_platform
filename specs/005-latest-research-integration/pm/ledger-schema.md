@@ -20,6 +20,7 @@ research-only licensed models, model weights, `.env` contents.
 | `spec` | str | yes | `006-chronos3-provider` |
 | `task_id` | str | yes | `T-0603` |
 | `kind` | enum | yes | `red`, `green_attempt`, `review`, `runtime_certification`, `evaluation`, `judge`, `gate` |
+| `implementer` | str | review/judge | actor that implemented the task; must differ from `actor` |
 | `actor` | str | yes | `claude`, `local-llm:qwen3-coder-30b-a3b`, `human`, `claude-reviewer` |
 | `base_sha` / `head_sha` | str | yes | 40-hex |
 | `command` | str | yes | exact command run |
@@ -39,4 +40,4 @@ research-only licensed models, model weights, `.env` contents.
 - Status may change in `tasks.yaml` only when a ledger line backs it.
 - VERIFIED requires a `kind: judge` or `kind: review` line by an actor different from the implementer.
 - A rerun gets a new `run_id`; earlier lines are never edited or removed.
-- An append script and a schema check are proposed in gap-audit G-5 (spec 014).
+- Append and validate with `scripts/sdd/ledger.py` (spec 014, T-1404).
