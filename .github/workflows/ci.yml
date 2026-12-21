@@ -168,6 +168,45 @@ jobs:
             --baseline .github/ruff-lint-baseline.json \
             src scripts tests
 
+      # Spec 014 (G-1): secret scan against the reviewed baseline. Entropy plugins are
+      # disabled in the baseline because the repository pins thousands of SHA hashes.
+      # The baseline is copied because detect-secrets-hook may rewrite it in place.
+      - name: Run secret scan baseline gate
+        run: |
+          set -Eeuo pipefail
+          baseline_copy="$RUNNER_TEMP/secrets-baseline-${GITHUB_RUN_ID}.json"
+          cp -- .secrets.baseline "$baseline_copy"
+          git ls-files -z \
+            | xargs -0 -n 200 -P 4 \
+              uvx --from "detect-secrets==1.5.0" detect-secrets-hook \
+                --baseline "$baseline_copy"
+
+      # Spec 014 (G-1): fail only on dependency vulnerabilities not in the baseline.
+      # A missing or invalid report fails closed (exit 2).
+      - name: Run dependency vulnerability baseline gate
+        run: |
+          set -Eeuo pipefail
+          requirements="$RUNNER_TEMP/requirements-audit-${GITHUB_RUN_ID}.txt"
+          report="$RUNNER_TEMP/pip-audit-${GITHUB_RUN_ID}.json"
+          uv export --frozen --no-emit-project --all-extras \
+            --format requirements-txt --no-hashes -o "$requirements" --quiet
+          uvx --from "pip-audit==2.10.1" pip-audit \
+            -r "$requirements" --disable-pip --no-deps \
+            --progress-spinner off -f json -o "$report" || true
+          "$CI_VENV/bin/python" .github/check_pip_audit_baseline.py \
+            --baseline .github/pip-audit-baseline.txt \
+            --audit-json "$report"
+
+      # Spec 014 (G-1): mypy on program-005 modules listed in .github/mypy-scope.txt.
+      - name: Run scoped mypy gate
+        run: |
+          set -Eeuo pipefail
+          mapfile -t scope < <(grep -v -e '^#' -e '^[[:space:]]*$' .github/mypy-scope.txt)
+          for path in "${scope[@]}"; do
+            test -e "$path" || { echo "mypy scope path missing: $path" >&2; exit 1; }
+          done
+          "$CI_VENV/bin/python" -m mypy --follow-imports=silent "${scope[@]}"
+
       - name: Compile Python sources
         run: |
           set -Eeuo pipefail
