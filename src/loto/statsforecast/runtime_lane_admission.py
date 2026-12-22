@@ -193,20 +193,19 @@ def _final(
     }
 
 
-def inspect_target_host_archive(
-    archive: Path | str,
-    *,
-    package_verifier: Callable[[Path], Mapping[str, Any]] | None = None,
-    expected_model_names: Iterable[str] | None = None,
-    expected_negative_model_names: Iterable[str] | None = None,
-    expected_seed: int = 1,
-    expected_commit: str | None = None,
-) -> dict[str, Any]:
-    archive = Path(archive)
+def _resolve_package_verifier(
+    package_verifier: Callable[[Path], Mapping[str, Any]] | None,
+) -> Callable[[Path], Mapping[str, Any]]:
     if package_verifier is None:
         from .runtime_lane_target import verify_target_host_package
 
-        package_verifier = verify_target_host_package
+        return verify_target_host_package
+    return package_verifier
+
+
+def _resolve_expected_model_names(
+    expected_model_names: Iterable[str] | None,
+) -> tuple[str, ...]:
     if expected_model_names is None:
         from .inventory import MODEL_NAMES
 
@@ -214,32 +213,28 @@ def inspect_target_host_archive(
     names = tuple(map(str, expected_model_names))
     if not names or len(names) != len(set(names)):
         raise ValueError("expected model names must be non-empty and unique")
-    negatives = _negative_names(names, expected_negative_model_names)
-    failures: list[str] = []
-    package_report = dict(package_verifier(archive))
-    if package_report.get("status") != "PASS":
-        failures.append(f"outer package verification failed: {package_report.get('failures')}")
-        return _final(archive, package_report, len(names), 0, failures)
+    return names
 
-    try:
-        with zipfile.ZipFile(archive) as bundle:
-            failures.extend(_special_member_failures(bundle))
-            data = {key: _load_json(bundle, suffix) for key, suffix in _REQUIRED_JSON.items()}
-    except (OSError, zipfile.BadZipFile, KeyError, ValueError) as exc:
-        failures.append(f"archive parse failed: {type(exc).__name__}: {exc}")
-        return _final(archive, package_report, len(names), 0, failures)
 
-    preflight = _object(data["preflight"], "TARGET_HOST_PREFLIGHT.json")
-    target = _object(data["target"], "TARGET_HOST_REPORT.json")
-    lane = _object(data["lane"], "RUNTIME_LANE_REPORT.json")
-    verification = _object(data["verification"], "VERIFICATION_REPORT.json")
-    package = _object(data["package"], "PACKAGE_EVIDENCE.json")
-    inventory = _object(data["inventory"], "RUNTIME_INVENTORY.json")
-    config = _object(data["config"], "CONFIG.json")
-    rows = _rows(data["matrix"])
+def _read_archive_data(archive: Path, failures: list[str]) -> dict[str, Any]:
+    with zipfile.ZipFile(archive) as bundle:
+        failures.extend(_special_member_failures(bundle))
+        return {key: _load_json(bundle, suffix) for key, suffix in _REQUIRED_JSON.items()}
 
-    git_head = (preflight.get("git_head") or {}).get("stdout")
-    checks = [
+
+def _report_checks(
+    reports: Mapping[str, Mapping[str, Any]],
+    names: tuple[str, ...],
+    expected_seed: int,
+) -> list[tuple[str, Any, Any]]:
+    preflight = reports["preflight"]
+    target = reports["target"]
+    lane = reports["lane"]
+    verification = reports["verification"]
+    package = reports["package"]
+    inventory = reports["inventory"]
+    config = reports["config"]
+    return [
         ("preflight status", preflight.get("status"), "PASS"),
         ("Python 3.13", (preflight.get("python") or {}).get("is_python_3_13"), True),
         ("clean worktree", preflight.get("working_tree_clean"), True),
@@ -286,8 +281,15 @@ def inspect_target_host_archive(
         ("verification actual", verification.get("prospective_actual_known"), False),
         ("accuracy claim", verification.get("accuracy_improvement_claimed"), False),
     ]
-    for label, actual, expected in checks:
-        _eq(failures, label, actual, expected)
+
+
+def _check_commit_and_lane_extras(
+    failures: list[str],
+    lane: Mapping[str, Any],
+    target: Mapping[str, Any],
+    git_head: Any,
+    expected_commit: str | None,
+) -> None:
     if expected_commit is None:
         failures.append("expected Git commit was not supplied")
     else:
@@ -301,11 +303,68 @@ def inspect_target_host_archive(
         wheel_report = target.get("wheelhouse_verification")
         if not isinstance(wheel_report, Mapping) or wheel_report.get("status") != "PASS":
             failures.append("target wheelhouse verification is not PASS")
+
+
+def _collect_model_failures(
+    failures: list[str],
+    package: Mapping[str, Any],
+    rows: list[Mapping[str, Any]],
+    names: tuple[str, ...],
+    negatives: frozenset[str],
+    verification: Mapping[str, Any],
+) -> dict[str, int]:
     failures.extend(_package_file_failures(package.get("files")))
     model_failures, status_counts = _model_checks(rows, names, negatives)
     failures.extend(model_failures)
     if verification.get("status_counts") != status_counts:
         failures.append("verification status_counts do not match the model matrix")
+    return status_counts
+
+
+def inspect_target_host_archive(
+    archive: Path | str,
+    *,
+    package_verifier: Callable[[Path], Mapping[str, Any]] | None = None,
+    expected_model_names: Iterable[str] | None = None,
+    expected_negative_model_names: Iterable[str] | None = None,
+    expected_seed: int = 1,
+    expected_commit: str | None = None,
+) -> dict[str, Any]:
+    archive = Path(archive)
+    package_verifier = _resolve_package_verifier(package_verifier)
+    names = _resolve_expected_model_names(expected_model_names)
+    negatives = _negative_names(names, expected_negative_model_names)
+    failures: list[str] = []
+    package_report = dict(package_verifier(archive))
+    if package_report.get("status") != "PASS":
+        failures.append(f"outer package verification failed: {package_report.get('failures')}")
+        return _final(archive, package_report, len(names), 0, failures)
+
+    try:
+        data = _read_archive_data(archive, failures)
+    except (OSError, zipfile.BadZipFile, KeyError, ValueError) as exc:
+        failures.append(f"archive parse failed: {type(exc).__name__}: {exc}")
+        return _final(archive, package_report, len(names), 0, failures)
+
+    reports = {
+        "preflight": _object(data["preflight"], "TARGET_HOST_PREFLIGHT.json"),
+        "target": _object(data["target"], "TARGET_HOST_REPORT.json"),
+        "lane": _object(data["lane"], "RUNTIME_LANE_REPORT.json"),
+        "verification": _object(data["verification"], "VERIFICATION_REPORT.json"),
+        "package": _object(data["package"], "PACKAGE_EVIDENCE.json"),
+        "inventory": _object(data["inventory"], "RUNTIME_INVENTORY.json"),
+        "config": _object(data["config"], "CONFIG.json"),
+    }
+    rows = _rows(data["matrix"])
+    git_head = (reports["preflight"].get("git_head") or {}).get("stdout")
+    for label, actual, expected in _report_checks(reports, names, expected_seed):
+        _eq(failures, label, actual, expected)
+    _check_commit_and_lane_extras(
+        failures, reports["lane"], reports["target"], git_head, expected_commit
+    )
+    status_counts = _collect_model_failures(
+        failures, reports["package"], rows, names, negatives, reports["verification"]
+    )
     return _final(
         archive,
         package_report,

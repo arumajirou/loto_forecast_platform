@@ -130,6 +130,76 @@ def _render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _validate_run_options(
+    wheelhouse: Path | None,
+    prepare_offline: bool,
+    offline: bool,
+    expected_seed: int,
+    horizon: int,
+) -> None:
+    if prepare_offline and offline:
+        raise ValueError("--prepare-offline and --offline are mutually exclusive")
+    if (prepare_offline or offline) and wheelhouse is None:
+        raise ValueError("wheelhouse is required for offline preparation or execution")
+    if expected_seed < 0:
+        raise ValueError("expected_seed must be non-negative")
+    if horizon < 1:
+        raise ValueError("horizon must be positive")
+
+
+def _check_git_context(
+    git_context: dict[str, Any],
+    expected_commit: str | None,
+    failures: list[str],
+) -> str | None:
+    actual_commit = git_context.get("head")
+    normalized_expected = expected_commit.lower() if expected_commit else actual_commit
+    if not isinstance(normalized_expected, str) or not _valid_commit(normalized_expected):
+        failures.append("expected Git commit is missing or invalid")
+    elif actual_commit != normalized_expected:
+        failures.append(f"Git HEAD mismatch: expected {normalized_expected}, got {actual_commit}")
+    if not git_context.get("working_tree_clean"):
+        failures.append("working tree is not clean")
+    return normalized_expected
+
+
+def _resolve_target_runner(
+    target_runner: Callable[..., Any] | None,
+) -> Callable[..., Any]:
+    if target_runner is None:
+        from .runtime_lane_target import run_target_host_certification
+
+        return run_target_host_certification
+    return target_runner
+
+
+def _resolve_admission_hooks(
+    admission_inspector: Callable[..., dict[str, Any]] | None,
+    admission_writer: Callable[..., dict[str, Path]] | None,
+) -> tuple[Callable[..., dict[str, Any]], Callable[..., dict[str, Path]]]:
+    if admission_inspector is None or admission_writer is None:
+        from .runtime_lane_admission import (
+            inspect_target_host_archive,
+            write_admission_artifacts,
+        )
+
+        admission_inspector = admission_inspector or inspect_target_host_archive
+        admission_writer = admission_writer or write_admission_artifacts
+    return admission_inspector, admission_writer
+
+
+def _record_exception(output_dir: Path, exc: Exception, failures: list[str]) -> None:
+    failures.append(f"{type(exc).__name__}: {exc}")
+    _write_json(
+        output_dir / "END_TO_END_EXCEPTION.json",
+        {
+            "type": type(exc).__name__,
+            "message": str(exc),
+            "traceback": traceback.format_exc(),
+        },
+    )
+
+
 def run_end_to_end_certification(
     repo_root: Path,
     output_root: Path,
@@ -147,14 +217,7 @@ def run_end_to_end_certification(
     admission_inspector: Callable[..., dict[str, Any]] | None = None,
     admission_writer: Callable[..., dict[str, Path]] | None = None,
 ) -> EndToEndResult:
-    if prepare_offline and offline:
-        raise ValueError("--prepare-offline and --offline are mutually exclusive")
-    if (prepare_offline or offline) and wheelhouse is None:
-        raise ValueError("wheelhouse is required for offline preparation or execution")
-    if expected_seed < 0:
-        raise ValueError("expected_seed must be non-negative")
-    if horizon < 1:
-        raise ValueError("horizon must be positive")
+    _validate_run_options(wheelhouse, prepare_offline, offline, expected_seed, horizon)
 
     run_id = run_id or datetime.now(UTC).strftime("statsforecast-e2e-%Y%m%d-%H%M%S")
     output_root.mkdir(parents=True, exist_ok=True)
@@ -172,22 +235,10 @@ def run_end_to_end_certification(
 
     try:
         git_context = git_context_fn(repo_root)
-        actual_commit = git_context.get("head")
-        normalized_expected = expected_commit.lower() if expected_commit else actual_commit
-        if not isinstance(normalized_expected, str) or not _valid_commit(normalized_expected):
-            failures.append("expected Git commit is missing or invalid")
-        elif actual_commit != normalized_expected:
-            failures.append(
-                f"Git HEAD mismatch: expected {normalized_expected}, got {actual_commit}"
-            )
-        if not git_context.get("working_tree_clean"):
-            failures.append("working tree is not clean")
+        normalized_expected = _check_git_context(git_context, expected_commit, failures)
 
         if not failures:
-            if target_runner is None:
-                from .runtime_lane_target import run_target_host_certification
-
-                target_runner = run_target_host_certification
+            target_runner = _resolve_target_runner(target_runner)
             target_result = target_runner(
                 repo_root,
                 output_dir / "target-host",
@@ -201,14 +252,9 @@ def run_end_to_end_certification(
             )
             target_status = str(target_result.status)
             archive_path = Path(target_result.archive_path)
-            if admission_inspector is None or admission_writer is None:
-                from .runtime_lane_admission import (
-                    inspect_target_host_archive,
-                    write_admission_artifacts,
-                )
-
-                admission_inspector = admission_inspector or inspect_target_host_archive
-                admission_writer = admission_writer or write_admission_artifacts
+            admission_inspector, admission_writer = _resolve_admission_hooks(
+                admission_inspector, admission_writer
+            )
             admission_report = admission_inspector(
                 archive_path,
                 expected_commit=normalized_expected,
@@ -226,15 +272,7 @@ def run_end_to_end_certification(
                     f"admission rejected package: {admission_status}/{admission_decision}"
                 )
     except Exception as exc:
-        failures.append(f"{type(exc).__name__}: {exc}")
-        _write_json(
-            output_dir / "END_TO_END_EXCEPTION.json",
-            {
-                "type": type(exc).__name__,
-                "message": str(exc),
-                "traceback": traceback.format_exc(),
-            },
-        )
+        _record_exception(output_dir, exc, failures)
 
     formal_pass = not failures and target_status == "PASS" and admission_formal_pass
     decision = "RUNTIME_CERTIFIED" if formal_pass else "MERGE_BLOCKED"
