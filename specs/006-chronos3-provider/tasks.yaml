@@ -43,7 +43,9 @@ tasks:
     owner: claude
     status: BLOCKED
     depends_on: [T-0603]
-    blocker: "No task card (tasks/T-0606.md) and no allowed_paths. Pinning needs HF network access and file hashes, which for the weights means a download; CLAUDE.harness/AGENTS allow weight downloads only when the card states it. Needs human authorization and a card."
+    card: tasks/T-0606.md
+    authorized_by: human (2026-12-22)
+    blocker: "Card written (tasks/T-0606.md). Execution blocked: proxy returns 403 for huggingface.co; the Default environment is not session-specific and the change needs the human to allow huggingface.co (Settings) or a session on an environment that allows it. No download attempted."
   - id: T-0607
     title: GPU runtime smoke on RTX 5070 Ti (peak VRAM, unload)
     owner: human
