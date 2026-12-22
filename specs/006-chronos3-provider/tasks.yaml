@@ -33,9 +33,10 @@ tasks:
   - id: T-0605
     title: Registry entry chronos-3-base
     owner: local-llm
-    status: PROPOSED
+    status: EXECUTED
     depends_on: [T-0604]
     card: tasks/T-0605.md
+    evidence: "GREEN 2026-12-22: uv run pytest -q tests/models/providers/test_chronos3_provider.py -k registry exit 0; full file 22 passed; related tests test_chronos_t5_runtime_certification.py + test_chronos_2_runtime_audit.py 15 passed; tests/runtime_validation not collectable (sklearn missing, pre-existing); independent Judge not yet run"
   - id: T-0606
     title: Resolve HF revision SHA and file hashes (reviewed network operation)
     owner: claude
