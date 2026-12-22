@@ -116,6 +116,111 @@ def candidate_metrics(
     }
 
 
+def _fit_and_predict(
+    spec: ModelSpec,
+    params: dict[str, Any],
+    seed: int,
+    requested: dict[str, Any],
+    train: pd.DataFrame,
+    query: pd.DataFrame,
+    actual: list[int],
+    *,
+    device: str,
+    precision: str,
+    errors: list[dict[str, Any]],
+) -> tuple[RuntimeModel | None, str, str, dict[str, Any], np.ndarray, dict[str, Any], str]:
+    runtime: RuntimeModel | None = None
+    fit_status = predict_status = "NOT_RUN"
+    properties_after_fit: dict[str, Any] = {}
+    predictions = np.asarray([], dtype=float)
+    metrics: dict[str, Any] = {}
+    final_status = "UNSUPPORTED_OPERATION"
+    try:
+        started = time.perf_counter()
+        runtime = RuntimeModel(spec, params, seed=seed).fit_candidate(train)
+        fit_elapsed = time.perf_counter() - started
+        fit_status = "OK"
+        properties_after_fit = inspect_model_properties(
+            spec, runtime.model, params=requested, device=device, precision=precision
+        )
+        started = time.perf_counter()
+        output = runtime.predict_candidate(query)
+        pred_elapsed = time.perf_counter() - started
+        predictions = np.asarray(output.candidate_probabilities, dtype=float)
+        validate_prediction(predictions, expected_shape=(37,))
+        predict_status = "OK"
+        metrics = candidate_metrics(actual, predictions, elapsed_seconds=pred_elapsed)
+        metrics["training_time_seconds"] = fit_elapsed
+    except Exception as exc:
+        errors.append({"stage": "fit_predict", "type": type(exc).__name__, "message": str(exc)})
+        final_status = "FIT_FAILED" if fit_status != "OK" else "PREDICT_FAILED"
+    return (
+        runtime,
+        fit_status,
+        predict_status,
+        properties_after_fit,
+        predictions,
+        metrics,
+        final_status,
+    )
+
+
+def _save_candidate(
+    runtime: RuntimeModel,
+    output_dir: Path,
+    errors: list[dict[str, Any]],
+    final_status: str,
+) -> tuple[Path | None, str, str]:
+    try:
+        model_artifact = runtime.save(output_dir / "model.pkl")
+    except Exception as exc:
+        errors.append({"stage": "save", "type": type(exc).__name__, "message": str(exc)})
+        return None, "FAILED", "SAVE_FAILED"
+    return model_artifact, "OK", final_status
+
+
+def _load_runtime(spec: ModelSpec, model_artifact: Path) -> RuntimeModel:
+    reloaded = load_pickle_model(model_artifact)
+    loaded_runtime = RuntimeModel(spec, reloaded["params"], seed=int(reloaded["seed"]))
+    loaded_runtime.feature_columns = list(reloaded["feature_columns"])
+    loaded_runtime.model = reloaded["model"]
+    return loaded_runtime
+
+
+def _fit_retrained_candidate(
+    spec: ModelSpec,
+    master: pd.DataFrame,
+    params: dict[str, Any],
+    seed: int,
+    windows: tuple[int, ...],
+) -> tuple[RuntimeModel, float, np.ndarray]:
+    retrain_master = master.copy()
+    retrain = build_candidate_features(retrain_master, windows=windows)
+    retrain_query = build_next_candidate_features(retrain_master, windows=windows)
+    started = time.perf_counter()
+    retrained = RuntimeModel(spec, params, seed=seed).fit_candidate(retrain)
+    retrain_elapsed = time.perf_counter() - started
+    retrained_predictions = np.asarray(
+        retrained.predict_candidate(retrain_query).candidate_probabilities, dtype=float
+    )
+    return retrained, retrain_elapsed, retrained_predictions
+
+
+def _resolve_final_status(
+    final_status: str,
+    argument_evidence: list[dict[str, Any]],
+    statuses: tuple[str, ...],
+) -> str:
+    if final_status != "UNSUPPORTED_OPERATION":
+        return final_status
+    bad_args = [row for row in argument_evidence if row["status"] in {"IGNORED"}]
+    if bad_args:
+        return "ARGUMENT_NOT_APPLIED"
+    if all(status == "OK" for status in statuses):
+        return "PASS"
+    return final_status
+
+
 def run_candidate_lifecycle(
     spec: ModelSpec,
     master: pd.DataFrame,
@@ -142,49 +247,38 @@ def run_candidate_lifecycle(
     )
     errors: list[dict[str, Any]] = []
     resource_before = collect_gpu_evidence(gpu_required=False)
+    (
+        runtime,
+        fit_status,
+        predict_status,
+        properties_after_fit,
+        predictions,
+        metrics,
+        final_status,
+    ) = _fit_and_predict(
+        spec,
+        params,
+        seed,
+        requested,
+        train,
+        query,
+        actual,
+        device=device,
+        precision=precision,
+        errors=errors,
+    )
     model_artifact: Path | None = None
-    predictions = np.asarray([], dtype=float)
-    reloaded_predictions: np.ndarray | None = None
-    retrained_predictions: np.ndarray | None = None
-    properties_after_fit: dict[str, Any] = {}
-    properties_after_load: dict[str, Any] = {}
-    properties_after_retrain: dict[str, Any] = {}
-    metrics: dict[str, Any] = {}
-    fit_status = predict_status = save_status = load_status = retrain_status = "NOT_RUN"
-    final_status = "UNSUPPORTED_OPERATION"
-    try:
-        started = time.perf_counter()
-        runtime = RuntimeModel(spec, params, seed=seed).fit_candidate(train)
-        fit_elapsed = time.perf_counter() - started
-        fit_status = "OK"
-        properties_after_fit = inspect_model_properties(
-            spec, runtime.model, params=requested, device=device, precision=precision
+    save_status = "NOT_RUN"
+    if runtime is not None and fit_status == "OK" and predict_status == "OK":
+        model_artifact, save_status, final_status = _save_candidate(
+            runtime, output_dir, errors, final_status
         )
-        started = time.perf_counter()
-        output = runtime.predict_candidate(query)
-        pred_elapsed = time.perf_counter() - started
-        predictions = np.asarray(output.candidate_probabilities, dtype=float)
-        validate_prediction(predictions, expected_shape=(37,))
-        predict_status = "OK"
-        metrics = candidate_metrics(actual, predictions, elapsed_seconds=pred_elapsed)
-        metrics["training_time_seconds"] = fit_elapsed
-    except Exception as exc:
-        errors.append({"stage": "fit_predict", "type": type(exc).__name__, "message": str(exc)})
-        final_status = "FIT_FAILED" if fit_status != "OK" else "PREDICT_FAILED"
-    if fit_status == "OK" and predict_status == "OK":
-        try:
-            model_artifact = runtime.save(output_dir / "model.pkl")
-            save_status = "OK"
-        except Exception as exc:
-            errors.append({"stage": "save", "type": type(exc).__name__, "message": str(exc)})
-            save_status = "FAILED"
-            final_status = "SAVE_FAILED"
+    reloaded_predictions: np.ndarray | None = None
+    properties_after_load: dict[str, Any] = {}
+    load_status = "NOT_RUN"
     if model_artifact is not None:
         try:
-            reloaded = load_pickle_model(model_artifact)
-            loaded_runtime = RuntimeModel(spec, reloaded["params"], seed=int(reloaded["seed"]))
-            loaded_runtime.feature_columns = list(reloaded["feature_columns"])
-            loaded_runtime.model = reloaded["model"]
+            loaded_runtime = _load_runtime(spec, model_artifact)
             reloaded_predictions = np.asarray(
                 loaded_runtime.predict_candidate(query).candidate_probabilities, dtype=float
             )
@@ -206,16 +300,13 @@ def run_candidate_lifecycle(
             )
             load_status = "FAILED"
             final_status = "LOAD_FAILED"
+    retrained_predictions: np.ndarray | None = None
+    properties_after_retrain: dict[str, Any] = {}
+    retrain_status = "NOT_RUN"
     if load_status == "OK":
         try:
-            retrain_master = master.copy()
-            retrain = build_candidate_features(retrain_master, windows=windows)
-            retrain_query = build_next_candidate_features(retrain_master, windows=windows)
-            started = time.perf_counter()
-            retrained = RuntimeModel(spec, params, seed=seed).fit_candidate(retrain)
-            retrain_elapsed = time.perf_counter() - started
-            retrained_predictions = np.asarray(
-                retrained.predict_candidate(retrain_query).candidate_probabilities, dtype=float
+            retrained, retrain_elapsed, retrained_predictions = _fit_retrained_candidate(
+                spec, master, params, seed, windows
             )
             validate_prediction(retrained_predictions, expected_shape=(37,))
             retrain_status = "OK"
@@ -237,15 +328,11 @@ def run_candidate_lifecycle(
             properties_after_retrain,
         ),
     )
-    if final_status == "UNSUPPORTED_OPERATION":
-        bad_args = [row for row in argument_evidence if row["status"] in {"IGNORED"}]
-        if bad_args:
-            final_status = "ARGUMENT_NOT_APPLIED"
-        elif all(
-            status == "OK"
-            for status in (fit_status, predict_status, save_status, load_status, retrain_status)
-        ):
-            final_status = "PASS"
+    final_status = _resolve_final_status(
+        final_status,
+        argument_evidence,
+        (fit_status, predict_status, save_status, load_status, retrain_status),
+    )
     resource_after = collect_gpu_evidence(gpu_required=False)
     resource_evidence = {"before": resource_before, "after": resource_after}
     if model_artifact is not None:
