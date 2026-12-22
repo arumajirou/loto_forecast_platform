@@ -19,9 +19,10 @@ tasks:
   - id: T-0603
     title: Runner scripts/run_chronos_3_provider.py (GREEN for runner tests)
     owner: local-llm
-    status: PROPOSED
+    status: EXECUTED
     depends_on: [T-0601]
     card: tasks/T-0603.md
+    evidence: "GREEN 2026-12-22: uv run pytest -q tests/scripts/test_run_chronos_3_provider.py exit 0, 17 passed, 0 repairs; test_hash unchanged; independent Judge not yet run"
   - id: T-0604
     title: Chronos3Provider (GREEN for provider tests)
     owner: local-llm
