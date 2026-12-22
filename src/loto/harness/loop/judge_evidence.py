@@ -91,6 +91,125 @@ class EvidencePolicy:
         }[phase]
 
 
+def _validate_phase_result(raw: Any, task: LoopTask, policy: EvidencePolicy) -> None:
+    if (
+        task.task_id != policy.task_id
+        or not isinstance(raw, dict)
+        or raw.get("ok") is not True
+        or raw.get("status") != HarnessStatus.VERIFIED
+    ):
+        raise ValueError("phase not explicitly verified")
+
+
+def _extract_claimed_digest(raw: Any) -> str:
+    evidence = raw.get("evidence")
+    if not isinstance(evidence, dict) or set(evidence) != {"sha256"}:
+        raise ValueError("missing evidence digest")
+    claimed = evidence["sha256"]
+    if not isinstance(claimed, str) or not re.fullmatch(r"[0-9a-f]{64}", claimed):
+        raise ValueError("invalid evidence digest")
+    return claimed
+
+
+async def _read_evidence_blob(reader: EvidenceReader, phase: str, iteration: int) -> bytes:
+    blob = await reader(phase, iteration)
+    if type(blob) is not bytes or not blob or len(blob) > 1024 * 1024:
+        raise ValueError("invalid evidence bytes")
+    return blob
+
+
+def _parse_evidence_document(blob: bytes) -> dict[str, Any]:
+    document = json.loads(blob, object_pairs_hook=_strict_object)
+    if not isinstance(document, dict) or set(document) != _FIELDS:
+        raise ValueError("invalid evidence schema")
+    return document
+
+
+def _expected_head_and_actor(policy: EvidencePolicy, phase: str) -> tuple[str, str]:
+    return (
+        policy.base if phase == "rollback" else policy.head,
+        policy.judge if phase == "judge" else policy.implementer,
+    )
+
+
+def _validate_evidence_identity(
+    document: dict[str, Any],
+    policy: EvidencePolicy,
+    phase: str,
+    iteration: int,
+    expected: tuple[str, str],
+) -> None:
+    expected_head, expected_actor = expected
+    if (
+        document["run_id"] != policy.run_id
+        or document["task_id"] != policy.task_id
+        or document["head"] != expected_head
+        or document["phase"] != phase
+        or document["actor"] != expected_actor
+        or type(document["iteration"]) is not int
+        or document["iteration"] != iteration
+    ):
+        raise ValueError("evidence identity mismatch")
+
+
+def _validate_evidence_execution(document: dict[str, Any]) -> None:
+    if (
+        document["status"] != "VERIFIED"
+        or type(document["exit_code"]) is not int
+        or document["exit_code"] != 0
+        or document["timed_out"] is not False
+    ):
+        raise ValueError("evidence indicates unsuccessful execution")
+
+
+def _validate_evidence_checks(document: dict[str, Any], policy: EvidencePolicy, phase: str) -> None:
+    checks = document["checks"]
+    if (
+        not isinstance(checks, dict)
+        or set(checks) != set(policy.required(phase))
+        or any(value != "PASS" for value in checks.values())
+    ):
+        raise ValueError("required checks did not pass")
+
+
+async def _verify_prior_inputs(
+    phase: str,
+    iteration: int,
+    verified: dict[tuple[str, int], str],
+    reader: EvidenceReader,
+) -> dict[str, str]:
+    inputs: dict[str, str] = {}
+    if phase == "measure":
+        inputs["local_test"] = verified[("local_test", iteration)]
+    elif phase == "judge":
+        for previous in ("local_test", "measure"):
+            inputs[previous] = verified[(previous, iteration)]
+            current = await reader(previous, iteration)
+            if type(current) is not bytes or _digest(current) != inputs[previous]:
+                raise ValueError("previous evidence changed")
+    return inputs
+
+
+def _verified_result(
+    policy: EvidencePolicy,
+    phase: str,
+    iteration: int,
+    claimed: str,
+    expected_head: str,
+) -> dict:
+    return {
+        "ok": True,
+        "status": HarnessStatus.VERIFIED,
+        "summary": f"{phase} evidence verified",
+        "evidence": {
+            "sha256": claimed,
+            "run_id": policy.run_id,
+            "head": expected_head,
+            "iteration": iteration,
+        },
+    }
+
+
 def bind_evidence_gate(
     callbacks: LoopCallbacks,
     policy: EvidencePolicy,
@@ -116,76 +235,23 @@ def bind_evidence_gate(
         return await callbacks.observe(task, iteration)
 
     async def checked(phase: str, task: LoopTask, iteration: int, raw: Any) -> dict:
-        if (
-            task.task_id != policy.task_id
-            or not isinstance(raw, dict)
-            or raw.get("ok") is not True
-            or raw.get("status") != HarnessStatus.VERIFIED
-        ):
-            raise ValueError("phase not explicitly verified")
-        evidence = raw.get("evidence")
-        if not isinstance(evidence, dict) or set(evidence) != {"sha256"}:
-            raise ValueError("missing evidence digest")
-        claimed = evidence["sha256"]
-        if not isinstance(claimed, str) or not re.fullmatch(r"[0-9a-f]{64}", claimed):
-            raise ValueError("invalid evidence digest")
-        blob = await reader(phase, iteration)
-        if type(blob) is not bytes or not blob or len(blob) > 1024 * 1024:
-            raise ValueError("invalid evidence bytes")
+        _validate_phase_result(raw, task, policy)
+        claimed = _extract_claimed_digest(raw)
+        blob = await _read_evidence_blob(reader, phase, iteration)
         if _digest(blob) != claimed:
             raise ValueError("evidence hash mismatch")
-        document = json.loads(blob, object_pairs_hook=_strict_object)
-        if not isinstance(document, dict) or set(document) != _FIELDS:
-            raise ValueError("invalid evidence schema")
-        expected_head = policy.base if phase == "rollback" else policy.head
-        expected_actor = policy.judge if phase == "judge" else policy.implementer
-        if (
-            document["run_id"] != policy.run_id
-            or document["task_id"] != policy.task_id
-            or document["head"] != expected_head
-            or document["phase"] != phase
-            or document["actor"] != expected_actor
-            or type(document["iteration"]) is not int
-            or document["iteration"] != iteration
-        ):
-            raise ValueError("evidence identity mismatch")
-        if (
-            document["status"] != "VERIFIED"
-            or type(document["exit_code"]) is not int
-            or document["exit_code"] != 0
-            or document["timed_out"] is not False
-        ):
-            raise ValueError("evidence indicates unsuccessful execution")
-        checks = document["checks"]
-        if (
-            not isinstance(checks, dict)
-            or set(checks) != set(policy.required(phase))
-            or any(value != "PASS" for value in checks.values())
-        ):
-            raise ValueError("required checks did not pass")
-        inputs: dict[str, str] = {}
-        if phase == "measure":
-            inputs["local_test"] = verified[("local_test", iteration)]
-        elif phase == "judge":
-            for previous in ("local_test", "measure"):
-                inputs[previous] = verified[(previous, iteration)]
-                current = await reader(previous, iteration)
-                if type(current) is not bytes or _digest(current) != inputs[previous]:
-                    raise ValueError("previous evidence changed")
+        document = _parse_evidence_document(blob)
+        expected_head, expected_actor = _expected_head_and_actor(policy, phase)
+        _validate_evidence_identity(
+            document, policy, phase, iteration, (expected_head, expected_actor)
+        )
+        _validate_evidence_execution(document)
+        _validate_evidence_checks(document, policy, phase)
+        inputs = await _verify_prior_inputs(phase, iteration, verified, reader)
         if document["inputs"] != inputs:
             raise ValueError("prior evidence binding mismatch")
         verified[(phase, iteration)] = claimed
-        return {
-            "ok": True,
-            "status": HarnessStatus.VERIFIED,
-            "summary": f"{phase} evidence verified",
-            "evidence": {
-                "sha256": claimed,
-                "run_id": policy.run_id,
-                "head": expected_head,
-                "iteration": iteration,
-            },
-        }
+        return _verified_result(policy, phase, iteration, claimed, expected_head)
 
     def wrap(phase: str, callback: PhaseCallback) -> PhaseCallback:
         async def wrapped(task: LoopTask, iteration: int) -> dict:

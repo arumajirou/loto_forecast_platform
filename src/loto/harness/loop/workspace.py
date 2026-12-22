@@ -36,6 +36,68 @@ class CommandResult:
 
 
 class SafeCommandRunner:
+    @staticmethod
+    def _validate_output_limit(output_limit: int) -> None:
+        if output_limit <= 0:
+            raise UnsafeOperation("output limit must be positive")
+
+    @staticmethod
+    def _resolve_trusted_path(trusted_path: str | None) -> str:
+        resolved = trusted_path if trusted_path is not None else os.defpath
+        if any(not Path(part).is_absolute() for part in resolved.split(os.pathsep)):
+            raise UnsafeOperation("trusted PATH must contain only absolute directories")
+        return resolved
+
+    @staticmethod
+    def _default_allowed_commands() -> tuple[tuple[str, ...], ...]:
+        return (
+            ("git", "rev-parse", "HEAD"),
+            ("git", "status", "--porcelain=v1"),
+            ("git", "diff", "--binary"),
+            ("git", "diff", "--cached", "--binary"),
+        )
+
+    @staticmethod
+    def _resolve_executable(name: str, trusted_path: str) -> str | None:
+        if Path(name).is_absolute():
+            return name
+        if Path(name).name == name and os.name == "posix":
+            return shutil.which(name, path=trusted_path)
+        if Path(name).name == name:
+            # Windows lookup may search cwd; explicitly inspect trusted directories.
+            return next(
+                (
+                    str(candidate)
+                    for directory in trusted_path.split(os.pathsep)
+                    if (
+                        candidate := Path(directory)
+                        / (name if name.lower().endswith(".exe") else name + ".exe")
+                    ).is_file()
+                ),
+                None,
+            )
+        return None
+
+    @staticmethod
+    def _load_executable(executable: str) -> tuple[Path, str]:
+        try:
+            resolved = Path(executable).resolve(strict=True)
+            digest = sha256_bytes(resolved.read_bytes())
+        except OSError as exc:
+            raise UnsafeOperation("allowed executable unavailable") from exc
+        if os.name == "nt" and resolved.suffix.lower() != ".exe":
+            raise UnsafeOperation("only native Windows executables are allowed")
+        return (resolved, digest)
+
+    @staticmethod
+    def _register_command(command: tuple[str, ...], trusted_path: str) -> tuple[Path, str]:
+        if not command or not command[0]:
+            raise UnsafeOperation("empty allowed command")
+        executable = SafeCommandRunner._resolve_executable(command[0], trusted_path)
+        if executable is None:
+            raise UnsafeOperation("allowed executable not found")
+        return SafeCommandRunner._load_executable(executable)
+
     def __init__(
         self,
         allowed_roots: list[str],
@@ -45,59 +107,17 @@ class SafeCommandRunner:
         allowed_commands: Iterable[tuple[str, ...]] | None = None,
         trusted_path: str | None = None,
     ) -> None:
-        if output_limit <= 0:
-            raise UnsafeOperation("output limit must be positive")
+        self._validate_output_limit(output_limit)
         self.allowed_roots = allowed_roots
         self.default_timeout = default_timeout
         self.output_limit = output_limit
-        self._trusted_path = trusted_path if trusted_path is not None else os.defpath
-        if any(not Path(part).is_absolute() for part in self._trusted_path.split(os.pathsep)):
-            raise UnsafeOperation("trusted PATH must contain only absolute directories")
+        self._trusted_path = self._resolve_trusted_path(trusted_path)
         commands = (
-            allowed_commands
-            if allowed_commands is not None
-            else (
-                ("git", "rev-parse", "HEAD"),
-                ("git", "status", "--porcelain=v1"),
-                ("git", "diff", "--binary"),
-                ("git", "diff", "--cached", "--binary"),
-            )
+            allowed_commands if allowed_commands is not None else self._default_allowed_commands()
         )
         self._commands: dict[tuple[str, ...], tuple[Path, str]] = {}
         for command in commands:
-            if not command or not command[0]:
-                raise UnsafeOperation("empty allowed command")
-            name = command[0]
-            executable: str | None
-            if Path(name).is_absolute():
-                executable = name
-            elif Path(name).name == name and os.name == "posix":
-                executable = shutil.which(name, path=self._trusted_path)
-            elif Path(name).name == name:
-                # Windows lookup may search cwd; explicitly inspect trusted directories.
-                executable = next(
-                    (
-                        str(candidate)
-                        for directory in self._trusted_path.split(os.pathsep)
-                        if (
-                            candidate := Path(directory)
-                            / (name if name.lower().endswith(".exe") else name + ".exe")
-                        ).is_file()
-                    ),
-                    None,
-                )
-            else:
-                executable = None
-            if executable is None:
-                raise UnsafeOperation("allowed executable not found")
-            try:
-                resolved = Path(executable).resolve(strict=True)
-                digest = sha256_bytes(resolved.read_bytes())
-            except OSError as exc:
-                raise UnsafeOperation("allowed executable unavailable") from exc
-            if os.name == "nt" and resolved.suffix.lower() != ".exe":
-                raise UnsafeOperation("only native Windows executables are allowed")
-            self._commands[command] = (resolved, digest)
+            self._commands[command] = self._register_command(command, self._trusted_path)
 
     def _authorized_executable(self, args: list[str]) -> str:
         entry = self._commands.get(tuple(args))
@@ -300,70 +320,67 @@ class GitCheckpointManager:
     def __init__(self, runner: SafeCommandRunner) -> None:
         self.runner = runner
 
-    async def checkpoint(self, worktree: str, artifact_dir: str) -> dict[str, str]:
-        artifact_root = ensure_allowed_path(artifact_dir, self.runner.allowed_roots)
+    async def _checked_command(self, worktree: str, args: list[str]) -> CommandResult:
+        result = await self.runner.run(args, cwd=worktree)
+        if (
+            result.exit_code != 0
+            or result.timed_out
+            or result.stdout_truncated
+            or result.stderr_truncated
+        ):
+            raise UnsafeOperation(f"checkpoint command failed: {' '.join(args)}")
+        return result
 
-        async def checked(args: list[str]) -> CommandResult:
-            result = await self.runner.run(args, cwd=worktree)
-            if (
-                result.exit_code != 0
-                or result.timed_out
-                or result.stdout_truncated
-                or result.stderr_truncated
-            ):
-                raise UnsafeOperation(f"checkpoint command failed: {' '.join(args)}")
-            return result
-
-        head = await checked(["git", "rev-parse", "HEAD"])
+    async def _capture_git_state(
+        self, worktree: str
+    ) -> tuple[CommandResult, CommandResult, CommandResult, CommandResult, str]:
+        head = await self._checked_command(worktree, ["git", "rev-parse", "HEAD"])
         revision = head.stdout.strip()
         if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision):
             raise UnsafeOperation("invalid checkpoint HEAD")
-        status = await checked(["git", "status", "--porcelain=v1"])
-        diff = await checked(["git", "diff", "--binary"])
-        staged = await checked(["git", "diff", "--cached", "--binary"])
-        final_head = await checked(["git", "rev-parse", "HEAD"])
+        status = await self._checked_command(worktree, ["git", "status", "--porcelain=v1"])
+        diff = await self._checked_command(worktree, ["git", "diff", "--binary"])
+        staged = await self._checked_command(worktree, ["git", "diff", "--cached", "--binary"])
+        final_head = await self._checked_command(worktree, ["git", "rev-parse", "HEAD"])
         if final_head.stdout.strip() != revision:
             raise UnsafeOperation("checkpoint HEAD changed during capture")
+        return head, status, diff, staged, revision
 
+    @staticmethod
+    def _write_synced(path: Path, data: bytes) -> None:
+        with path.open("xb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+
+    @staticmethod
+    def _sync_directory(path: Path) -> None:
+        if os.name == "posix":
+            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+    def _publish_generation(
+        self,
+        artifact_root: Path,
+        files: dict[str, bytes],
+        manifest: dict[str, object],
+    ) -> dict[str, str]:
         # Publish a complete immutable generation, then atomically replace the
         # pointer. A failed generation never changes the active checkpoint.
         artifact_root.mkdir(mode=0o700, parents=True, exist_ok=True)
         generation = Path(tempfile.mkdtemp(prefix="generation-", dir=artifact_root))
-        files = {
-            "HEAD.txt": head.stdout.encode("utf-8"),
-            "status.txt": status.stdout.encode("utf-8"),
-            "working.patch": diff.stdout.encode("utf-8"),
-            "staged.patch": staged.stdout.encode("utf-8"),
-        }
-        manifest = {
-            "version": 1,
-            "head": revision,
-            "files": {name: sha256_bytes(data) for name, data in files.items()},
-        }
-
-        def write_synced(path: Path, data: bytes) -> None:
-            with path.open("xb") as stream:
-                stream.write(data)
-                stream.flush()
-                os.fsync(stream.fileno())
-
-        def sync_directory(path: Path) -> None:
-            if os.name == "posix":
-                fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
-
         pointer_temp: Path | None = None
         published = False
         try:
             for name, data in files.items():
-                write_synced(generation / name, data)
+                self._write_synced(generation / name, data)
             manifest_bytes = json.dumps(manifest, sort_keys=True).encode("utf-8")
-            write_synced(generation / "manifest.json", manifest_bytes)
-            sync_directory(generation)
-            sync_directory(artifact_root)
+            self._write_synced(generation / "manifest.json", manifest_bytes)
+            self._sync_directory(generation)
+            self._sync_directory(artifact_root)
             fd, temp_name = tempfile.mkstemp(prefix=".CURRENT.", dir=artifact_root)
             pointer_temp = Path(temp_name)
             with os.fdopen(fd, "wb") as stream:
@@ -380,13 +397,58 @@ class GitCheckpointManager:
                 os.fsync(stream.fileno())
             pointer_temp.replace(artifact_root / "CURRENT")
             published = True
-            sync_directory(artifact_root)
+            self._sync_directory(artifact_root)
         finally:
             if pointer_temp is not None:
                 pointer_temp.unlink(missing_ok=True)
             if not published:
                 shutil.rmtree(generation)
         return self.verify_checkpoint(str(artifact_root))
+
+    async def checkpoint(self, worktree: str, artifact_dir: str) -> dict[str, str]:
+        artifact_root = ensure_allowed_path(artifact_dir, self.runner.allowed_roots)
+        head, status, diff, staged, revision = await self._capture_git_state(worktree)
+        files = {
+            "HEAD.txt": head.stdout.encode("utf-8"),
+            "status.txt": status.stdout.encode("utf-8"),
+            "working.patch": diff.stdout.encode("utf-8"),
+            "staged.patch": staged.stdout.encode("utf-8"),
+        }
+        manifest = {
+            "version": 1,
+            "head": revision,
+            "files": {name: sha256_bytes(data) for name, data in files.items()},
+        }
+        return self._publish_generation(artifact_root, files, manifest)
+
+    @staticmethod
+    def _read_regular(path: Path) -> bytes:
+        if path.is_symlink() or not path.is_file():
+            raise UnsafeOperation("checkpoint file is not regular")
+        return path.read_bytes()
+
+    @staticmethod
+    def _generation_dir(root: Path, name: object) -> Path:
+        if not isinstance(name, str) or not re.fullmatch(r"generation-[a-zA-Z0-9_]+", name):
+            raise UnsafeOperation("invalid checkpoint generation")
+        generation = root / name
+        if generation.is_symlink() or not generation.is_dir():
+            raise UnsafeOperation("invalid checkpoint generation directory")
+        return generation
+
+    @staticmethod
+    def _check_manifest_digest(digest: str, pointer_digest: object, expected: str | None) -> None:
+        if digest != pointer_digest:
+            raise UnsafeOperation("checkpoint manifest hash mismatch")
+        if expected is not None and digest != expected:
+            raise UnsafeOperation("checkpoint differs from trusted manifest")
+
+    def _read_checkpoint_files(
+        self, generation: Path, names: set[str]
+    ) -> tuple[dict[str, bytes], dict[str, str]]:
+        contents = {name: self._read_regular(generation / name) for name in names}
+        hashes = {name: sha256_bytes(data) for name, data in contents.items()}
+        return contents, hashes
 
     def verify_checkpoint(
         self,
@@ -397,32 +459,19 @@ class GitCheckpointManager:
     ) -> dict[str, str]:
         """Read only the committed generation and reject incomplete or changed evidence."""
         root = ensure_allowed_path(artifact_dir, self.runner.allowed_roots)
-
-        def read_regular(path: Path) -> bytes:
-            if path.is_symlink() or not path.is_file():
-                raise UnsafeOperation("checkpoint file is not regular")
-            return path.read_bytes()
-
+        names = {"HEAD.txt", "status.txt", "working.patch", "staged.patch"}
         try:
-            pointer = json.loads(read_regular(root / "CURRENT"))
-            name = pointer["generation"]
-            if not isinstance(name, str) or not re.fullmatch(r"generation-[a-zA-Z0-9_]+", name):
-                raise UnsafeOperation("invalid checkpoint generation")
-            generation = root / name
-            if generation.is_symlink() or not generation.is_dir():
-                raise UnsafeOperation("invalid checkpoint generation directory")
-            raw = read_regular(generation / "manifest.json")
+            pointer = json.loads(self._read_regular(root / "CURRENT"))
+            generation = self._generation_dir(root, pointer["generation"])
+            raw = self._read_regular(generation / "manifest.json")
             digest = sha256_bytes(raw)
-            if digest != pointer["manifest_sha256"]:
-                raise UnsafeOperation("checkpoint manifest hash mismatch")
-            if expected_manifest_sha256 is not None and digest != expected_manifest_sha256:
-                raise UnsafeOperation("checkpoint differs from trusted manifest")
+            self._check_manifest_digest(
+                digest, pointer["manifest_sha256"], expected_manifest_sha256
+            )
             manifest = json.loads(raw)
-            names = {"HEAD.txt", "status.txt", "working.patch", "staged.patch"}
             if manifest["version"] != 1 or set(manifest["files"]) != names:
                 raise UnsafeOperation("invalid checkpoint manifest")
-            contents = {name: read_regular(generation / name) for name in names}
-            hashes = {name: sha256_bytes(data) for name, data in contents.items()}
+            contents, hashes = self._read_checkpoint_files(generation, names)
             if hashes != manifest["files"]:
                 raise UnsafeOperation("checkpoint artifact hash mismatch")
             head = contents["HEAD.txt"].decode("utf-8").strip()

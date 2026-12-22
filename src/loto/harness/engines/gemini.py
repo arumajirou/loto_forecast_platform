@@ -267,6 +267,68 @@ class GeminiEngine(InferenceEngine):
                 payload[key] = value
         return payload
 
+    @staticmethod
+    def _step_text_parts(step: dict[str, Any]) -> list[str]:
+        content = step.get("text") or step.get("content")
+        if isinstance(content, str):
+            return [content]
+        if isinstance(content, list):
+            return [
+                part["text"]
+                for part in content
+                if isinstance(part, dict) and isinstance(part.get("text"), str)
+            ]
+        return []
+
+    @staticmethod
+    def _parse_steps(
+        payload: dict[str, Any],
+    ) -> tuple[str, list[str], list[dict[str, Any]]]:
+        reasoning_parts: list[str] = []
+        tool_calls: list[dict[str, Any]] = []
+        text_parts: list[str] = []
+        for step in _list(payload.get("steps")) + _list(payload.get("output")):
+            if not isinstance(step, dict):
+                continue
+            step_type = str(step.get("type") or "")
+            if step_type in {"thought", "reasoning"}:
+                thought = step.get("text") or step.get("content")
+                if isinstance(thought, str):
+                    reasoning_parts.append(thought)
+            if step_type == "function_call":
+                tool_calls.append(
+                    {
+                        "id": step.get("id") or step.get("call_id"),
+                        "type": "function",
+                        "function": {
+                            "name": step.get("name"),
+                            "arguments": step.get("arguments") or {},
+                        },
+                    }
+                )
+            text_parts.extend(GeminiEngine._step_text_parts(step))
+        return "".join(text_parts), reasoning_parts, tool_calls
+
+    @staticmethod
+    def _token_count(usage_raw: dict[str, Any], primary: str, fallback: str) -> int:
+        return int(usage_raw.get(primary) or usage_raw.get(fallback) or 0)
+
+    @staticmethod
+    def _usage_from_payload(payload: dict[str, Any]) -> Usage:
+        usage_raw = _dict(payload.get("usage") or payload.get("usage_metadata"))
+        return Usage(
+            prompt_tokens=GeminiEngine._token_count(
+                usage_raw, "input_tokens", "prompt_token_count"
+            ),
+            completion_tokens=GeminiEngine._token_count(
+                usage_raw, "output_tokens", "candidates_token_count"
+            ),
+            total_tokens=GeminiEngine._token_count(usage_raw, "total_tokens", "total_token_count"),
+            cached_tokens=GeminiEngine._token_count(
+                usage_raw, "total_cached_tokens", "cached_content_token_count"
+            ),
+        )
+
     async def chat(self, request: ChatRequest) -> ChatResponse:
         if not self.api_key:
             raise EngineUnavailable("GEMINI_API_KEY is not configured")
@@ -282,57 +344,14 @@ class GeminiEngine(InferenceEngine):
         reasoning_parts: list[str] = []
         tool_calls: list[dict[str, Any]] = []
         if not output_text:
-            text_parts: list[str] = []
-            for step in _list(payload.get("steps")) + _list(payload.get("output")):
-                if not isinstance(step, dict):
-                    continue
-                step_type = str(step.get("type") or "")
-                if step_type in {"thought", "reasoning"}:
-                    thought = step.get("text") or step.get("content")
-                    if isinstance(thought, str):
-                        reasoning_parts.append(thought)
-                if step_type == "function_call":
-                    tool_calls.append(
-                        {
-                            "id": step.get("id") or step.get("call_id"),
-                            "type": "function",
-                            "function": {
-                                "name": step.get("name"),
-                                "arguments": step.get("arguments") or {},
-                            },
-                        }
-                    )
-                content = step.get("text") or step.get("content")
-                if isinstance(content, str):
-                    text_parts.append(content)
-                elif isinstance(content, list):
-                    for part in content:
-                        if isinstance(part, dict) and isinstance(part.get("text"), str):
-                            text_parts.append(part["text"])
-            output_text = "".join(text_parts)
-        usage_raw = _dict(payload.get("usage") or payload.get("usage_metadata"))
+            output_text, reasoning_parts, tool_calls = self._parse_steps(payload)
         return ChatResponse(
             model=str(payload.get("model") or request.model or "unknown"),
             content=output_text,
             reasoning_content="\n".join(reasoning_parts) or None,
             finish_reason=str(payload.get("status") or payload.get("stop_reason") or "stop"),
             tool_calls=tool_calls,
-            usage=Usage(
-                prompt_tokens=int(
-                    usage_raw.get("input_tokens") or usage_raw.get("prompt_token_count") or 0
-                ),
-                completion_tokens=int(
-                    usage_raw.get("output_tokens") or usage_raw.get("candidates_token_count") or 0
-                ),
-                total_tokens=int(
-                    usage_raw.get("total_tokens") or usage_raw.get("total_token_count") or 0
-                ),
-                cached_tokens=int(
-                    usage_raw.get("total_cached_tokens")
-                    or usage_raw.get("cached_content_token_count")
-                    or 0
-                ),
-            ),
+            usage=self._usage_from_payload(payload),
             timings=EngineTimings(total_seconds=total_seconds),
             raw=payload,
         )

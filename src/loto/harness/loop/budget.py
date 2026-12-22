@@ -41,6 +41,34 @@ class SessionBudget:
     def deadline(self) -> float:
         return self._started + self.max_wall_seconds
 
+    def _reserve_repair(self, task_id: str, current: int) -> bool:
+        per_task = self._task_repairs.get(task_id, 0)
+        if current >= self.max_repairs or per_task >= self.max_task_repairs:
+            return False
+        self._task_repairs[task_id] = per_task + 1
+        return True
+
+    def _reserve_transient(self, task_id: str) -> bool:
+        per_task = self._transient.get(task_id, 0)
+        if per_task >= self.max_transient_retries:
+            return False
+        self._transient[task_id] = per_task + 1
+        return True
+
+    def _reserve_simple(self, current: int, limit: int) -> bool:
+        return current < limit
+
+    def _reserve_kind(self, kind: BudgetKind, task_id: str, current: int) -> bool:
+        if kind == "repair":
+            return self._reserve_repair(task_id, current)
+        if kind == "transient":
+            return self._reserve_transient(task_id)
+        if kind == "skill":
+            return self._reserve_simple(current, self.max_skill_improvements)
+        if kind == "experiment":
+            return self._reserve_simple(current, self.max_experiments)
+        raise ValueError("unknown budget kind")
+
     def reserve(self, kind: BudgetKind, task_id: str) -> bool:
         if not task_id.strip():
             raise ValueError("empty task ID")
@@ -48,24 +76,8 @@ class SessionBudget:
             if time.monotonic() >= self.deadline:
                 return False
             current = self._counts.get(kind, 0)
-            if kind == "repair":
-                per_task = self._task_repairs.get(task_id, 0)
-                if current >= self.max_repairs or per_task >= self.max_task_repairs:
-                    return False
-                self._task_repairs[task_id] = per_task + 1
-            elif kind == "transient":
-                per_task = self._transient.get(task_id, 0)
-                if per_task >= self.max_transient_retries:
-                    return False
-                self._transient[task_id] = per_task + 1
-            elif kind == "skill":
-                if current >= self.max_skill_improvements:
-                    return False
-            elif kind == "experiment":
-                if current >= self.max_experiments:
-                    return False
-            else:
-                raise ValueError("unknown budget kind")
+            if not self._reserve_kind(kind, task_id, current):
+                return False
             self._counts[kind] = current + 1
             return True
 

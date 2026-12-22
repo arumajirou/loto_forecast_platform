@@ -61,6 +61,68 @@ class TaskScheduler:
         async with self._session:
             return await self._execute(nodes, restored)
 
+    def _failure_result(self, key: str, status: HarnessStatus, signature: str) -> LoopResult:
+        return LoopResult(
+            task_id=key,
+            status=status,
+            final_phase=LoopPhase.FAILED,
+            iterations=0,
+            events=[],
+            failure_signature=signature,
+        )
+
+    async def _invoke_task(self, nodes: dict[str, ScheduledTask], key: str) -> LoopResult:
+        try:
+            result = await self.run(nodes[key].task)
+            if result.task_id != key:
+                return self._failure_result(key, HarnessStatus.FAILED, "task_identity_mismatch")
+            if result.status == HarnessStatus.VERIFIED and result.final_phase != LoopPhase.ACCEPT:
+                return self._failure_result(key, HarnessStatus.FAILED, "invalid_acceptance")
+            return result
+        except Exception as exc:
+            return self._failure_result(key, HarnessStatus.FAILED, type(exc).__name__)
+
+    def _dependencies_pending(self, node: ScheduledTask, results: dict[str, LoopResult]) -> bool:
+        return any(dep not in results for dep in node.dependencies)
+
+    def _dependency_failed(self, node: ScheduledTask, results: dict[str, LoopResult]) -> bool:
+        return any(results[dep].status != HarnessStatus.VERIFIED for dep in node.dependencies)
+
+    def _can_start(
+        self,
+        node: ScheduledTask,
+        nodes: dict[str, ScheduledTask],
+        active: dict[str, asyncio.Task[LoopResult]],
+    ) -> bool:
+        running = [nodes[item] for item in active]
+        if node.writer and any(item.writer for item in running):
+            return False
+        if node.resource == "gpu" and any(item.resource == "gpu" for item in running):
+            return False
+        if (
+            node.resource == "cpu"
+            and sum(item.resource == "cpu" for item in running) >= self.cpu_slots
+        ):
+            return False
+        return True
+
+    def _collect_completed(
+        self,
+        active: dict[str, asyncio.Task[LoopResult]],
+        results: dict[str, LoopResult],
+        done: set[asyncio.Task[LoopResult]],
+    ) -> None:
+        for key, future in list(active.items()):
+            if future in done:
+                results[key] = future.result()
+                del active[key]
+
+    async def _cancel_active(self, active: dict[str, asyncio.Task[LoopResult]]) -> None:
+        for future in active.values():
+            future.cancel()
+        if active:
+            await asyncio.gather(*active.values(), return_exceptions=True)
+
     async def _execute(
         self,
         nodes: dict[str, ScheduledTask],
@@ -68,67 +130,28 @@ class TaskScheduler:
     ) -> dict[str, LoopResult]:
         pending = set(nodes) - results.keys()
         active: dict[str, asyncio.Task[LoopResult]] = {}
-
-        def failure(key: str, status: HarnessStatus, signature: str) -> LoopResult:
-            return LoopResult(
-                task_id=key,
-                status=status,
-                final_phase=LoopPhase.FAILED,
-                iterations=0,
-                events=[],
-                failure_signature=signature,
-            )
-
-        async def invoke(key: str) -> LoopResult:
-            try:
-                result = await self.run(nodes[key].task)
-                if result.task_id != key:
-                    return failure(key, HarnessStatus.FAILED, "task_identity_mismatch")
-                if (
-                    result.status == HarnessStatus.VERIFIED
-                    and result.final_phase != LoopPhase.ACCEPT
-                ):
-                    return failure(key, HarnessStatus.FAILED, "invalid_acceptance")
-                return result
-            except Exception as exc:
-                return failure(key, HarnessStatus.FAILED, type(exc).__name__)
-
         try:
             while pending or active:
                 for key in sorted(pending):
                     node = nodes[key]
-                    if any(dep not in results for dep in node.dependencies):
+                    if self._dependencies_pending(node, results):
                         continue
-                    if any(
-                        results[dep].status != HarnessStatus.VERIFIED for dep in node.dependencies
-                    ):
-                        results[key] = failure(key, HarnessStatus.BLOCKED, "dependency_failed")
+                    if self._dependency_failed(node, results):
+                        results[key] = self._failure_result(
+                            key, HarnessStatus.BLOCKED, "dependency_failed"
+                        )
                         pending.remove(key)
                         continue
-                    running = [nodes[item] for item in active]
-                    if node.writer and any(item.writer for item in running):
+                    if not self._can_start(node, nodes, active):
                         continue
-                    if node.resource == "gpu" and any(item.resource == "gpu" for item in running):
-                        continue
-                    if (
-                        node.resource == "cpu"
-                        and sum(item.resource == "cpu" for item in running) >= self.cpu_slots
-                    ):
-                        continue
-                    active[key] = asyncio.create_task(invoke(key))
+                    active[key] = asyncio.create_task(self._invoke_task(nodes, key))
                     pending.remove(key)
                 if not active:
                     if pending:
                         continue
                     break
                 done, _ = await asyncio.wait(active.values(), return_when=asyncio.FIRST_COMPLETED)
-                for key, future in list(active.items()):
-                    if future in done:
-                        results[key] = future.result()
-                        del active[key]
+                self._collect_completed(active, results, done)
         finally:
-            for future in active.values():
-                future.cancel()
-            if active:
-                await asyncio.gather(*active.values(), return_exceptions=True)
+            await self._cancel_active(active)
         return {key: results[key] for key in nodes}
