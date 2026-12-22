@@ -24,41 +24,47 @@ from loto.probabilistic.kdpp_target_plan import _load_plan
 from loto.probabilistic.kdpp_target_runtime import _validate_cpu_formal
 
 
-def _validate_event_artifact(
+def _validate_source_handoff_event(event: ExecutionEvent) -> None:
+    root = Path(event.artifact_paths["source_handoff"])
+    handoff, approval, verification = validate_materialized_raw_history(root)
+    expected = {"source_handoff_tree_sha256": tree_sha256(root)}
+    if event.artifact_sha256 != expected:
+        raise ValueError("source handoff event hash changed")
+    if event.summary.get("reviewer") != approval.reviewer:
+        raise ValueError("source handoff event reviewer changed")
+    if event.summary.get("game_count") != len(verification.games):
+        raise ValueError("source handoff event game count changed")
+    if event.summary.get("source_export_root") != handoff.source_export_root:
+        raise ValueError("source handoff event export identity changed")
+
+
+def _validate_kdpp_history_event(
     event: ExecutionEvent,
     *,
     plan: TargetExecutionPlan,
 ) -> None:
-    if event.stage == "SOURCE_HANDOFF_RECORDED":
-        root = Path(event.artifact_paths["source_handoff"])
-        handoff, approval, verification = validate_materialized_raw_history(root)
-        expected = {"source_handoff_tree_sha256": tree_sha256(root)}
-        if event.artifact_sha256 != expected:
-            raise ValueError("source handoff event hash changed")
-        if event.summary.get("reviewer") != approval.reviewer:
-            raise ValueError("source handoff event reviewer changed")
-        if event.summary.get("game_count") != len(verification.games):
-            raise ValueError("source handoff event game count changed")
-        if event.summary.get("source_export_root") != handoff.source_export_root:
-            raise ValueError("source handoff event export identity changed")
-        return
-    if event.stage == "KDPP_HISTORY_RECORDED":
-        bundle = Path(event.artifact_paths["bundle"])
-        approval_path = Path(event.artifact_paths["approval"])
-        manifest, approval, item_ids = validate_history_bundle(bundle, approval_path)
-        expected = {
-            "bundle_tree_sha256": tree_sha256(bundle),
-            "approval_sha256": sha256_file(approval_path),
-        }
-        if event.artifact_sha256 != expected:
-            raise ValueError("k-DPP history event bytes changed")
-        if manifest.game != plan.game or manifest.position != plan.position:
-            raise ValueError("k-DPP history event geometry changed")
-        if event.summary.get("reviewer") != approval.reviewer:
-            raise ValueError("k-DPP history reviewer changed")
-        if event.summary.get("item_count") != len(item_ids):
-            raise ValueError("k-DPP history item count changed")
-        return
+    bundle = Path(event.artifact_paths["bundle"])
+    approval_path = Path(event.artifact_paths["approval"])
+    manifest, approval, item_ids = validate_history_bundle(bundle, approval_path)
+    expected = {
+        "bundle_tree_sha256": tree_sha256(bundle),
+        "approval_sha256": sha256_file(approval_path),
+    }
+    if event.artifact_sha256 != expected:
+        raise ValueError("k-DPP history event bytes changed")
+    if manifest.game != plan.game or manifest.position != plan.position:
+        raise ValueError("k-DPP history event geometry changed")
+    if event.summary.get("reviewer") != approval.reviewer:
+        raise ValueError("k-DPP history reviewer changed")
+    if event.summary.get("item_count") != len(item_ids):
+        raise ValueError("k-DPP history item count changed")
+
+
+def _validate_cpu_formal_event(
+    event: ExecutionEvent,
+    *,
+    plan: TargetExecutionPlan,
+) -> None:
     runtime = Path(event.artifact_paths["runtime_workspace"])
     summary = _validate_cpu_formal(runtime, plan=plan)
     expected = {
@@ -69,6 +75,20 @@ def _validate_event_artifact(
         raise ValueError("CPU_FORMAL runtime event bytes changed")
     if event.summary != summary:
         raise ValueError("CPU_FORMAL runtime summary changed")
+
+
+def _validate_event_artifact(
+    event: ExecutionEvent,
+    *,
+    plan: TargetExecutionPlan,
+) -> None:
+    if event.stage == "SOURCE_HANDOFF_RECORDED":
+        _validate_source_handoff_event(event)
+        return
+    if event.stage == "KDPP_HISTORY_RECORDED":
+        _validate_kdpp_history_event(event, plan=plan)
+        return
+    _validate_cpu_formal_event(event, plan=plan)
 
 
 def _load_events(workspace: Path, plan: TargetExecutionPlan) -> tuple[ExecutionEvent, ...]:
