@@ -183,28 +183,40 @@ class ForecastMcpService:
             raise RuntimeError("provider peak VRAM evidence is missing")
 
     @staticmethod
+    def _selected_residency_mode(supervisor_result: dict[str, Any]) -> str:
+        residency = supervisor_result.get("gpu_residency")
+        if isinstance(residency, dict):
+            return str(residency.get("selected_mode", "handoff"))
+        return "handoff"
+
+    @staticmethod
+    def _validate_handoff_result(supervisor_result: dict[str, Any]) -> None:
+        if not supervisor_result.get("qwen_stopped"):
+            raise RuntimeError("selected Qwen runtime was not unloaded for GPU HANDOFF")
+        if not supervisor_result.get("qwen_restored"):
+            raise RuntimeError("selected Qwen runtime was not restored after GPU HANDOFF")
+
+    @staticmethod
+    def _validate_coexist_result(supervisor_result: dict[str, Any]) -> None:
+        if supervisor_result.get("qwen_stopped") or supervisor_result.get("qwen_restored"):
+            raise RuntimeError("COEXIST must not stop or restart the selected Qwen runtime")
+        residency = supervisor_result.get("gpu_residency")
+        if not isinstance(residency, dict) or not residency.get("llm_continuity_verified"):
+            raise RuntimeError("COEXIST LLM continuity evidence is missing")
+
+    @staticmethod
     def _validate_supervisor_result(supervisor_result: dict[str, Any]) -> str:
         if supervisor_result.get("status") != "PASS":
             raise RuntimeError(f"GPU supervisor failed closed: {supervisor_result.get('failure')}")
         if not supervisor_result.get("qwen_initially_running"):
             raise RuntimeError("formal MCP forecast requires the selected Qwen runtime to be live")
 
-        residency = supervisor_result.get("gpu_residency")
-        if isinstance(residency, dict):
-            selected_mode = str(residency.get("selected_mode", "handoff"))
-        else:
-            selected_mode = "handoff"
+        selected_mode = ForecastMcpService._selected_residency_mode(supervisor_result)
 
         if selected_mode == "handoff":
-            if not supervisor_result.get("qwen_stopped"):
-                raise RuntimeError("selected Qwen runtime was not unloaded for GPU HANDOFF")
-            if not supervisor_result.get("qwen_restored"):
-                raise RuntimeError("selected Qwen runtime was not restored after GPU HANDOFF")
+            ForecastMcpService._validate_handoff_result(supervisor_result)
         elif selected_mode == "coexist":
-            if supervisor_result.get("qwen_stopped") or supervisor_result.get("qwen_restored"):
-                raise RuntimeError("COEXIST must not stop or restart the selected Qwen runtime")
-            if not isinstance(residency, dict) or not residency.get("llm_continuity_verified"):
-                raise RuntimeError("COEXIST LLM continuity evidence is missing")
+            ForecastMcpService._validate_coexist_result(supervisor_result)
         else:
             raise RuntimeError(f"unexpected successful residency mode: {selected_mode}")
 
