@@ -272,6 +272,114 @@ def _approval(report: RuntimeBootstrapReport) -> CampaignApproval:
     return CampaignApproval(**payload, approval_sha256=canonical_sha256(payload))
 
 
+def _bootstrap_paths(
+    root: Path, profile: RuntimeBootstrapProfile
+) -> tuple[Path, Path, Path, Path, Path, Path]:
+    return (
+        _safe_path(root, profile.project_path),
+        _safe_path(root, profile.runtime_profile_path),
+        _safe_path(root, profile.lockfile_path),
+        _safe_path(root, profile.preflight_output_path),
+        _safe_path(root, profile.bootstrap_report_path),
+        _safe_path(root, profile.approval_path),
+    )
+
+
+def _clear_stale_outputs(outputs: Sequence[Path]) -> None:
+    for stale in outputs:
+        stale.unlink(missing_ok=True)
+
+
+def _manifest_step(project: Path) -> BootstrapStep:
+    project_ok = (project / "pyproject.toml").is_file()
+    return BootstrapStep(
+        step_id="project_manifest",
+        status="PASS" if project_ok else "BLOCKED",
+        detail="project manifest exists" if project_ok else "pyproject.toml is missing",
+    )
+
+
+def _runtime_profile_step(runtime_profile: Path) -> BootstrapStep:
+    profile_ok = runtime_profile.is_file()
+    return BootstrapStep(
+        step_id="runtime_profile",
+        status="PASS" if profile_ok else "BLOCKED",
+        detail="runtime profile exists" if profile_ok else "runtime profile is missing",
+    )
+
+
+def _uv_executable_step(uv_path: str | None, profile: RuntimeBootstrapProfile) -> BootstrapStep:
+    return BootstrapStep(
+        step_id="uv_executable",
+        status="PASS" if uv_path else "BLOCKED",
+        command=(uv_path or profile.uv_executable,),
+        detail="uv resolved" if uv_path else "uv executable is unavailable",
+    )
+
+
+def _lockfile_after_lock_step(
+    lockfile: Path,
+) -> tuple[BootstrapStep, str | None, int | None]:
+    lock_ok = lockfile.is_file() and lockfile.stat().st_size > 0
+    lock_after: str | None = None
+    lock_size: int | None = None
+    if lock_ok:
+        lock_after = file_sha256(lockfile)
+        lock_size = lockfile.stat().st_size
+    return (
+        BootstrapStep(
+            step_id="lockfile_after_lock",
+            status="PASS" if lock_ok else "FAIL",
+            detail="uv.lock hashed" if lock_ok else "non-empty uv.lock was not created",
+        ),
+        lock_after,
+        lock_size,
+    )
+
+
+def _evaluate_preflight_step(
+    step: BootstrapStep,
+    preflight_output: Path,
+    profile_name: str,
+    lock_after: str | None,
+) -> tuple[BootstrapStep, BootstrapStatus | None, str | None]:
+    if not preflight_output.is_file():
+        return (
+            step.model_copy(update={"status": "FAIL", "detail": "preflight JSON was not created"}),
+            None,
+            None,
+        )
+    preflight_status: BootstrapStatus | None = None
+    preflight_hash: str | None = None
+    try:
+        payload = json.loads(preflight_output.read_text(encoding="utf-8"))
+        preflight_status, preflight_hash = _validate_preflight(
+            payload, profile_name, lock_after or ""
+        )
+        expected_code = {"PASS": 0, "FAIL": 1, "BLOCKED": 2}[preflight_status]
+        if step.returncode != expected_code:
+            raise RuntimeBootstrapError("preflight exit code and JSON status disagree")
+    except Exception as error:
+        return (
+            step.model_copy(
+                update={"status": "FAIL", "detail": f"invalid preflight report: {error}"}
+            ),
+            preflight_status,
+            preflight_hash,
+        )
+    else:
+        return (
+            step.model_copy(
+                update={
+                    "status": preflight_status,
+                    "detail": f"preflight {preflight_status}",
+                }
+            ),
+            preflight_status,
+            preflight_hash,
+        )
+
+
 def run_runtime_bootstrap(
     profile: RuntimeBootstrapProfile,
     repository_root: Path,
@@ -282,17 +390,18 @@ def run_runtime_bootstrap(
     process_id: int | None = None,
 ) -> tuple[RuntimeBootstrapReport, CampaignApproval | None]:
     root = repository_root.resolve()
-    project = _safe_path(root, profile.project_path)
-    runtime_profile = _safe_path(root, profile.runtime_profile_path)
-    lockfile = _safe_path(root, profile.lockfile_path)
-    preflight_output = _safe_path(root, profile.preflight_output_path)
-    report_output = _safe_path(root, profile.bootstrap_report_path)
-    approval_output = _safe_path(root, profile.approval_path)
+    (
+        project,
+        runtime_profile,
+        lockfile,
+        preflight_output,
+        report_output,
+        approval_output,
+    ) = _bootstrap_paths(root, profile)
     generated_at = clock().astimezone(UTC).isoformat().replace("+00:00", "Z")
     pid = process_id or os.getpid()
 
-    for stale in (preflight_output, report_output, approval_output):
-        stale.unlink(missing_ok=True)
+    _clear_stale_outputs((preflight_output, report_output, approval_output))
 
     steps: list[BootstrapStep] = []
     lock_before = file_sha256(lockfile) if lockfile.is_file() else None
@@ -301,31 +410,10 @@ def run_runtime_bootstrap(
     preflight_status: BootstrapStatus | None = None
     preflight_hash: str | None = None
 
-    project_ok = (project / "pyproject.toml").is_file()
-    steps.append(
-        BootstrapStep(
-            step_id="project_manifest",
-            status="PASS" if project_ok else "BLOCKED",
-            detail="project manifest exists" if project_ok else "pyproject.toml is missing",
-        )
-    )
-    profile_ok = runtime_profile.is_file()
-    steps.append(
-        BootstrapStep(
-            step_id="runtime_profile",
-            status="PASS" if profile_ok else "BLOCKED",
-            detail="runtime profile exists" if profile_ok else "runtime profile is missing",
-        )
-    )
+    steps.append(_manifest_step(project))
+    steps.append(_runtime_profile_step(runtime_profile))
     uv_path = uv_locator(profile.uv_executable)
-    steps.append(
-        BootstrapStep(
-            step_id="uv_executable",
-            status="PASS" if uv_path else "BLOCKED",
-            command=(uv_path or profile.uv_executable,),
-            detail="uv resolved" if uv_path else "uv executable is unavailable",
-        )
-    )
+    steps.append(_uv_executable_step(uv_path, profile))
 
     if _status(steps) == "PASS":
         lock_command = (
@@ -348,17 +436,8 @@ def run_runtime_bootstrap(
         )
 
     if _status(steps) == "PASS":
-        lock_ok = lockfile.is_file() and lockfile.stat().st_size > 0
-        if lock_ok:
-            lock_after = file_sha256(lockfile)
-            lock_size = lockfile.stat().st_size
-        steps.append(
-            BootstrapStep(
-                step_id="lockfile_after_lock",
-                status="PASS" if lock_ok else "FAIL",
-                detail="uv.lock hashed" if lock_ok else "non-empty uv.lock was not created",
-            )
-        )
+        lock_step, lock_after, lock_size = _lockfile_after_lock_step(lockfile)
+        steps.append(lock_step)
 
     if _status(steps) == "PASS":
         sync_command = (
@@ -405,29 +484,9 @@ def run_runtime_bootstrap(
             profile.timeout_seconds,
             "FAIL",
         )
-        if not preflight_output.is_file():
-            step = step.model_copy(
-                update={"status": "FAIL", "detail": "preflight JSON was not created"}
-            )
-        else:
-            try:
-                payload = json.loads(preflight_output.read_text(encoding="utf-8"))
-                preflight_status, preflight_hash = _validate_preflight(
-                    payload,
-                    profile.profile_name,
-                    lock_after or "",
-                )
-                expected_code = {"PASS": 0, "FAIL": 1, "BLOCKED": 2}[preflight_status]
-                if step.returncode != expected_code:
-                    raise RuntimeBootstrapError("preflight exit code and JSON status disagree")
-            except Exception as error:
-                step = step.model_copy(
-                    update={"status": "FAIL", "detail": f"invalid preflight report: {error}"}
-                )
-            else:
-                step = step.model_copy(
-                    update={"status": preflight_status, "detail": f"preflight {preflight_status}"}
-                )
+        step, preflight_status, preflight_hash = _evaluate_preflight_step(
+            step, preflight_output, profile.profile_name, lock_after
+        )
         steps.append(step)
 
     report = _report(

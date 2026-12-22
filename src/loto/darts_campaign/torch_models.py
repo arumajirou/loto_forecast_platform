@@ -380,6 +380,114 @@ def _run_model(
     return _normalize(predictions, len(series), config.horizon), _ledger(ledgers), tuple(certs)
 
 
+def _dependency_missing_results(
+    config: TorchCampaignConfig,
+    message: str,
+) -> tuple[TorchModelResult, ...]:
+    return tuple(
+        TorchModelResult(
+            item.public_name,
+            "FAILED",
+            None,
+            "DEPENDENCY_MISSING",
+            message,
+            (),
+            (),
+            {"series_layout": config.series_layout},
+        )
+        for item in config.models
+    )
+
+
+def _failed_torch_result(
+    item: TorchModelConfig,
+    config: TorchCampaignConfig,
+    failure: str,
+    message: str,
+    certs: tuple[dict[str, Any], ...],
+) -> TorchModelResult:
+    return TorchModelResult(
+        item.public_name,
+        "FAILED",
+        None,
+        failure,
+        message,
+        (),
+        certs,
+        {"series_layout": config.series_layout},
+    )
+
+
+def _succeeded_torch_result(
+    item: TorchModelConfig,
+    config: TorchCampaignConfig,
+    predictions: tuple[tuple[float, ...], ...],
+    ledger: tuple[dict[str, Any], ...],
+    certs: tuple[dict[str, Any], ...],
+    base: dict[str, Any],
+) -> TorchModelResult:
+    return TorchModelResult(
+        item.public_name,
+        "SUCCEEDED",
+        predictions,
+        None,
+        None,
+        ledger,
+        certs,
+        {
+            "series_layout": config.series_layout,
+            "parallel_plan": build_parallel_plan(config.parallel),
+            "effective_trainer_kwargs": base["pl_trainer_kwargs"],
+        },
+    )
+
+
+def _attempt_torch_model(
+    item: TorchModelConfig,
+    module: Any,
+    base: dict[str, Any],
+    config: TorchCampaignConfig,
+    frame: pd.DataFrame,
+    series: list[Any],
+    runtime_probe: RuntimeProbe,
+) -> TorchModelResult:
+    try:
+        if len(frame) < item.min_train_size:
+            raise ValueError("training history is below model minimum")
+        model_cls = getattr(module, item.public_name)
+        predictions, ledger, certs = _run_model(
+            item.public_name,
+            model_cls,
+            {**base, **item.model_args},
+            config,
+            series,
+            runtime_probe,
+        )
+        return _succeeded_torch_result(item, config, predictions, ledger, certs, base)
+    except (AttributeError, ImportError, ModuleNotFoundError) as exc:
+        return _failed_torch_result(
+            item, config, "DEPENDENCY_MISSING", f"{type(exc).__name__}: {exc}", ()
+        )
+    except DeviceCertificationError as exc:
+        return _failed_torch_result(
+            item, config, exc.record["failure_class"], str(exc), (exc.record,)
+        )
+    except ValueError as exc:
+        return _failed_torch_result(item, config, "INVALID_REQUEST", str(exc), ())
+    except Exception as exc:
+        return _failed_torch_result(
+            item, config, "FIT_OR_PREDICT_FAILED", f"{type(exc).__name__}: {exc}", ()
+        )
+
+
+def _append_torch_result(
+    results: list[TorchModelResult],
+    result: TorchModelResult,
+) -> None:
+    if len(results) == 0 or results[-1].model_name != result.model_name:
+        results.append(result)
+
+
 def run_torch_matrix(
     config: TorchCampaignConfig,
     frame: pd.DataFrame,
@@ -399,78 +507,12 @@ def run_torch_matrix(
     try:
         module = models_module or importlib.import_module("darts.models")
     except (ImportError, ModuleNotFoundError) as exc:
-        message = f"{type(exc).__name__}: {exc}"
-        return tuple(
-            TorchModelResult(
-                item.public_name,
-                "FAILED",
-                None,
-                "DEPENDENCY_MISSING",
-                message,
-                (),
-                (),
-                {"series_layout": config.series_layout},
-            )
-            for item in config.models
-        )
+        return _dependency_missing_results(config, f"{type(exc).__name__}: {exc}")
     base = config.training.constructor_args(config.device, object_resolver)
     results: list[TorchModelResult] = []
     for item in config.models:
-        try:
-            if len(frame) < item.min_train_size:
-                raise ValueError("training history is below model minimum")
-            model_cls = getattr(module, item.public_name)
-            predictions, ledger, certs = _run_model(
-                item.public_name,
-                model_cls,
-                {**base, **item.model_args},
-                config,
-                series,
-                runtime_probe,
-            )
-            results.append(
-                TorchModelResult(
-                    item.public_name,
-                    "SUCCEEDED",
-                    predictions,
-                    None,
-                    None,
-                    ledger,
-                    certs,
-                    {
-                        "series_layout": config.series_layout,
-                        "parallel_plan": build_parallel_plan(config.parallel),
-                        "effective_trainer_kwargs": base["pl_trainer_kwargs"],
-                    },
-                )
-            )
-        except (AttributeError, ImportError, ModuleNotFoundError) as exc:
-            failure = "DEPENDENCY_MISSING"
-            certs = ()
-            message = f"{type(exc).__name__}: {exc}"
-        except DeviceCertificationError as exc:
-            failure = exc.record["failure_class"]
-            certs = (exc.record,)
-            message = str(exc)
-        except ValueError as exc:
-            failure = "INVALID_REQUEST"
-            certs = ()
-            message = str(exc)
-        except Exception as exc:
-            failure = "FIT_OR_PREDICT_FAILED"
-            certs = ()
-            message = f"{type(exc).__name__}: {exc}"
-        if len(results) == 0 or results[-1].model_name != item.public_name:
-            results.append(
-                TorchModelResult(
-                    item.public_name,
-                    "FAILED",
-                    None,
-                    failure,
-                    message,
-                    (),
-                    certs,
-                    {"series_layout": config.series_layout},
-                )
-            )
+        _append_torch_result(
+            results,
+            _attempt_torch_model(item, module, base, config, frame, series, runtime_probe),
+        )
     return tuple(results)
