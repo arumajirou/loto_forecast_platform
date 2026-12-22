@@ -34,6 +34,104 @@ from .prospective_registry_payload import _position_metric_frame as _position_me
 from .prospective_scoring_verification import verify_prospective_scoring
 
 
+def _resolve_registry_paths(scoring_root: Path, output: Path) -> tuple[Path, Path]:
+    scoring_root = scoring_root.resolve()
+    output = output.resolve()
+    if output.exists():
+        raise FileExistsError(output)
+    if output == scoring_root or scoring_root in output.parents:
+        raise ValueError("registry receipt must be outside the scoring artifact")
+    return scoring_root, output
+
+
+def _verify_source_scoring(scoring_root: Path) -> dict[str, Any]:
+    verification = verify_prospective_scoring(scoring_root)
+    if verification.get("status") != "PASS":
+        raise ValueError(
+            "Prospective scoring artifact verification failed: "
+            + "; ".join(verification.get("failures", []))
+        )
+    return verification
+
+
+def _prepare_postgres(
+    backend_functions: RegistryBackendFunctions,
+    dsn: str,
+    payload: dict[str, Any],
+    frames: dict[str, Any],
+    mlflow_uri: str,
+    receipts: dict[str, Any],
+    failures: list[dict[str, Any]],
+) -> str:
+    try:
+        receipts["postgres_prepare"] = backend_functions.prepare_postgres(
+            dsn,
+            payload,
+            frames,
+        )
+    except Exception as exc:  # noqa: BLE001
+        failures.append(
+            _safe_error(
+                exc,
+                secrets=(dsn, mlflow_uri),
+                phase="POSTGRES_PREPARE",
+            )
+        )
+        return "BLOCKED"
+    return "PASS"
+
+
+def _finalize_postgres(
+    backend_functions: RegistryBackendFunctions,
+    dsn: str,
+    payload: dict[str, Any],
+    mlflow_uri: str,
+    receipts: dict[str, Any],
+    failures: list[dict[str, Any]],
+) -> str:
+    try:
+        receipts["postgres_finalize"] = backend_functions.finalize_postgres(
+            dsn,
+            payload,
+            receipts["mlflow"],
+        )
+    except Exception as exc:  # noqa: BLE001
+        failures.append(
+            _safe_error(
+                exc,
+                secrets=(dsn, mlflow_uri),
+                phase="POSTGRES_FINALIZE",
+            )
+        )
+        return "BLOCKED"
+    return "PASS"
+
+
+def _mark_postgres_blocked(
+    backend_functions: RegistryBackendFunctions,
+    dsn: str,
+    payload: dict[str, Any],
+    mlflow_uri: str,
+    failures: list[dict[str, Any]],
+) -> dict[str, Any]:
+    try:
+        return backend_functions.mark_postgres_blocked(
+            dsn,
+            payload,
+            failures[-1],
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "backend": "postgres",
+            "status": "BLOCKED",
+            **_safe_error(
+                exc,
+                secrets=(dsn, mlflow_uri),
+                phase="POSTGRES_MARK_BLOCKED",
+            ),
+        }
+
+
 def register_prospective_scoring(
     *,
     scoring_root: Path,
@@ -43,18 +141,8 @@ def register_prospective_scoring(
 ) -> dict[str, Any]:
     """Persist one verified scoring artifact to PostgreSQL and MLflow."""
 
-    scoring_root = scoring_root.resolve()
-    output = output.resolve()
-    if output.exists():
-        raise FileExistsError(output)
-    if output == scoring_root or scoring_root in output.parents:
-        raise ValueError("registry receipt must be outside the scoring artifact")
-    verification = verify_prospective_scoring(scoring_root)
-    if verification.get("status") != "PASS":
-        raise ValueError(
-            "Prospective scoring artifact verification failed: "
-            + "; ".join(verification.get("failures", []))
-        )
+    scoring_root, output = _resolve_registry_paths(scoring_root, output)
+    verification = _verify_source_scoring(scoring_root)
     tables = _read_registry_tables(scoring_root)
     payload, frames = _build_payload(scoring_root, options, tables)
     backend_functions = backends or RegistryBackendFunctions()
@@ -85,21 +173,15 @@ def register_prospective_scoring(
             )
             registration_status = "BLOCKED"
         else:
-            try:
-                receipts["postgres_prepare"] = backend_functions.prepare_postgres(
-                    dsn,
-                    payload,
-                    frames,
-                )
-            except Exception as exc:  # noqa: BLE001
-                failures.append(
-                    _safe_error(
-                        exc,
-                        secrets=(dsn, mlflow_uri),
-                        phase="POSTGRES_PREPARE",
-                    )
-                )
-                registration_status = "BLOCKED"
+            registration_status = _prepare_postgres(
+                backend_functions,
+                dsn,
+                payload,
+                frames,
+                mlflow_uri,
+                receipts,
+                failures,
+            )
 
         if registration_status == "PASS":
             if not mlflow_uri:
@@ -136,39 +218,23 @@ def register_prospective_scoring(
                     registration_status = "BLOCKED"
 
         if registration_status == "PASS":
-            try:
-                receipts["postgres_finalize"] = backend_functions.finalize_postgres(
-                    dsn,
-                    payload,
-                    receipts["mlflow"],
-                )
-            except Exception as exc:  # noqa: BLE001
-                failures.append(
-                    _safe_error(
-                        exc,
-                        secrets=(dsn, mlflow_uri),
-                        phase="POSTGRES_FINALIZE",
-                    )
-                )
-                registration_status = "BLOCKED"
+            registration_status = _finalize_postgres(
+                backend_functions,
+                dsn,
+                payload,
+                mlflow_uri,
+                receipts,
+                failures,
+            )
 
         if registration_status != "PASS" and dsn and "postgres_prepare" in receipts:
-            try:
-                receipts["postgres_blocked"] = backend_functions.mark_postgres_blocked(
-                    dsn,
-                    payload,
-                    failures[-1],
-                )
-            except Exception as exc:  # noqa: BLE001
-                receipts["postgres_blocked"] = {
-                    "backend": "postgres",
-                    "status": "BLOCKED",
-                    **_safe_error(
-                        exc,
-                        secrets=(dsn, mlflow_uri),
-                        phase="POSTGRES_MARK_BLOCKED",
-                    ),
-                }
+            receipts["postgres_blocked"] = _mark_postgres_blocked(
+                backend_functions,
+                dsn,
+                payload,
+                mlflow_uri,
+                failures,
+            )
 
         backend_receipt_payload = {
             "attempted": sorted(receipts),

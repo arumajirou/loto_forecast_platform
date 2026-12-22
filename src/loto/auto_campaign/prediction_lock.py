@@ -122,6 +122,127 @@ def _file_record(root: Path, path: Path) -> dict[str, Any]:
     }
 
 
+def _read_task_inputs(
+    task_root: Path,
+    freeze_path: Path,
+    task_relative: str,
+    task_failures: list[str],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    task_manifest = _read_json(
+        task_root / "manifest.json",
+        task_failures,
+        f"{task_relative} manifest",
+    )
+    freeze = _read_json(
+        freeze_path,
+        task_failures,
+        f"{task_relative} prediction freeze",
+    )
+    load_verify = _read_json(
+        task_root / "best_model/load_predict_verification.json",
+        task_failures,
+        f"{task_relative} load/predict verification",
+    )
+    return task_manifest, freeze, load_verify
+
+
+def _check_task_manifest(
+    task_manifest: dict[str, Any],
+    task_relative: str,
+    task_failures: list[str],
+) -> Any:
+    if task_manifest.get("status") != "PASS":
+        task_failures.append(
+            f"{task_relative} manifest status is not PASS: {task_manifest.get('status')}"
+        )
+    task_payload = task_manifest.get("task")
+    if not isinstance(task_payload, Mapping):
+        task_failures.append(f"{task_relative} task manifest payload missing")
+    elif task_payload.get("stage") != _PROSPECTIVE_STAGE:
+        task_failures.append(
+            f"{task_relative} task stage is not prospective: {task_payload.get('stage')}"
+        )
+    return task_payload
+
+
+def _check_task_freeze(
+    freeze: dict[str, Any],
+    task_relative: str,
+    task_failures: list[str],
+) -> datetime | None:
+    if freeze.get("actual_known") is not False:
+        task_failures.append(f"{task_relative} actual_known must be false")
+    return _parse_utc(
+        freeze.get("frozen_at"),
+        task_failures,
+        f"{task_relative} frozen_at",
+    )
+
+
+def _check_load_verification(
+    load_verify: dict[str, Any],
+    task_relative: str,
+    task_failures: list[str],
+) -> None:
+    required_flags = {
+        "status": "PASS",
+        "loaded": True,
+        "predicted": True,
+        "shape_match": True,
+        "finite": True,
+        "prediction_match": True,
+        "cpu_fallback": False,
+    }
+    for key, expected in required_flags.items():
+        if load_verify.get(key) != expected:
+            task_failures.append(
+                f"{task_relative} load verification {key} mismatch: "
+                f"expected={expected}, actual={load_verify.get(key)}"
+            )
+
+
+def _collect_task_files(
+    run_root: Path,
+    task_root: Path,
+    task_relative: str,
+    task_failures: list[str],
+) -> dict[str, dict[str, Any]]:
+    files: dict[str, dict[str, Any]] = {}
+    for name, relative in (
+        ("task_manifest", "manifest.json"),
+        ("task_sha256s", "SHA256SUMS"),
+        ("task_freeze", "prediction_freeze.json"),
+        ("prediction_before", "best_model/prediction_before_save.parquet"),
+        ("prediction_after", "best_model/prediction_after_load.parquet"),
+        ("load_verification", "best_model/load_predict_verification.json"),
+        ("bundle_manifest", "best_model/manifest.json"),
+        ("bundle_sha256s", "best_model/SHA256SUMS"),
+    ):
+        try:
+            files[name] = _file_record(run_root, task_root / relative)
+        except (OSError, ValueError) as exc:
+            task_failures.append(f"{task_relative} {name} unavailable: {type(exc).__name__}: {exc}")
+    return files
+
+
+def _check_task_checksums(
+    task_root: Path,
+    freeze: dict[str, Any],
+    files: dict[str, dict[str, Any]],
+    task_relative: str,
+    task_failures: list[str],
+) -> None:
+    before = files.get("prediction_before")
+    if before is not None and freeze.get("prediction_sha256") != before["sha256"]:
+        task_failures.append(
+            f"{task_relative} prediction_freeze SHA differs from prediction_before"
+        )
+    for item in verify_sha256s(task_root):
+        task_failures.append(f"{task_relative} SHA256: {item}")
+    for item in verify_sha256s(task_root / "best_model"):
+        task_failures.append(f"{task_relative} best_model SHA256: {item}")
+
+
 def _task_records(run_root: Path) -> tuple[list[dict[str, Any]], list[str]]:
     failures: list[str] = []
     freezes = sorted(
@@ -142,85 +263,40 @@ def _task_records(run_root: Path) -> tuple[list[dict[str, Any]], list[str]]:
         seen_tasks.add(task_relative)
 
         task_failures: list[str] = []
-        task_manifest = _read_json(
-            task_root / "manifest.json",
-            task_failures,
-            f"{task_relative} manifest",
-        )
-        freeze = _read_json(
+        task_manifest, freeze, load_verify = _read_task_inputs(
+            task_root,
             freeze_path,
+            task_relative,
             task_failures,
-            f"{task_relative} prediction freeze",
         )
-        load_verify = _read_json(
-            task_root / "best_model/load_predict_verification.json",
+        task_payload = _check_task_manifest(
+            task_manifest,
+            task_relative,
             task_failures,
-            f"{task_relative} load/predict verification",
         )
-
-        if task_manifest.get("status") != "PASS":
-            task_failures.append(
-                f"{task_relative} manifest status is not PASS: {task_manifest.get('status')}"
-            )
-        task_payload = task_manifest.get("task")
-        if not isinstance(task_payload, Mapping):
-            task_failures.append(f"{task_relative} task manifest payload missing")
-        elif task_payload.get("stage") != _PROSPECTIVE_STAGE:
-            task_failures.append(
-                f"{task_relative} task stage is not prospective: {task_payload.get('stage')}"
-            )
-
-        if freeze.get("actual_known") is not False:
-            task_failures.append(f"{task_relative} actual_known must be false")
-        task_frozen_at = _parse_utc(
-            freeze.get("frozen_at"),
+        task_frozen_at = _check_task_freeze(
+            freeze,
+            task_relative,
             task_failures,
-            f"{task_relative} frozen_at",
         )
-
-        required_flags = {
-            "status": "PASS",
-            "loaded": True,
-            "predicted": True,
-            "shape_match": True,
-            "finite": True,
-            "prediction_match": True,
-            "cpu_fallback": False,
-        }
-        for key, expected in required_flags.items():
-            if load_verify.get(key) != expected:
-                task_failures.append(
-                    f"{task_relative} load verification {key} mismatch: "
-                    f"expected={expected}, actual={load_verify.get(key)}"
-                )
-
-        files: dict[str, dict[str, Any]] = {}
-        for name, relative in (
-            ("task_manifest", "manifest.json"),
-            ("task_sha256s", "SHA256SUMS"),
-            ("task_freeze", "prediction_freeze.json"),
-            ("prediction_before", "best_model/prediction_before_save.parquet"),
-            ("prediction_after", "best_model/prediction_after_load.parquet"),
-            ("load_verification", "best_model/load_predict_verification.json"),
-            ("bundle_manifest", "best_model/manifest.json"),
-            ("bundle_sha256s", "best_model/SHA256SUMS"),
-        ):
-            try:
-                files[name] = _file_record(run_root, task_root / relative)
-            except (OSError, ValueError) as exc:
-                task_failures.append(
-                    f"{task_relative} {name} unavailable: {type(exc).__name__}: {exc}"
-                )
-
-        before = files.get("prediction_before")
-        if before is not None and freeze.get("prediction_sha256") != before["sha256"]:
-            task_failures.append(
-                f"{task_relative} prediction_freeze SHA differs from prediction_before"
-            )
-        for item in verify_sha256s(task_root):
-            task_failures.append(f"{task_relative} SHA256: {item}")
-        for item in verify_sha256s(task_root / "best_model"):
-            task_failures.append(f"{task_relative} best_model SHA256: {item}")
+        _check_load_verification(
+            load_verify,
+            task_relative,
+            task_failures,
+        )
+        files = _collect_task_files(
+            run_root,
+            task_root,
+            task_relative,
+            task_failures,
+        )
+        _check_task_checksums(
+            task_root,
+            freeze,
+            files,
+            task_relative,
+            task_failures,
+        )
 
         if task_failures:
             failures.extend(task_failures)
@@ -303,37 +379,32 @@ def _read_manifest(run_root: Path, failures: list[str]) -> dict[str, Any]:
     return _read_json(run_root / "manifest.json", failures, "run manifest")
 
 
-def freeze_prospective_predictions(run_root: Path) -> dict[str, Any]:
-    """Create one immutable lock for all prospective task predictions."""
+def _existing_lock_result(
+    run_root: Path,
+    lock_path: Path,
+    manifest: dict[str, Any],
+) -> dict[str, Any]:
+    result = verify_prediction_lock(run_root, manifest)
+    if result.get("status") != "PASS":
+        raise ValueError(
+            "existing prediction lock is invalid: " + "; ".join(result.get("failures", []))
+        )
+    return {
+        "status": "PASS",
+        "prediction_lock_status": "LOCKED",
+        "prediction_lock_path": PREDICTION_LOCK_PATH,
+        "prediction_lock_sha256": sha256_file(lock_path),
+        "prediction_task_count": result.get("task_count"),
+        "prediction_locked_at": result.get("locked_at"),
+        "idempotent": True,
+    }
 
-    run_root = run_root.resolve()
-    lock_path = run_root / PREDICTION_LOCK_PATH
-    manifest_failures: list[str] = []
-    manifest = _read_manifest(run_root, manifest_failures)
-    if lock_path.is_file():
-        result = verify_prediction_lock(run_root, manifest)
-        if result.get("status") != "PASS":
-            raise ValueError(
-                "existing prediction lock is invalid: " + "; ".join(result.get("failures", []))
-            )
-        return {
-            "status": "PASS",
-            "prediction_lock_status": "LOCKED",
-            "prediction_lock_path": PREDICTION_LOCK_PATH,
-            "prediction_lock_sha256": sha256_file(lock_path),
-            "prediction_task_count": result.get("task_count"),
-            "prediction_locked_at": result.get("locked_at"),
-            "idempotent": True,
-        }
-    if (run_root / "VERIFICATION_SEAL.json").exists():
-        raise ValueError("sealed prospective run cannot receive a new prediction lock")
 
-    failures = [
-        *manifest_failures,
-        *_manifest_precondition_failures(run_root, manifest),
-    ]
-    tasks, task_failures = _task_records(run_root)
-    failures.extend(task_failures)
+def _check_planned_completed(
+    manifest: Mapping[str, Any],
+    tasks: list[dict[str, Any]],
+    failures: list[str],
+) -> None:
     expected_planned = manifest.get("planned_tasks")
     expected_completed = manifest.get("completed_tasks")
     if not isinstance(expected_planned, int) or expected_planned <= 0:
@@ -348,25 +419,26 @@ def freeze_prospective_predictions(run_root: Path) -> dict[str, Any]:
             "prediction task count differs from completed_tasks: "
             f"locked={len(tasks)}, completed={expected_completed}"
         )
-    if failures:
-        raise ValueError("; ".join(failures))
 
-    locked_at_dt = datetime.now(UTC)
+
+def _check_task_freeze_times(
+    tasks: list[dict[str, Any]],
+    locked_at_dt: datetime,
+    failures: list[str],
+) -> None:
     for task in tasks:
         frozen_at = _parse_utc(task.get("task_frozen_at"), failures, "task_frozen_at")
         if frozen_at is not None and frozen_at > locked_at_dt:
             failures.append(f"task freeze is later than campaign lock: {task['task_path']}")
-    if failures:
-        raise ValueError("; ".join(failures))
 
-    payload = _base_lock_payload(
-        run_root,
-        manifest,
-        tasks,
-        locked_at_dt.isoformat(),
-    )
-    payload["lock_sha256"] = _canonical_sha256(payload)
 
+def _persist_prediction_lock(
+    run_root: Path,
+    manifest: Mapping[str, Any],
+    payload: dict[str, Any],
+    tasks: list[dict[str, Any]],
+    lock_path: Path,
+) -> dict[str, Any]:
     manifest_before = (run_root / "manifest.json").read_bytes()
     sums_path = run_root / "SHA256SUMS"
     sums_before = sums_path.read_bytes() if sums_path.is_file() else None
@@ -406,7 +478,6 @@ def freeze_prospective_predictions(run_root: Path) -> dict[str, Any]:
         else:
             sums_path.write_bytes(sums_before)
         raise
-
     return {
         "status": "PASS",
         "prediction_lock_status": "LOCKED",
@@ -417,6 +488,43 @@ def freeze_prospective_predictions(run_root: Path) -> dict[str, Any]:
         "lock_sha256": payload["lock_sha256"],
         "idempotent": False,
     }
+
+
+def freeze_prospective_predictions(run_root: Path) -> dict[str, Any]:
+    """Create one immutable lock for all prospective task predictions."""
+
+    run_root = run_root.resolve()
+    lock_path = run_root / PREDICTION_LOCK_PATH
+    manifest_failures: list[str] = []
+    manifest = _read_manifest(run_root, manifest_failures)
+    if lock_path.is_file():
+        return _existing_lock_result(run_root, lock_path, manifest)
+    if (run_root / "VERIFICATION_SEAL.json").exists():
+        raise ValueError("sealed prospective run cannot receive a new prediction lock")
+
+    failures = [
+        *manifest_failures,
+        *_manifest_precondition_failures(run_root, manifest),
+    ]
+    tasks, task_failures = _task_records(run_root)
+    failures.extend(task_failures)
+    _check_planned_completed(manifest, tasks, failures)
+    if failures:
+        raise ValueError("; ".join(failures))
+
+    locked_at_dt = datetime.now(UTC)
+    _check_task_freeze_times(tasks, locked_at_dt, failures)
+    if failures:
+        raise ValueError("; ".join(failures))
+
+    payload = _base_lock_payload(
+        run_root,
+        manifest,
+        tasks,
+        locked_at_dt.isoformat(),
+    )
+    payload["lock_sha256"] = _canonical_sha256(payload)
+    return _persist_prediction_lock(run_root, manifest, payload, tasks, lock_path)
 
 
 def _verify_file_record(

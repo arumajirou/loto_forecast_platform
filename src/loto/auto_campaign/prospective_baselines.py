@@ -70,22 +70,13 @@ def _ar1_forecast(series: np.ndarray, horizon: int) -> tuple[np.ndarray, bool]:
     return result, False
 
 
-def generate_prospective_baselines(
-    history: np.ndarray,
+def _validate_history(
+    matrix: np.ndarray,
     *,
     horizon: int,
-    lower: int = 1,
-    upper: int = 31,
-    random_seed: int = 1,
-) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
-    """Generate baselines using prediction-time history only.
-
-    Every returned matrix has shape ``(horizon, n_positions)``. Actual values are
-    intentionally absent from the API so baseline fitting cannot consume them.
-    The ``fixed_center`` baseline is independent of both history and actuals.
-    """
-
-    matrix = np.asarray(history, dtype=float)
+    lower: int,
+    upper: int,
+) -> None:
     if matrix.ndim != 2 or matrix.shape[0] < 3 or matrix.shape[1] < 1:
         raise ValueError("history must be a finite two-dimensional matrix")
     if horizon < 1:
@@ -95,13 +86,21 @@ def generate_prospective_baselines(
     if upper - lower + 1 < matrix.shape[1]:
         raise ValueError("number range is too small for unique positions")
 
-    rng = np.random.default_rng(random_seed)
-    random_rows = np.vstack(
+
+def _random_uniform_rows(
+    rng: np.random.Generator,
+    *,
+    horizon: int,
+    lower: int,
+    upper: int,
+    position_count: int,
+) -> np.ndarray:
+    return np.vstack(
         [
             np.sort(
                 rng.choice(
                     np.arange(lower, upper + 1, dtype=int),
-                    size=matrix.shape[1],
+                    size=position_count,
                     replace=False,
                 )
             ).astype(float)
@@ -109,16 +108,11 @@ def generate_prospective_baselines(
         ]
     )
 
-    fixed_center = _fixed_center_vector(
-        matrix.shape[1],
-        lower=lower,
-        upper=upper,
-    )
-    mean = matrix.mean(axis=0)
-    median = np.median(matrix, axis=0)
-    last = matrix[-1]
-    frequency = _frequency_vector(matrix, lower=lower, upper=upper)
 
+def _statistical_ar1(
+    matrix: np.ndarray,
+    horizon: int,
+) -> tuple[np.ndarray, list[int]]:
     statistical_columns: list[np.ndarray] = []
     fallback_positions: list[int] = []
     for position in range(matrix.shape[1]):
@@ -126,26 +120,36 @@ def generate_prospective_baselines(
         statistical_columns.append(forecast)
         if fallback:
             fallback_positions.append(position + 1)
-    statistical = np.column_stack(statistical_columns)
+    return np.column_stack(statistical_columns), fallback_positions
 
-    baselines = {
-        "random_uniform": random_rows,
-        "fixed_center": _repeat(fixed_center, horizon),
-        "mean": _repeat(mean, horizon),
-        "median": _repeat(median, horizon),
-        "last": _repeat(last, horizon),
-        "frequency": _repeat(frequency, horizon),
-        "statistical_ar1": statistical,
-    }
+
+def _validate_baselines(
+    baselines: dict[str, np.ndarray],
+    *,
+    horizon: int,
+    position_count: int,
+) -> None:
     if tuple(baselines) != BASELINE_NAMES:
         raise AssertionError("baseline registry order changed")
     for name, values in baselines.items():
-        if values.shape != (horizon, matrix.shape[1]):
+        if values.shape != (horizon, position_count):
             raise AssertionError(f"baseline shape mismatch: {name}={values.shape}")
         if not np.isfinite(values).all():
             raise ValueError(f"baseline contains non-finite values: {name}")
 
-    metadata = {
+
+def _build_metadata(
+    matrix: np.ndarray,
+    *,
+    horizon: int,
+    lower: int,
+    upper: int,
+    random_seed: int,
+    fixed_center: np.ndarray,
+    fallback_positions: list[int],
+    baselines: dict[str, np.ndarray],
+) -> dict[str, Any]:
+    return {
         "history_rows": int(matrix.shape[0]),
         "position_count": int(matrix.shape[1]),
         "horizon": horizon,
@@ -165,4 +169,65 @@ def generate_prospective_baselines(
             for name, values in baselines.items()
         },
     }
+
+
+def generate_prospective_baselines(
+    history: np.ndarray,
+    *,
+    horizon: int,
+    lower: int = 1,
+    upper: int = 31,
+    random_seed: int = 1,
+) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+    """Generate baselines using prediction-time history only.
+
+    Every returned matrix has shape ``(horizon, n_positions)``. Actual values are
+    intentionally absent from the API so baseline fitting cannot consume them.
+    The ``fixed_center`` baseline is independent of both history and actuals.
+    """
+
+    matrix = np.asarray(history, dtype=float)
+    _validate_history(matrix, horizon=horizon, lower=lower, upper=upper)
+
+    rng = np.random.default_rng(random_seed)
+    random_rows = _random_uniform_rows(
+        rng,
+        horizon=horizon,
+        lower=lower,
+        upper=upper,
+        position_count=matrix.shape[1],
+    )
+
+    fixed_center = _fixed_center_vector(
+        matrix.shape[1],
+        lower=lower,
+        upper=upper,
+    )
+    mean = matrix.mean(axis=0)
+    median = np.median(matrix, axis=0)
+    last = matrix[-1]
+    frequency = _frequency_vector(matrix, lower=lower, upper=upper)
+    statistical, fallback_positions = _statistical_ar1(matrix, horizon)
+
+    baselines = {
+        "random_uniform": random_rows,
+        "fixed_center": _repeat(fixed_center, horizon),
+        "mean": _repeat(mean, horizon),
+        "median": _repeat(median, horizon),
+        "last": _repeat(last, horizon),
+        "frequency": _repeat(frequency, horizon),
+        "statistical_ar1": statistical,
+    }
+    _validate_baselines(baselines, horizon=horizon, position_count=matrix.shape[1])
+
+    metadata = _build_metadata(
+        matrix,
+        horizon=horizon,
+        lower=lower,
+        upper=upper,
+        random_seed=random_seed,
+        fixed_center=fixed_center,
+        fallback_positions=fallback_positions,
+        baselines=baselines,
+    )
     return baselines, metadata

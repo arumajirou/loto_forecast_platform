@@ -168,15 +168,12 @@ def _validate_failure_mode(
     }
 
 
-def _validate_success_mode(
+def _check_success_root_state(
     run_root: Path,
     manifest: Mapping[str, Any],
-    embedded: Mapping[str, Any],
-    resolved_artifact: Path | None,
     state: str,
-    gpu_state: str,
     failures: list[str],
-) -> dict[str, Any]:
+) -> None:
     coverage_root = run_root / "coverage-state"
     failure_path = run_root / "coverage_state_failure.json"
     if state not in _NONFAILED_STATES:
@@ -196,6 +193,15 @@ def _validate_success_mode(
         for failure in verify_sha256s(coverage_root):
             failures.append(f"coverage-state SHA256: {failure}")
 
+
+def _validate_nested_manifest(
+    coverage_root: Path,
+    manifest: Mapping[str, Any],
+    embedded: Mapping[str, Any],
+    state: str,
+    gpu_state: str,
+    failures: list[str],
+) -> dict[str, Any]:
     nested_manifest = _json_object(
         coverage_root / "manifest.json",
         failures,
@@ -216,7 +222,14 @@ def _validate_success_mode(
             "constructor model count mismatch: "
             f"expected=36, actual={nested_manifest.get('constructor_model_count')}"
         )
+    return nested_manifest
 
+
+def _validate_constructor_matrix(
+    coverage_root: Path,
+    nested_manifest: Mapping[str, Any],
+    failures: list[str],
+) -> list[Any]:
     constructor_rows = _json_list(
         coverage_root / "AUTO_CONSTRUCTOR_CONTRACT_MATRIX.json",
         failures,
@@ -237,7 +250,14 @@ def _validate_success_mode(
         failures,
         "constructor_status_counts",
     )
+    return constructor_rows
 
+
+def _validate_resolved_coverage(
+    coverage_root: Path,
+    state: str,
+    failures: list[str],
+) -> list[Any]:
     resolved_rows = _json_list(
         coverage_root / "API_ARGUMENT_COVERAGE_RESOLVED.json",
         failures,
@@ -263,7 +283,14 @@ def _validate_success_mode(
         failures,
         "verification_status_counts",
     )
+    return resolved_rows
 
+
+def _check_api_result_parquet(
+    run_root: Path,
+    nested_manifest: Mapping[str, Any],
+    failures: list[str],
+) -> int | None:
     result_rows: int | None = None
     result_path = run_root / "API_ARGUMENT_COVERAGE_RESULT.parquet"
     if result_path.is_file():
@@ -278,7 +305,43 @@ def _validate_success_mode(
             "API result count mismatch: "
             f"manifest={nested_manifest.get('api_result_count')}, rows={result_rows}"
         )
+    return result_rows
 
+
+def _validate_success_mode(
+    run_root: Path,
+    manifest: Mapping[str, Any],
+    embedded: Mapping[str, Any],
+    resolved_artifact: Path | None,
+    state: str,
+    gpu_state: str,
+    failures: list[str],
+) -> dict[str, Any]:
+    _check_success_root_state(run_root, manifest, state, failures)
+    coverage_root = run_root / "coverage-state"
+    nested_manifest = _validate_nested_manifest(
+        coverage_root,
+        manifest,
+        embedded,
+        state,
+        gpu_state,
+        failures,
+    )
+    constructor_rows = _validate_constructor_matrix(
+        coverage_root,
+        nested_manifest,
+        failures,
+    )
+    resolved_rows = _validate_resolved_coverage(
+        coverage_root,
+        state,
+        failures,
+    )
+    result_rows = _check_api_result_parquet(
+        run_root,
+        nested_manifest,
+        failures,
+    )
     expected_nested_path = coverage_root / "manifest.json"
     if resolved_artifact is not None and resolved_artifact != expected_nested_path.resolve():
         failures.append("resolved coverage-state artifact path mismatch")
