@@ -85,6 +85,133 @@ def _dns_probe(
     return {"host": host, "reachable": True, "addresses": addresses[:8]}
 
 
+def _probe_python_311(
+    uv_path: str,
+    *,
+    timeout_seconds: float,
+    runner: Callable[..., subprocess.CompletedProcess[bytes]],
+) -> dict[str, Any]:
+    python_probe = _command_result(
+        [uv_path, "python", "find", "--no-python-downloads", "3.11"],
+        timeout_seconds=timeout_seconds,
+        runner=runner,
+    )
+    python_path = python_probe["stdout"].splitlines()[-1] if python_probe["stdout"] else None
+    python_version = None
+    if python_probe["returncode"] == 0 and python_path:
+        version_result = _command_result(
+            [python_path, "--version"],
+            timeout_seconds=timeout_seconds,
+            runner=runner,
+        )
+        python_version = version_result["stdout"] or version_result["stderr"] or None
+    return {
+        "found": python_probe["returncode"] == 0,
+        "path": python_path,
+        "version": python_version,
+        "stderr": python_probe["stderr"],
+    }
+
+
+def _probe_uv_and_python(
+    which: Callable[[str], str | None],
+    *,
+    timeout_seconds: float,
+    runner: Callable[..., subprocess.CompletedProcess[bytes]],
+    blockers: list[str],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    uv_path = which("uv")
+    if uv_path is None:
+        blockers.append("UV_NOT_FOUND")
+        return (
+            {"found": False, "path": None, "version": None},
+            {"found": False, "path": None, "version": None},
+        )
+    version_probe = _command_result(
+        [uv_path, "--version"],
+        timeout_seconds=timeout_seconds,
+        runner=runner,
+    )
+    uv_result = {
+        "found": version_probe["returncode"] == 0,
+        "path": uv_path,
+        "version": version_probe["stdout"] or None,
+        "stderr": version_probe["stderr"],
+    }
+    if version_probe["returncode"] != 0:
+        blockers.append("UV_VERSION_PROBE_FAILED")
+    return uv_result, _probe_python_311(uv_path, timeout_seconds=timeout_seconds, runner=runner)
+
+
+def _check_filesystem(env_dir: Path) -> tuple[dict[str, Any], list[str]]:
+    pyproject = env_dir / "pyproject.toml"
+    filesystem = {
+        "pyproject_exists": pyproject.is_file(),
+        "environment_directory_exists": env_dir.is_dir(),
+        "environment_directory_writable": os.access(env_dir, os.W_OK),
+    }
+    blockers: list[str] = []
+    if not filesystem["pyproject_exists"]:
+        blockers.append("ISOLATED_PYPROJECT_MISSING")
+    if not filesystem["environment_directory_exists"]:
+        blockers.append("ISOLATED_ENVIRONMENT_DIRECTORY_MISSING")
+    elif not filesystem["environment_directory_writable"]:
+        blockers.append("ISOLATED_ENVIRONMENT_DIRECTORY_NOT_WRITABLE")
+    return filesystem, blockers
+
+
+def _check_disk(
+    root: Path,
+    *,
+    min_free_bytes: int,
+    disk_usage: Callable[[str | os.PathLike[str]], Any],
+) -> tuple[dict[str, Any], list[str]]:
+    usage = disk_usage(root)
+    disk = {
+        "free_bytes": int(usage.free),
+        "minimum_free_bytes": int(min_free_bytes),
+        "sufficient": int(usage.free) >= int(min_free_bytes),
+    }
+    blockers: list[str] = []
+    if not disk["sufficient"]:
+        blockers.append("INSUFFICIENT_FREE_DISK")
+    return disk, blockers
+
+
+def _check_network(
+    resolver: Callable[..., Any],
+    *,
+    python_found: bool,
+) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+    network = [_dns_probe(host, resolver=resolver) for host in NETWORK_HOSTS]
+    reachable = {row["host"]: bool(row["reachable"]) for row in network}
+    python_download_possible = reachable.get("github.com", False)
+    package_index_resolvable = reachable.get("pypi.org", False) and reachable.get(
+        "files.pythonhosted.org", False
+    )
+    blockers: list[str] = []
+    warnings: list[str] = []
+    if not python_found and not python_download_possible:
+        blockers.append("PYTHON_311_UNAVAILABLE_AND_DOWNLOAD_BLOCKED")
+    if not package_index_resolvable:
+        warnings.append("PACKAGE_INDEX_DNS_UNAVAILABLE")
+    return network, blockers, warnings
+
+
+def _preflight_status(
+    blockers: list[str],
+    warnings: list[str],
+    python_result: dict[str, Any],
+) -> str:
+    if blockers:
+        return "BLOCKED"
+    if warnings:
+        return "DEGRADED"
+    if python_result["found"]:
+        return "READY"
+    return "READY_WITH_PYTHON_DOWNLOAD"
+
+
 def build_preflight_report(
     root: Path,
     env_dir: Path,
@@ -101,96 +228,29 @@ def build_preflight_report(
     blockers: list[str] = []
     warnings: list[str] = []
 
-    uv_path = which("uv")
-    uv_result: dict[str, Any]
-    python_result: dict[str, Any]
-    if uv_path is None:
-        blockers.append("UV_NOT_FOUND")
-        uv_result = {"found": False, "path": None, "version": None}
-        python_result = {"found": False, "path": None, "version": None}
-    else:
-        version_probe = _command_result(
-            [uv_path, "--version"],
-            timeout_seconds=timeout_seconds,
-            runner=runner,
-        )
-        uv_result = {
-            "found": version_probe["returncode"] == 0,
-            "path": uv_path,
-            "version": version_probe["stdout"] or None,
-            "stderr": version_probe["stderr"],
-        }
-        if version_probe["returncode"] != 0:
-            blockers.append("UV_VERSION_PROBE_FAILED")
-        python_probe = _command_result(
-            [uv_path, "python", "find", "--no-python-downloads", "3.11"],
-            timeout_seconds=timeout_seconds,
-            runner=runner,
-        )
-        python_path = python_probe["stdout"].splitlines()[-1] if python_probe["stdout"] else None
-        python_version = None
-        if python_probe["returncode"] == 0 and python_path:
-            version_result = _command_result(
-                [python_path, "--version"],
-                timeout_seconds=timeout_seconds,
-                runner=runner,
-            )
-            python_version = version_result["stdout"] or version_result["stderr"] or None
-        python_result = {
-            "found": python_probe["returncode"] == 0,
-            "path": python_path,
-            "version": python_version,
-            "stderr": python_probe["stderr"],
-        }
-
-    pyproject = env_dir / "pyproject.toml"
-    filesystem = {
-        "pyproject_exists": pyproject.is_file(),
-        "environment_directory_exists": env_dir.is_dir(),
-        "environment_directory_writable": os.access(env_dir, os.W_OK),
-    }
-    if not filesystem["pyproject_exists"]:
-        blockers.append("ISOLATED_PYPROJECT_MISSING")
-    if not filesystem["environment_directory_exists"]:
-        blockers.append("ISOLATED_ENVIRONMENT_DIRECTORY_MISSING")
-    elif not filesystem["environment_directory_writable"]:
-        blockers.append("ISOLATED_ENVIRONMENT_DIRECTORY_NOT_WRITABLE")
-
-    usage = disk_usage(root)
-    disk = {
-        "free_bytes": int(usage.free),
-        "minimum_free_bytes": int(min_free_bytes),
-        "sufficient": int(usage.free) >= int(min_free_bytes),
-    }
-    if not disk["sufficient"]:
-        blockers.append("INSUFFICIENT_FREE_DISK")
-
-    network = [_dns_probe(host, resolver=resolver) for host in NETWORK_HOSTS]
-    reachable = {row["host"]: bool(row["reachable"]) for row in network}
-    python_download_possible = reachable.get("github.com", False)
-    package_index_resolvable = reachable.get("pypi.org", False) and reachable.get(
-        "files.pythonhosted.org", False
+    uv_result, python_result = _probe_uv_and_python(
+        which, timeout_seconds=timeout_seconds, runner=runner, blockers=blockers
     )
-    if not python_result["found"] and not python_download_possible:
-        blockers.append("PYTHON_311_UNAVAILABLE_AND_DOWNLOAD_BLOCKED")
-    if not package_index_resolvable:
-        warnings.append("PACKAGE_INDEX_DNS_UNAVAILABLE")
 
-    can_attempt = not blockers
-    if blockers:
-        status = "BLOCKED"
-    elif warnings:
-        status = "DEGRADED"
-    elif python_result["found"]:
-        status = "READY"
-    else:
-        status = "READY_WITH_PYTHON_DOWNLOAD"
+    filesystem, filesystem_blockers = _check_filesystem(env_dir)
+    blockers.extend(filesystem_blockers)
+
+    disk, disk_blockers = _check_disk(root, min_free_bytes=min_free_bytes, disk_usage=disk_usage)
+    blockers.extend(disk_blockers)
+
+    network, network_blockers, network_warnings = _check_network(
+        resolver, python_found=bool(python_result["found"])
+    )
+    blockers.extend(network_blockers)
+    warnings.extend(network_warnings)
+
+    status = _preflight_status(blockers, warnings, python_result)
 
     report: dict[str, Any] = {
         "schema_version": "merlion-bootstrap-preflight-v1",
         "created_at_utc": datetime.now(UTC).isoformat(),
         "status": status,
-        "can_attempt_bootstrap": can_attempt,
+        "can_attempt_bootstrap": not blockers,
         "root": str(root),
         "environment_directory": str(env_dir),
         "uv": uv_result,
@@ -228,6 +288,87 @@ def _artifact_rows(package: Mapping[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def _audit_package_entry(
+    package: Mapping[str, Any],
+    project_data: Mapping[str, Any],
+    seen: set[tuple[str, str, str, str]],
+    blockers: list[str],
+) -> dict[str, Any] | None:
+    if not isinstance(package, Mapping):
+        blockers.append("LOCK_PACKAGE_ENTRY_INVALID")
+        return None
+    name = str(package.get("name", ""))
+    version = str(package.get("version", ""))
+    source = package.get("source", {})
+    if not isinstance(source, Mapping):
+        source = {}
+    source_kind, source_value = _source_details(source)
+    key = (name, version, source_kind, source_value)
+    if key in seen:
+        blockers.append(f"DUPLICATE_PACKAGE:{name}:{version}")
+    seen.add(key)
+
+    artifacts = _artifact_rows(package)
+    hashes = [str(row.get("hash", "")) for row in artifacts]
+    valid_hashes = [value for value in hashes if value.startswith("sha256:")]
+    if source_kind == "registry":
+        if source_value != EXPECTED_REGISTRY:
+            blockers.append(f"UNEXPECTED_REGISTRY:{name}:{source_value}")
+        if not artifacts:
+            blockers.append(f"REGISTRY_PACKAGE_WITHOUT_ARTIFACTS:{name}")
+        if len(valid_hashes) != len(artifacts):
+            blockers.append(f"REGISTRY_PACKAGE_HASH_INCOMPLETE:{name}")
+    elif source_kind == "virtual" and name == project_data.get("project", {}).get("name"):
+        pass
+    else:
+        blockers.append(f"UNTRUSTED_SOURCE:{name}:{source_kind}:{source_value}")
+
+    dependency_count = len(package.get("dependencies", []))
+    return {
+        "name": name,
+        "version": version,
+        "source_kind": source_kind,
+        "source": source_value,
+        "artifact_count": len(artifacts),
+        "sha256_artifact_count": len(valid_hashes),
+        "dependency_count": dependency_count,
+    }
+
+
+def _check_merlion_package(by_name: dict[str, list[dict[str, Any]]], blockers: list[str]) -> None:
+    merlion_rows = by_name.get("salesforce-merlion", [])
+    if len(merlion_rows) != 1:
+        blockers.append("MERLION_PACKAGE_COUNT_NOT_ONE")
+    elif merlion_rows[0]["version"] != EXPECTED_MERLION_VERSION:
+        blockers.append(f"MERLION_VERSION_MISMATCH:{merlion_rows[0]['version']}")
+
+
+def _check_numpy_packages(by_name: dict[str, list[dict[str, Any]]], blockers: list[str]) -> None:
+    numpy_rows = by_name.get("numpy", [])
+    if not numpy_rows:
+        blockers.append("NUMPY_PACKAGE_MISSING")
+        return
+    for row in numpy_rows:
+        try:
+            major = int(str(row["version"]).split(".", 1)[0])
+        except ValueError:
+            blockers.append(f"NUMPY_VERSION_INVALID:{row['version']}")
+            continue
+        if major >= 2:
+            blockers.append(f"NUMPY_MAJOR_NOT_ISOLATED:{row['version']}")
+
+
+def _check_requires_python(
+    project_data: Mapping[str, Any], lock_data: Mapping[str, Any], blockers: list[str]
+) -> None:
+    expected_requires_python = project_data.get("project", {}).get("requires-python")
+    lock_requires_python = lock_data.get("requires-python")
+    if expected_requires_python != lock_requires_python:
+        blockers.append(
+            f"REQUIRES_PYTHON_MISMATCH:{lock_requires_python}:{expected_requires_python}"
+        )
+
+
 def audit_uv_lock(lock_path: Path, pyproject_path: Path) -> dict[str, Any]:
     lock_data = tomllib.loads(lock_path.read_text(encoding="utf-8"))
     project_data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
@@ -242,77 +383,18 @@ def audit_uv_lock(lock_path: Path, pyproject_path: Path) -> dict[str, Any]:
         packages = []
 
     for package in packages:
-        if not isinstance(package, Mapping):
-            blockers.append("LOCK_PACKAGE_ENTRY_INVALID")
-            continue
-        name = str(package.get("name", ""))
-        version = str(package.get("version", ""))
-        source = package.get("source", {})
-        if not isinstance(source, Mapping):
-            source = {}
-        source_kind, source_value = _source_details(source)
-        key = (name, version, source_kind, source_value)
-        if key in seen:
-            blockers.append(f"DUPLICATE_PACKAGE:{name}:{version}")
-        seen.add(key)
-
-        artifacts = _artifact_rows(package)
-        hashes = [str(row.get("hash", "")) for row in artifacts]
-        valid_hashes = [value for value in hashes if value.startswith("sha256:")]
-        if source_kind == "registry":
-            if source_value != EXPECTED_REGISTRY:
-                blockers.append(f"UNEXPECTED_REGISTRY:{name}:{source_value}")
-            if not artifacts:
-                blockers.append(f"REGISTRY_PACKAGE_WITHOUT_ARTIFACTS:{name}")
-            if len(valid_hashes) != len(artifacts):
-                blockers.append(f"REGISTRY_PACKAGE_HASH_INCOMPLETE:{name}")
-        elif source_kind == "virtual" and name == project_data.get("project", {}).get("name"):
-            pass
-        else:
-            blockers.append(f"UNTRUSTED_SOURCE:{name}:{source_kind}:{source_value}")
-
-        dependency_count = len(package.get("dependencies", []))
-        inventory.append(
-            {
-                "name": name,
-                "version": version,
-                "source_kind": source_kind,
-                "source": source_value,
-                "artifact_count": len(artifacts),
-                "sha256_artifact_count": len(valid_hashes),
-                "dependency_count": dependency_count,
-            }
-        )
+        row = _audit_package_entry(package, project_data, seen, blockers)
+        if row is not None:
+            inventory.append(row)
 
     by_name: dict[str, list[dict[str, Any]]] = {}
     for row in inventory:
         by_name.setdefault(str(row["name"]), []).append(row)
 
-    merlion_rows = by_name.get("salesforce-merlion", [])
-    if len(merlion_rows) != 1:
-        blockers.append("MERLION_PACKAGE_COUNT_NOT_ONE")
-    elif merlion_rows[0]["version"] != EXPECTED_MERLION_VERSION:
-        blockers.append(f"MERLION_VERSION_MISMATCH:{merlion_rows[0]['version']}")
-
-    numpy_rows = by_name.get("numpy", [])
-    if not numpy_rows:
-        blockers.append("NUMPY_PACKAGE_MISSING")
-    else:
-        for row in numpy_rows:
-            try:
-                major = int(str(row["version"]).split(".", 1)[0])
-            except ValueError:
-                blockers.append(f"NUMPY_VERSION_INVALID:{row['version']}")
-                continue
-            if major >= 2:
-                blockers.append(f"NUMPY_MAJOR_NOT_ISOLATED:{row['version']}")
-
-    expected_requires_python = project_data.get("project", {}).get("requires-python")
+    _check_merlion_package(by_name, blockers)
+    _check_numpy_packages(by_name, blockers)
+    _check_requires_python(project_data, lock_data, blockers)
     lock_requires_python = lock_data.get("requires-python")
-    if expected_requires_python != lock_requires_python:
-        blockers.append(
-            f"REQUIRES_PYTHON_MISMATCH:{lock_requires_python}:{expected_requires_python}"
-        )
 
     inventory.sort(key=lambda row: (str(row["name"]), str(row["version"]), str(row["source"])))
     report: dict[str, Any] = {

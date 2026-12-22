@@ -103,7 +103,7 @@ def build_license_review_template(
     return template
 
 
-def finalize_license_review(template: Mapping[str, Any]) -> dict[str, Any]:
+def _validate_license_review_header(template: Mapping[str, Any]) -> None:
     if template.get("schema_version") != LICENSE_TEMPLATE_SCHEMA:
         raise ValueError("license review template schema is invalid")
     recorded = template.get("template_origin_sha256")
@@ -113,7 +113,9 @@ def finalize_license_review(template: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("license reviewer is required")
     if not str(template.get("reviewed_at_utc", "")).strip():
         raise ValueError("license review time is required")
-    packages = template.get("packages")
+
+
+def _validate_license_review_packages(packages: Any) -> list[str]:
     if not isinstance(packages, list) or not packages:
         raise ValueError("license review packages are invalid")
     decisions: list[str] = []
@@ -130,6 +132,12 @@ def finalize_license_review(template: Mapping[str, Any]) -> dict[str, Any]:
         if not str(package.get("license_evidence", "")).strip():
             raise ValueError(f"license evidence is missing: {name}=={version}")
         decisions.append(decision)
+    return decisions
+
+
+def _build_final_license_review(
+    template: Mapping[str, Any], decisions: Sequence[str]
+) -> dict[str, Any]:
     review = dict(template)
     review.pop("template_origin_sha256", None)
     review["schema_version"] = LICENSE_REVIEW_SCHEMA
@@ -138,6 +146,12 @@ def finalize_license_review(template: Mapping[str, Any]) -> dict[str, Any]:
     )
     review["review_sha256"] = canonical_sha256(review)
     return review
+
+
+def finalize_license_review(template: Mapping[str, Any]) -> dict[str, Any]:
+    _validate_license_review_header(template)
+    decisions = _validate_license_review_packages(template.get("packages"))
+    return _build_final_license_review(template, decisions)
 
 
 def validate_license_review(

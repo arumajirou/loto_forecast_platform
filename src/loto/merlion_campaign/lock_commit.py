@@ -337,12 +337,7 @@ def evaluate_lock_commit(
     return report
 
 
-def validate_lock_commit_report(
-    root: Path,
-    payload: Mapping[str, Any],
-    *,
-    expected_head: str,
-) -> list[str]:
+def _validate_lock_commit_report_header(payload: Mapping[str, Any]) -> list[str]:
     blockers: list[str] = []
     if payload.get("schema_version") != LOCK_COMMIT_SCHEMA:
         blockers.append("LOCK_COMMIT_REPORT_SCHEMA_INVALID")
@@ -355,8 +350,15 @@ def validate_lock_commit_report(
         blockers.append("LOCK_COMMIT_REPORT_NOT_CERTIFIED")
     if payload.get("blockers") not in ([], None):
         blockers.append("LOCK_COMMIT_REPORT_HAS_BLOCKERS")
+    return blockers
 
-    state = _probe_commit(root.resolve())
+
+def _validate_current_git_state(
+    state: dict[str, Any],
+    payload: Mapping[str, Any],
+    expected_head: str,
+) -> list[str]:
+    blockers: list[str] = []
     if state["head_sha"] != expected_head:
         blockers.append("CURRENT_GIT_HEAD_MISMATCH")
     if payload.get("commit_sha") != expected_head:
@@ -367,8 +369,12 @@ def validate_lock_commit_report(
         blockers.append("CURRENT_GIT_WORKTREE_NOT_CLEAN")
     if len(state["parents"]) != 1 or payload.get("parent_sha") != state["parents"][0]:
         blockers.append("CURRENT_GIT_PARENT_MISMATCH")
+    return blockers
 
-    lock_path = root.resolve() / ALLOWED_LOCK_PATH
+
+def _validate_current_lock(root: Path, payload: Mapping[str, Any]) -> list[str]:
+    blockers: list[str] = []
+    lock_path = root / ALLOWED_LOCK_PATH
     if not lock_path.is_file() or lock_path.is_symlink():
         blockers.append("CURRENT_LOCK_MISSING_OR_UNSAFE")
     else:
@@ -376,7 +382,7 @@ def validate_lock_commit_report(
         if current_hash != payload.get("lock_sha256"):
             blockers.append("CURRENT_LOCK_HASH_MISMATCH")
     blob = _run_git(
-        root.resolve(),
+        root,
         ["rev-parse", f"HEAD:{ALLOWED_LOCK_PATH}"],
         check=False,
     )
@@ -384,6 +390,20 @@ def validate_lock_commit_report(
         blockers.append("CURRENT_LOCK_BLOB_MISSING")
     elif blob.stdout.decode("ascii").strip() != payload.get("lock_blob_sha"):
         blockers.append("CURRENT_LOCK_BLOB_MISMATCH")
+    return blockers
+
+
+def validate_lock_commit_report(
+    root: Path,
+    payload: Mapping[str, Any],
+    *,
+    expected_head: str,
+) -> list[str]:
+    blockers: list[str] = []
+    blockers.extend(_validate_lock_commit_report_header(payload))
+    state = _probe_commit(root.resolve())
+    blockers.extend(_validate_current_git_state(state, payload, expected_head))
+    blockers.extend(_validate_current_lock(root.resolve(), payload))
     return sorted(set(blockers))
 
 
