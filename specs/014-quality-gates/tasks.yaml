@@ -29,9 +29,10 @@ tasks:
   - id: T-1404
     title: scripts/sdd/ledger.py (GREEN for ledger tests)
     owner: local-llm
-    status: PROPOSED
+    status: EXECUTED
     depends_on: [T-1401]
     card: tasks/T-1404.md
+    evidence: "GREEN 2026-12-22: uv run pytest -q tests/sdd/test_ledger.py exit 0, 46 passed, 0 repairs; ruff check/format and mypy pass; test_hash unchanged; implemented by Claude, not the local LLM; independent Judge not yet run"
   - id: T-1405
     title: Wire trace checker into CI for specs/006 and 014; add scripts/sdd to mypy scope
     owner: claude
