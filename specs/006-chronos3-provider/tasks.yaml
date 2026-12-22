@@ -34,9 +34,10 @@ tasks:
   - id: T-0605
     title: Registry entry chronos-3-base
     owner: local-llm
-    status: PROPOSED
+    status: EXECUTED
     depends_on: [T-0604]
     card: tasks/T-0605.md
+    evidence: "tests/models/providers/test_chronos3_provider.py: 22 passed (incl. registry), 0 repairs; ruff check and format pass; one import + one mapping only"
   - id: T-0606
     title: Resolve HF revision SHA and file hashes (reviewed network operation)
     owner: claude

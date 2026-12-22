@@ -4,6 +4,7 @@ from __future__ import annotations
 from loto.models.catalog import ModelSpec
 from loto.models.providers.base import FoundationProvider, FoundationProviderError
 from loto.models.providers.chronos import ChronosProvider
+from loto.models.providers.chronos3 import Chronos3Provider
 from loto.models.providers.granite_ttm import GraniteTTMProvider
 from loto.models.providers.moirai import MoiraiProvider
 from loto.models.providers.sundial import SundialProvider
@@ -33,6 +34,7 @@ FOUNDATION_PROVIDERS: dict[str, type[FoundationProvider]] = {
     "chronos-t5-small": ChronosProvider,
     "chronos-2": ChronosProvider,
     "chronos-2-small": ChronosProvider,
+    "chronos-3-base": Chronos3Provider,
     "sundial": SundialProvider,
     "timesfm": TimesFMProvider,
     "timesfm-2.5": TimesFMProvider,
