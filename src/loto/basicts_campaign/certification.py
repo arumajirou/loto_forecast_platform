@@ -201,7 +201,7 @@ def _require_record_size(value: Any, field: str) -> None:
         raise CertificationError(f"identity {field} is invalid")
 
 
-def _verify_identity_provenance(evidence: dict[str, Any]) -> None:
+def _verify_identity_required_fields(evidence: dict[str, Any]) -> None:
     required = {
         "installed_provenance_status": "PASS",
         "installed_record_integrity_status": "PASS",
@@ -225,9 +225,11 @@ def _verify_identity_provenance(evidence: dict[str, Any]) -> None:
                 f"identity provenance mismatch for {field}: "
                 f"expected {expected!r}, got {evidence.get(field)!r}"
             )
+
+
+def _verify_identity_package_init(evidence: dict[str, Any]) -> str:
     if evidence.get("import_provider_distributions") != [EXPECTED_DISTRIBUTION_NAME]:
         raise CertificationError("identity import provider mapping is invalid")
-
     package_init = evidence.get("distribution_package_init")
     import_origin = evidence.get("import_spec_origin")
     if not isinstance(package_init, str) or not Path(package_init).is_absolute():
@@ -236,7 +238,10 @@ def _verify_identity_provenance(evidence: dict[str, Any]) -> None:
         raise CertificationError("identity import origin differs from distribution package")
     if not Path(package_init).as_posix().endswith(f"/{EXPECTED_PACKAGE_INIT}"):
         raise CertificationError("identity distribution package path has an unexpected suffix")
+    return package_init
 
+
+def _verify_identity_direct_url_records(evidence: dict[str, Any]) -> None:
     direct_url_entry = evidence.get("direct_url_record_entry")
     direct_url_path = evidence.get("direct_url_record_path")
     if not isinstance(direct_url_entry, str) or not direct_url_entry.endswith(
@@ -248,12 +253,17 @@ def _verify_identity_provenance(evidence: dict[str, Any]) -> None:
     if Path(direct_url_path).name != "direct_url.json":
         raise CertificationError("identity direct_url_record_path has an unexpected suffix")
 
+
+def _verify_identity_search_locations(evidence: dict[str, Any], package_init: str) -> None:
     locations = evidence.get("import_submodule_search_locations")
     expected_location = str(Path(package_init).parent)
     if locations != [expected_location]:
         raise CertificationError("identity package search locations are inconsistent")
     if not isinstance(evidence.get("module_already_loaded"), bool):
         raise CertificationError("identity module_already_loaded is invalid")
+
+
+def _verify_identity_record_digests(evidence: dict[str, Any]) -> None:
     _require_digest(evidence.get("direct_url_sha256"), "direct_url_sha256")
     _require_digest(evidence.get("import_origin_sha256"), "import_origin_sha256")
     _require_record_digest(
@@ -272,6 +282,14 @@ def _verify_identity_provenance(evidence: dict[str, Any]) -> None:
         evidence.get("package_init_record_size_bytes"),
         "package_init_record_size_bytes",
     )
+
+
+def _verify_identity_provenance(evidence: dict[str, Any]) -> None:
+    _verify_identity_required_fields(evidence)
+    package_init = _verify_identity_package_init(evidence)
+    _verify_identity_direct_url_records(evidence)
+    _verify_identity_search_locations(evidence, package_init)
+    _verify_identity_record_digests(evidence)
 
 
 def _verify_loaded_basicts_closure(evidence: dict[str, Any]) -> None:
@@ -362,6 +380,56 @@ def _verify_loaded_basicts_closure(evidence: dict[str, Any]) -> None:
         raise CertificationError("DLinear dependency binding evidence is inconsistent")
 
 
+def _verify_dlinear_module_required_fields(
+    item: dict[str, Any], label: str, module_name: str, entry: str, symbol: str
+) -> None:
+    required = {
+        "module_name": module_name,
+        "required_symbol": symbol,
+        "symbol_module": module_name,
+        "distribution_entry": entry,
+        "record_status": "PASS",
+        "record_hash_mode": "sha256",
+    }
+    for field, expected in required.items():
+        if item.get(field) != expected:
+            raise CertificationError(
+                f"DLinear module evidence mismatch for {label}.{field}: "
+                f"expected {expected!r}, got {item.get(field)!r}"
+            )
+
+
+def _verify_dlinear_module_path(item: dict[str, Any], label: str, entry: str) -> None:
+    distribution_path = item.get("distribution_path")
+    spec_origin = item.get("import_spec_origin")
+    loaded_file = item.get("loaded_module_file")
+    if (
+        not isinstance(distribution_path, str)
+        or not Path(distribution_path).is_absolute()
+        or distribution_path != spec_origin
+        or distribution_path != loaded_file
+    ):
+        raise CertificationError(f"DLinear module path mismatch for {label}")
+    if not Path(distribution_path).as_posix().endswith(f"/{entry}"):
+        raise CertificationError(f"DLinear distribution path suffix mismatch for {label}")
+
+
+def _verify_dlinear_module_record_and_digest(item: dict[str, Any], label: str) -> None:
+    _require_record_digest(
+        item.get("record_hash_value"),
+        f"DLinear {label}.record_hash_value",
+    )
+    _require_record_size(
+        item.get("record_size_bytes"),
+        f"DLinear {label}.record_size_bytes",
+    )
+    module_digest = item.get("module_file_sha256")
+    if not isinstance(module_digest, str) or DIGEST_PATTERN.fullmatch(module_digest) is None:
+        raise CertificationError(f"DLinear module_file_sha256 is invalid for {label}")
+    if not isinstance(item.get("module_already_loaded"), bool):
+        raise CertificationError(f"DLinear module loaded-state is invalid for {label}")
+
+
 def _verify_dlinear_module_provenance(evidence: dict[str, Any]) -> None:
     if evidence.get("dlinear_module_provenance_status") != "PASS":
         raise CertificationError("DLinear module provenance status is not PASS")
@@ -380,47 +448,78 @@ def _verify_dlinear_module_provenance(evidence: dict[str, Any]) -> None:
         item = by_label.get(label)
         if item is None:
             raise CertificationError(f"DLinear module evidence is missing: {label}")
-        required = {
-            "module_name": module_name,
-            "required_symbol": symbol,
-            "symbol_module": module_name,
-            "distribution_entry": entry,
-            "record_status": "PASS",
-            "record_hash_mode": "sha256",
-        }
-        for field, expected in required.items():
-            if item.get(field) != expected:
-                raise CertificationError(
-                    f"DLinear module evidence mismatch for {label}.{field}: "
-                    f"expected {expected!r}, got {item.get(field)!r}"
-                )
-        distribution_path = item.get("distribution_path")
-        spec_origin = item.get("import_spec_origin")
-        loaded_file = item.get("loaded_module_file")
-        if (
-            not isinstance(distribution_path, str)
-            or not Path(distribution_path).is_absolute()
-            or distribution_path != spec_origin
-            or distribution_path != loaded_file
-        ):
-            raise CertificationError(f"DLinear module path mismatch for {label}")
-        if not Path(distribution_path).as_posix().endswith(f"/{entry}"):
-            raise CertificationError(f"DLinear distribution path suffix mismatch for {label}")
-        _require_record_digest(
-            item.get("record_hash_value"),
-            f"DLinear {label}.record_hash_value",
-        )
-        _require_record_size(
-            item.get("record_size_bytes"),
-            f"DLinear {label}.record_size_bytes",
-        )
-        module_digest = item.get("module_file_sha256")
-        if not isinstance(module_digest, str) or DIGEST_PATTERN.fullmatch(module_digest) is None:
-            raise CertificationError(f"DLinear module_file_sha256 is invalid for {label}")
-        if not isinstance(item.get("module_already_loaded"), bool):
-            raise CertificationError(f"DLinear module loaded-state is invalid for {label}")
+        _verify_dlinear_module_required_fields(item, label, module_name, entry, symbol)
+        _verify_dlinear_module_path(item, label, entry)
+        _verify_dlinear_module_record_and_digest(item, label)
 
     _verify_loaded_basicts_closure(evidence)
+
+
+def _verify_identity_operation(evidence: dict[str, Any]) -> None:
+    if evidence.get("identity_status") != "PASS":
+        raise CertificationError("identity operation did not record PASS")
+    if evidence.get("python_process_boundary") is not True:
+        raise CertificationError("identity process boundary was not verified")
+    _verify_identity_provenance(evidence)
+
+
+def _verify_validate_config_operation(evidence: dict[str, Any]) -> None:
+    if evidence.get("config_import_policy") != "ALLOWLIST":
+        raise CertificationError("config import policy is not ALLOWLIST")
+    count = evidence.get("resolved_count")
+    resolved = evidence.get("resolved")
+    if not isinstance(count, int) or count < 1:
+        raise CertificationError("validate_config resolved_count must be positive")
+    if not isinstance(resolved, list) or len(resolved) != count:
+        raise CertificationError("validate_config resolved evidence is inconsistent")
+
+
+def _verify_dlinear_smoke_operation(evidence: dict[str, Any]) -> None:
+    required = {
+        "model_name": "DLinear",
+        "device": "cpu",
+        "cpu_fallback": False,
+        "prediction_finite": True,
+        "state_dict_finite": True,
+        "save_load_exact_match": True,
+    }
+    for field, expected in required.items():
+        if evidence.get(field) != expected:
+            raise CertificationError(
+                f"DLinear evidence mismatch for {field}: "
+                f"expected {expected!r}, got {evidence.get(field)!r}"
+            )
+    shape = evidence.get("prediction_shape")
+    if (
+        not isinstance(shape, list)
+        or len(shape) != 3
+        or not all(isinstance(value, int) and value > 0 for value in shape)
+    ):
+        raise CertificationError("DLinear prediction shape is invalid")
+    _verify_dlinear_module_provenance(evidence)
+
+
+def _verify_provider_operation(evidence: dict[str, Any], operation: str) -> None:
+    if operation == "identity":
+        _verify_identity_operation(evidence)
+    elif operation == "validate_config":
+        _verify_validate_config_operation(evidence)
+    elif operation == "dlinear_smoke":
+        _verify_dlinear_smoke_operation(evidence)
+    else:
+        raise CertificationError(f"unsupported P0 operation: {operation}")
+
+
+def _provider_bundle_result(
+    directory: Path, operation: str, digests: dict[str, str], manifest: dict[str, Any]
+) -> dict[str, Any]:
+    return {
+        "operation": operation,
+        "directory": str(directory),
+        "response_sha256": digests["response.json"],
+        "manifest_sha256": _sha256(directory / "ARTIFACT_MANIFEST.json"),
+        "file_count": len(manifest["files"]),
+    }
 
 
 def verify_provider_bundle(directory: Path, operation: str) -> dict[str, Any]:
@@ -431,54 +530,9 @@ def verify_provider_bundle(directory: Path, operation: str) -> dict[str, Any]:
     response = _verify_response(directory, operation)
     evidence = response["evidence"]
 
-    if operation == "identity":
-        if evidence.get("identity_status") != "PASS":
-            raise CertificationError("identity operation did not record PASS")
-        if evidence.get("python_process_boundary") is not True:
-            raise CertificationError("identity process boundary was not verified")
-        _verify_identity_provenance(evidence)
-    elif operation == "validate_config":
-        if evidence.get("config_import_policy") != "ALLOWLIST":
-            raise CertificationError("config import policy is not ALLOWLIST")
-        count = evidence.get("resolved_count")
-        resolved = evidence.get("resolved")
-        if not isinstance(count, int) or count < 1:
-            raise CertificationError("validate_config resolved_count must be positive")
-        if not isinstance(resolved, list) or len(resolved) != count:
-            raise CertificationError("validate_config resolved evidence is inconsistent")
-    elif operation == "dlinear_smoke":
-        required = {
-            "model_name": "DLinear",
-            "device": "cpu",
-            "cpu_fallback": False,
-            "prediction_finite": True,
-            "state_dict_finite": True,
-            "save_load_exact_match": True,
-        }
-        for field, expected in required.items():
-            if evidence.get(field) != expected:
-                raise CertificationError(
-                    f"DLinear evidence mismatch for {field}: "
-                    f"expected {expected!r}, got {evidence.get(field)!r}"
-                )
-        shape = evidence.get("prediction_shape")
-        if (
-            not isinstance(shape, list)
-            or len(shape) != 3
-            or not all(isinstance(value, int) and value > 0 for value in shape)
-        ):
-            raise CertificationError("DLinear prediction shape is invalid")
-        _verify_dlinear_module_provenance(evidence)
-    else:
-        raise CertificationError(f"unsupported P0 operation: {operation}")
+    _verify_provider_operation(evidence, operation)
 
-    return {
-        "operation": operation,
-        "directory": str(directory),
-        "response_sha256": digests["response.json"],
-        "manifest_sha256": _sha256(directory / "ARTIFACT_MANIFEST.json"),
-        "file_count": len(manifest["files"]),
-    }
+    return _provider_bundle_result(directory, operation, digests, manifest)
 
 
 def verify_lockfile(lockfile: Path) -> dict[str, Any]:

@@ -94,6 +94,50 @@ def _distribution_module_file(
     }
 
 
+def _require_module_file(module: Any, label: str, *, stage: str) -> Path:
+    loaded_file = getattr(module, "__file__", None)
+    if not isinstance(loaded_file, str) or not loaded_file:
+        if stage == "preloaded":
+            raise InstalledProvenanceError(f"{label} preloaded module file is missing")
+        raise InstalledProvenanceError(f"{label} loaded module file is missing")
+    return Path(loaded_file)
+
+
+def _validate_path_against_expected(
+    path: Path,
+    label: str,
+    *,
+    kind: str,
+    expected_path: Path,
+) -> Path:
+    if path.is_symlink() or not path.is_file():
+        if kind == "preloaded":
+            raise InstalledProvenanceError(f"{label} preloaded module file is unsafe")
+        if kind == "import":
+            raise InstalledProvenanceError(f"{label} import origin is unsafe")
+        raise InstalledProvenanceError(f"{label} loaded module file is unsafe")
+    resolved = path.resolve(strict=True)
+    if resolved != expected_path:
+        if kind == "preloaded":
+            raise InstalledProvenanceError(f"{label} preloaded module is shadowed")
+        if kind == "import":
+            raise InstalledProvenanceError(f"{label} import origin is shadowed")
+        raise InstalledProvenanceError(f"{label} loaded module is shadowed")
+    return resolved
+
+
+def _resolve_import_spec(module_name: str, label: str) -> Path:
+    try:
+        spec = importlib.util.find_spec(module_name)
+    except (ImportError, AttributeError, ValueError) as exc:
+        raise InstalledProvenanceError(f"cannot resolve {label} import spec") from exc
+    if spec is None or not isinstance(spec.origin, str) or not spec.origin:
+        raise InstalledProvenanceError(f"{label} import spec origin is missing")
+    if spec.submodule_search_locations is not None:
+        raise InstalledProvenanceError(f"{label} import spec unexpectedly describes a package")
+    return Path(spec.origin)
+
+
 def _module_origin(
     module_name: str,
     expected_path: Path,
@@ -103,40 +147,19 @@ def _module_origin(
     already_loaded = module_name in sys.modules
     preloaded = sys.modules.get(module_name)
     if preloaded is not None:
-        loaded_file = getattr(preloaded, "__file__", None)
-        if not isinstance(loaded_file, str) or not loaded_file:
-            raise InstalledProvenanceError(f"{label} preloaded module file is missing")
-        loaded_path = Path(loaded_file)
-        if loaded_path.is_symlink() or not loaded_path.is_file():
-            raise InstalledProvenanceError(f"{label} preloaded module file is unsafe")
-        if loaded_path.resolve(strict=True) != expected_path:
-            raise InstalledProvenanceError(f"{label} preloaded module is shadowed")
+        preloaded_path = _require_module_file(preloaded, label, stage="preloaded")
+        _validate_path_against_expected(
+            preloaded_path, label, kind="preloaded", expected_path=expected_path
+        )
 
-    try:
-        spec = importlib.util.find_spec(module_name)
-    except (ImportError, AttributeError, ValueError) as exc:
-        raise InstalledProvenanceError(f"cannot resolve {label} import spec") from exc
-    if spec is None or not isinstance(spec.origin, str) or not spec.origin:
-        raise InstalledProvenanceError(f"{label} import spec origin is missing")
-    if spec.submodule_search_locations is not None:
-        raise InstalledProvenanceError(f"{label} import spec unexpectedly describes a package")
-    origin = Path(spec.origin)
-    if origin.is_symlink() or not origin.is_file():
-        raise InstalledProvenanceError(f"{label} import origin is unsafe")
-    resolved_origin = origin.resolve(strict=True)
-    if resolved_origin != expected_path:
-        raise InstalledProvenanceError(f"{label} import origin is shadowed")
+    origin = _resolve_import_spec(module_name, label)
+    _validate_path_against_expected(origin, label, kind="import", expected_path=expected_path)
 
     module = importlib.import_module(module_name)
-    loaded_file = getattr(module, "__file__", None)
-    if not isinstance(loaded_file, str) or not loaded_file:
-        raise InstalledProvenanceError(f"{label} loaded module file is missing")
-    loaded_path = Path(loaded_file)
-    if loaded_path.is_symlink() or not loaded_path.is_file():
-        raise InstalledProvenanceError(f"{label} loaded module file is unsafe")
-    resolved_loaded = loaded_path.resolve(strict=True)
-    if resolved_loaded != expected_path:
-        raise InstalledProvenanceError(f"{label} loaded module is shadowed")
+    loaded_path = _require_module_file(module, label, stage="loaded")
+    resolved_loaded = _validate_path_against_expected(
+        loaded_path, label, kind="loaded", expected_path=expected_path
+    )
     return str(resolved_loaded), already_loaded
 
 

@@ -124,7 +124,7 @@ def _window_tensors(request: ProviderRequest) -> tuple[Any, Any]:
     return torch.from_numpy(np.stack(inputs)), torch.from_numpy(np.stack(targets))
 
 
-def _verify_dlinear_module_evidence(evidence: dict[str, Any]) -> None:
+def _verify_dlinear_module_names(evidence: dict[str, Any]) -> None:
     if evidence.get("dlinear_module_provenance_status") != "PASS":
         raise RuntimeError("DLinear module provenance was not verified")
     modules = evidence.get("dlinear_runtime_modules")
@@ -135,6 +135,39 @@ def _verify_dlinear_module_evidence(evidence: dict[str, Any]) -> None:
     if actual_names != expected_names:
         raise RuntimeError("DLinear module provenance names are inconsistent")
 
+
+def _verify_closure_entry_name(item: Any, closure_names: set[str]) -> str:
+    if not isinstance(item, dict):
+        raise RuntimeError("BasicTS loaded module closure entry is invalid")
+    module_name = item.get("module_name")
+    if (
+        not isinstance(module_name, str)
+        or not module_name
+        or not (module_name == "basicts" or module_name.startswith("basicts."))
+        or module_name in closure_names
+    ):
+        raise RuntimeError("BasicTS loaded module closure names are invalid")
+    closure_names.add(module_name)
+    return module_name
+
+
+def _verify_closure_entry_record(item: dict[str, Any], module_name: str) -> None:
+    if item.get("record_status") != "PASS":
+        raise RuntimeError(f"BasicTS loaded module RECORD failed: {module_name}")
+    if item.get("record_hash_mode") != "sha256":
+        raise RuntimeError(f"BasicTS loaded module hash mode is invalid: {module_name}")
+    path = item.get("distribution_path")
+    if (
+        not isinstance(path, str)
+        or path != item.get("import_spec_origin")
+        or path != item.get("loaded_module_file")
+    ):
+        raise RuntimeError(f"BasicTS loaded module path mismatch: {module_name}")
+    if not isinstance(item.get("is_package"), bool):
+        raise RuntimeError(f"BasicTS loaded module package flag is invalid: {module_name}")
+
+
+def _verify_loaded_module_closure(evidence: dict[str, Any]) -> None:
     if evidence.get("basicts_module_closure_status") != "PASS":
         raise RuntimeError("BasicTS loaded module closure was not verified")
     if evidence.get("preloaded_basicts_modules") != []:
@@ -145,36 +178,15 @@ def _verify_dlinear_module_evidence(evidence: dict[str, Any]) -> None:
         raise RuntimeError("BasicTS loaded module closure count is inconsistent")
     if count < len(RUNTIME_CRITICAL_MODULES):
         raise RuntimeError("BasicTS loaded module closure is unexpectedly small")
-
     closure_names: set[str] = set()
     for item in closure:
-        if not isinstance(item, dict):
-            raise RuntimeError("BasicTS loaded module closure entry is invalid")
-        module_name = item.get("module_name")
-        if (
-            not isinstance(module_name, str)
-            or not module_name
-            or not (module_name == "basicts" or module_name.startswith("basicts."))
-            or module_name in closure_names
-        ):
-            raise RuntimeError("BasicTS loaded module closure names are invalid")
-        closure_names.add(module_name)
-        if item.get("record_status") != "PASS":
-            raise RuntimeError(f"BasicTS loaded module RECORD failed: {module_name}")
-        if item.get("record_hash_mode") != "sha256":
-            raise RuntimeError(f"BasicTS loaded module hash mode is invalid: {module_name}")
-        path = item.get("distribution_path")
-        if (
-            not isinstance(path, str)
-            or path != item.get("import_spec_origin")
-            or path != item.get("loaded_module_file")
-        ):
-            raise RuntimeError(f"BasicTS loaded module path mismatch: {module_name}")
-        if not isinstance(item.get("is_package"), bool):
-            raise RuntimeError(f"BasicTS loaded module package flag is invalid: {module_name}")
+        module_name = _verify_closure_entry_name(item, closure_names)
+        _verify_closure_entry_record(item, module_name)
     if not RUNTIME_CRITICAL_MODULES.issubset(closure_names):
         raise RuntimeError("DLinear critical modules are missing from the loaded closure")
 
+
+def _verify_dlinear_dependency_bindings(evidence: dict[str, Any]) -> None:
     if evidence.get("dlinear_dependency_binding_status") != "PASS":
         raise RuntimeError("DLinear dependency object bindings were not verified")
     expected_base = f"{MODEL_CONFIG_MODULE}.BasicTSModelConfig"
@@ -191,6 +203,105 @@ def _verify_dlinear_module_evidence(evidence: dict[str, Any]) -> None:
         raise RuntimeError("DLinear dependency object binding evidence is inconsistent")
 
 
+def _verify_dlinear_module_evidence(evidence: dict[str, Any]) -> None:
+    _verify_dlinear_module_names(evidence)
+    _verify_loaded_module_closure(evidence)
+    _verify_dlinear_dependency_bindings(evidence)
+
+
+def _verify_dlinear_classes(dlinear: Any, dlinear_config: Any) -> None:
+    if dlinear.__module__ != DLINEAR_ARCH_MODULE:
+        raise RuntimeError("DLinear class was imported from an unexpected module")
+    if dlinear_config.__module__ != DLINEAR_CONFIG_MODULE:
+        raise RuntimeError("DLinearConfig class was imported from an unexpected module")
+
+
+def _train_dlinear(
+    model: Any, inputs: Any, targets: Any, request: ProviderRequest, torch_module: Any
+) -> list[float]:
+    optimizer = torch_module.optim.Adam(model.parameters(), lr=request.learning_rate)
+    criterion = torch_module.nn.MSELoss()
+    model.train()
+    losses: list[float] = []
+    for _ in range(request.training_steps):
+        optimizer.zero_grad(set_to_none=True)
+        prediction = model(inputs)
+        loss = criterion(prediction, targets)
+        if not torch_module.isfinite(loss):
+            raise RuntimeError("DLinear training loss is non-finite")
+        loss.backward()
+        optimizer.step()
+        losses.append(float(loss.detach().cpu()))
+    return losses
+
+
+def _predict_last_input(model: Any, inputs: Any, torch_module: Any) -> Any:
+    model.eval()
+    with torch_module.no_grad():
+        return model(inputs[-1:]).detach().cpu()
+
+
+def _validate_dlinear_prediction(
+    before: Any, request: ProviderRequest, feature_count: int, model: Any, torch_module: Any
+) -> bool:
+    if before.shape != (1, request.output_len, feature_count):
+        raise RuntimeError(f"unexpected prediction shape: {tuple(before.shape)}")
+    if not torch_module.isfinite(before).all():
+        raise RuntimeError("prediction contains NaN or Inf")
+    state_finite = all(
+        torch_module.isfinite(value).all().item() for value in model.state_dict().values()
+    )
+    if not state_finite:
+        raise RuntimeError("state_dict contains NaN or Inf")
+    return state_finite
+
+
+def _save_dlinear_artifacts(
+    output_dir: Path, request: ProviderRequest, feature_count: int, model: Any, torch_module: Any
+) -> tuple[Path, Path]:
+    model_path = output_dir / "dlinear_state.pt"
+    config_path = output_dir / "dlinear_config.json"
+    _write_json(
+        config_path,
+        {
+            "input_len": request.input_len,
+            "output_len": request.output_len,
+            "num_features": int(feature_count),
+            "moving_avg": request.moving_avg,
+            "stride": 1,
+            "individual": request.individual,
+        },
+    )
+    torch_module.save(model.state_dict(), model_path)
+    if not model_path.is_file() or model_path.stat().st_size <= 0:
+        raise RuntimeError("DLinear state save did not create a non-empty artifact")
+    return model_path, config_path
+
+
+def _verify_save_load_roundtrip(
+    dlinear: Any,
+    config: Any,
+    inputs: Any,
+    before: Any,
+    model_path: Path,
+    request: ProviderRequest,
+    torch_module: Any,
+) -> tuple[Any, bool]:
+    after = before.clone()
+    exact_match = True
+    if request.save_load:
+        loaded = dlinear(config).cpu()
+        state = torch_module.load(model_path, map_location="cpu", weights_only=True)
+        loaded.load_state_dict(state, strict=True)
+        loaded.eval()
+        with torch_module.no_grad():
+            after = loaded(inputs[-1:]).detach().cpu()
+        exact_match = torch_module.equal(before, after)
+        if not exact_match:
+            raise RuntimeError("save/load/re-predict values changed")
+    return after, exact_match
+
+
 def run_dlinear_smoke(request: ProviderRequest, output_dir: Path) -> dict[str, Any]:
     """Train the upstream BasicTS DLinear module and verify persistence on CPU."""
 
@@ -201,10 +312,7 @@ def run_dlinear_smoke(request: ProviderRequest, output_dir: Path) -> dict[str, A
     from basicts.models.DLinear.arch.dlinear_arch import DLinear
     from basicts.models.DLinear.config.dlinear_config import DLinearConfig
 
-    if DLinear.__module__ != DLINEAR_ARCH_MODULE:
-        raise RuntimeError("DLinear class was imported from an unexpected module")
-    if DLinearConfig.__module__ != DLINEAR_CONFIG_MODULE:
-        raise RuntimeError("DLinearConfig class was imported from an unexpected module")
+    _verify_dlinear_classes(DLinear, DLinearConfig)
 
     torch.manual_seed(request.seed)
     np.random.seed(request.seed)
@@ -219,60 +327,16 @@ def run_dlinear_smoke(request: ProviderRequest, output_dir: Path) -> dict[str, A
         individual=request.individual,
     )
     model = DLinear(config).cpu()
-    optimizer = torch.optim.Adam(model.parameters(), lr=request.learning_rate)
-    criterion = torch.nn.MSELoss()
-    model.train()
-    losses: list[float] = []
-    for _ in range(request.training_steps):
-        optimizer.zero_grad(set_to_none=True)
-        prediction = model(inputs)
-        loss = criterion(prediction, targets)
-        if not torch.isfinite(loss):
-            raise RuntimeError("DLinear training loss is non-finite")
-        loss.backward()
-        optimizer.step()
-        losses.append(float(loss.detach().cpu()))
+    losses = _train_dlinear(model, inputs, targets, request, torch)
 
-    model.eval()
-    with torch.no_grad():
-        before = model(inputs[-1:]).detach().cpu()
-    if before.shape != (1, request.output_len, feature_count):
-        raise RuntimeError(f"unexpected prediction shape: {tuple(before.shape)}")
-    if not torch.isfinite(before).all():
-        raise RuntimeError("prediction contains NaN or Inf")
-    state_finite = all(torch.isfinite(value).all().item() for value in model.state_dict().values())
-    if not state_finite:
-        raise RuntimeError("state_dict contains NaN or Inf")
-
-    model_path = output_dir / "dlinear_state.pt"
-    config_path = output_dir / "dlinear_config.json"
-    _write_json(
-        config_path,
-        {
-            "input_len": request.input_len,
-            "output_len": request.output_len,
-            "num_features": int(feature_count),
-            "moving_avg": request.moving_avg,
-            "stride": 1,
-            "individual": request.individual,
-        },
+    before = _predict_last_input(model, inputs, torch)
+    state_finite = _validate_dlinear_prediction(before, request, feature_count, model, torch)
+    model_path, config_path = _save_dlinear_artifacts(
+        output_dir, request, feature_count, model, torch
     )
-    torch.save(model.state_dict(), model_path)
-    if not model_path.is_file() or model_path.stat().st_size <= 0:
-        raise RuntimeError("DLinear state save did not create a non-empty artifact")
-
-    after = before.clone()
-    exact_match = True
-    if request.save_load:
-        loaded = DLinear(config).cpu()
-        state = torch.load(model_path, map_location="cpu", weights_only=True)
-        loaded.load_state_dict(state, strict=True)
-        loaded.eval()
-        with torch.no_grad():
-            after = loaded(inputs[-1:]).detach().cpu()
-        exact_match = torch.equal(before, after)
-        if not exact_match:
-            raise RuntimeError("save/load/re-predict values changed")
+    after, exact_match = _verify_save_load_roundtrip(
+        DLinear, config, inputs, before, model_path, request, torch
+    )
 
     return {
         "model_name": "DLinear",

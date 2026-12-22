@@ -126,10 +126,7 @@ def _source_text(source: Any) -> str:
     return json.dumps(source, ensure_ascii=False, sort_keys=True).lower()
 
 
-def verify_workspace_metadata(path: Path) -> dict[str, Any]:
-    """Verify exact resolved versions and the BasicTS Git provenance from uv JSON metadata."""
-
-    payload = _load_metadata(path)
+def _verify_schema_and_requires_python(payload: dict[str, Any]) -> dict[str, Any]:
     schema = payload.get("schema")
     if not isinstance(schema, dict) or not isinstance(schema.get("version"), str):
         raise LockAuditError("uv workspace metadata schema version is missing")
@@ -137,7 +134,10 @@ def verify_workspace_metadata(path: Path) -> dict[str, Any]:
         EXPECTED_REQUIRES_PYTHON
     ):
         raise LockAuditError("metadata requires_python does not match the isolated lane")
+    return schema
 
+
+def _verify_environment_python(payload: dict[str, Any]) -> tuple[str, str]:
     environment = payload.get("environment")
     python = environment.get("python") if isinstance(environment, dict) else None
     python_version = python.get("version") if isinstance(python, dict) else None
@@ -146,18 +146,27 @@ def verify_workspace_metadata(path: Path) -> dict[str, Any]:
         raise LockAuditError("metadata environment is not running Python 3.11")
     if implementation != "cpython":
         raise LockAuditError("metadata environment is not CPython")
+    return python_version, implementation
 
+
+def _check_workspace_conflicts(payload: dict[str, Any]) -> None:
     conflicts = payload.get("conflicts")
     if isinstance(conflicts, dict) and conflicts.get("sets"):
         raise LockAuditError("isolated BasicTS resolution contains workspace conflicts")
 
-    nodes = _package_nodes(payload)
+
+def _group_nodes_by_name(nodes: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     resolved: dict[str, list[dict[str, Any]]] = {}
     for node in nodes:
         name = node.get("name")
         if isinstance(name, str):
             resolved.setdefault(name.lower(), []).append(node)
+    return resolved
 
+
+def _verify_resolved_versions(
+    resolved: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any]:
     package_evidence: dict[str, Any] = {}
     for name, expected_version in EXPECTED_RESOLVED_VERSIONS.items():
         matches = resolved.get(name, [])
@@ -173,7 +182,13 @@ def verify_workspace_metadata(path: Path) -> dict[str, Any]:
             "version": expected_version,
             "node_count": len(matches),
         }
+    return package_evidence
 
+
+def _verify_basicts_provenance(
+    resolved: dict[str, list[dict[str, Any]]],
+    package_evidence: dict[str, Any],
+) -> None:
     basicts_nodes = resolved["basicts"]
     expected_repository = EXPECTED_GIT_REPOSITORY.lower()
     for node in basicts_nodes:
@@ -187,6 +202,18 @@ def verify_workspace_metadata(path: Path) -> dict[str, Any]:
             raise LockAuditError("BasicTS resolved source is missing the frozen commit")
     package_evidence["basicts"]["repository"] = EXPECTED_GIT_REPOSITORY
     package_evidence["basicts"]["revision"] = EXPECTED_UPSTREAM_REVISION
+
+
+def verify_workspace_metadata(path: Path) -> dict[str, Any]:
+    """Verify exact resolved versions and the BasicTS Git provenance from uv JSON metadata."""
+
+    payload = _load_metadata(path)
+    schema = _verify_schema_and_requires_python(payload)
+    python_version, implementation = _verify_environment_python(payload)
+    _check_workspace_conflicts(payload)
+    resolved = _group_nodes_by_name(_package_nodes(payload))
+    package_evidence = _verify_resolved_versions(resolved)
+    _verify_basicts_provenance(resolved, package_evidence)
 
     return {
         "path": str(path),
