@@ -376,6 +376,227 @@ def _scenario_status(return_code: int | None, errors: list[str]) -> str:
     return CertificationStatus.VERIFIED.value
 
 
+def _select_scenarios(
+    scenario_ids: tuple[str, ...],
+) -> tuple[CertificationScenario, ...]:
+    scenarios = default_scenarios()
+    if not scenario_ids:
+        return scenarios
+    requested = set(scenario_ids)
+    scenarios = tuple(item for item in scenarios if item.scenario_id in requested)
+    missing = sorted(requested - {item.scenario_id for item in scenarios})
+    if missing:
+        raise ValueError(f"unknown scenario IDs: {missing}")
+    return scenarios
+
+
+def _dependency_blocked_result(
+    scenario: CertificationScenario,
+    request_path: Path,
+    response_path: Path,
+    stdout_path: Path,
+    stderr_path: Path,
+    message: str,
+) -> ScenarioResult:
+    now = datetime.now(UTC).isoformat()
+    stdout_path.write_text("", encoding="utf-8")
+    stderr_path.write_text(message + "\n", encoding="utf-8")
+    return ScenarioResult(
+        scenario_id=scenario.scenario_id,
+        status=CertificationStatus.BLOCKED_RUNTIME.value,
+        return_code=None,
+        request_path=str(request_path),
+        response_path=str(response_path),
+        stdout_path=str(stdout_path),
+        stderr_path=str(stderr_path),
+        request_sha256=_sha256_file(request_path),
+        response_sha256=None,
+        response_status=None,
+        prediction_count=None,
+        finite=None,
+        runtime_evidence=None,
+        errors=(message,),
+        started_at=now,
+        finished_at=now,
+    )
+
+
+def _run_provider(
+    config: RuntimeCertificationConfig,
+    scenario: CertificationScenario,
+    request_path: Path,
+    response_path: Path,
+    stdout_path: Path,
+    stderr_path: Path,
+    payload: dict[str, Any],
+    artifact_dir: Path,
+) -> tuple[int | None, list[str], dict[str, Any] | None]:
+    command = [
+        *config.provider_command,
+        "--request",
+        str(request_path),
+        "--response",
+        str(response_path),
+    ]
+    environment = os.environ.copy()
+    environment.update(scenario.environment)
+    return_code: int | None = None
+    errors: list[str] = []
+    response_payload: dict[str, Any] | None = None
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=config.repo_root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=config.timeout_seconds,
+            check=False,
+        )
+        return_code = completed.returncode
+        stdout_path.write_text(completed.stdout, encoding="utf-8")
+        stderr_path.write_text(completed.stderr, encoding="utf-8")
+        if not response_path.is_file():
+            errors.append("provider did not create response JSON")
+        else:
+            response_payload = json.loads(response_path.read_text(encoding="utf-8"))
+            validation_errors, _response = _validate_response(
+                scenario,
+                response_payload,
+                artifact_dir=artifact_dir,
+                expected_run_id=payload["run_id"],
+            )
+            errors.extend(validation_errors)
+        if return_code != 0:
+            errors.append(f"provider command exited with code {return_code}")
+    except FileNotFoundError as exc:
+        errors.append(f"runtime command not found: {exc}")
+        stdout_path.write_text("", encoding="utf-8")
+        stderr_path.write_text(str(exc) + "\n", encoding="utf-8")
+    except subprocess.TimeoutExpired as exc:
+        return_code = 124
+        errors.append(f"provider timed out after {config.timeout_seconds} seconds")
+        stdout_path.write_text(exc.stdout or "", encoding="utf-8")
+        stderr_path.write_text(exc.stderr or "", encoding="utf-8")
+    except Exception as exc:
+        return_code = 125
+        errors.append(f"certification harness failed: {type(exc).__name__}: {exc}")
+        stdout_path.write_text("", encoding="utf-8")
+        stderr_path.write_text(str(exc) + "\n", encoding="utf-8")
+    return return_code, errors, response_payload
+
+
+def _executed_result(
+    scenario: CertificationScenario,
+    request_path: Path,
+    response_path: Path,
+    stdout_path: Path,
+    stderr_path: Path,
+    return_code: int | None,
+    errors: list[str],
+    response_payload: dict[str, Any] | None,
+    scenario_started: datetime,
+) -> ScenarioResult:
+    response_hash = _sha256_file(response_path) if response_path.is_file() else None
+    response_status = response_payload.get("status") if response_payload else None
+    predictions = response_payload.get("predictions") if response_payload else None
+    metadata = response_payload.get("metadata") if response_payload else None
+    scenario_finished = datetime.now(UTC)
+    return ScenarioResult(
+        scenario_id=scenario.scenario_id,
+        status=_scenario_status(return_code, errors),
+        return_code=return_code,
+        request_path=str(request_path),
+        response_path=str(response_path),
+        stdout_path=str(stdout_path),
+        stderr_path=str(stderr_path),
+        request_sha256=_sha256_file(request_path),
+        response_sha256=response_hash,
+        response_status=response_status,
+        prediction_count=len(predictions) if isinstance(predictions, list) else None,
+        finite=metadata.get("finite") if isinstance(metadata, dict) else None,
+        runtime_evidence=(response_payload.get("runtime_evidence") if response_payload else None),
+        errors=tuple(errors),
+        started_at=scenario_started.isoformat(),
+        finished_at=scenario_finished.isoformat(),
+    )
+
+
+def _overall_status(
+    results: list[ScenarioResult],
+    verified_count: int,
+    blocked_count: int,
+) -> CertificationStatus:
+    if verified_count == len(results) and results:
+        return CertificationStatus.VERIFIED
+    if blocked_count == len(results) and results:
+        return CertificationStatus.BLOCKED_RUNTIME
+    if verified_count > 0:
+        return CertificationStatus.PARTIALLY_VERIFIED
+    return CertificationStatus.FAILED
+
+
+def _build_report(
+    config: RuntimeCertificationConfig,
+    output_dir: Path,
+    run_id: str,
+    started: datetime,
+    finished: datetime,
+    results: list[ScenarioResult],
+    verified_count: int,
+    failed_count: int,
+    blocked_count: int,
+    status: CertificationStatus,
+) -> RuntimeCertificationReport:
+    report_without_hash = {
+        "schema_version": 1,
+        "run_id": run_id,
+        "status": status.value,
+        "started_at": started.isoformat(),
+        "finished_at": finished.isoformat(),
+        "repo_root": str(config.repo_root.resolve()),
+        "output_dir": str(output_dir),
+        "provider_command": list(config.provider_command),
+        "python_version": sys.version,
+        "platform": platform.platform(),
+        "scenario_count": len(results),
+        "verified_count": verified_count,
+        "failed_count": failed_count,
+        "blocked_count": blocked_count,
+        "scenarios": [asdict(item) for item in results],
+    }
+    report_hash = _sha256_bytes(_canonical_json(report_without_hash))
+    return RuntimeCertificationReport(
+        schema_version=1,
+        run_id=run_id,
+        status=status,
+        started_at=started.isoformat(),
+        finished_at=finished.isoformat(),
+        repo_root=str(config.repo_root.resolve()),
+        output_dir=str(output_dir),
+        provider_command=config.provider_command,
+        python_version=sys.version,
+        platform=platform.platform(),
+        scenario_count=len(results),
+        verified_count=verified_count,
+        failed_count=failed_count,
+        blocked_count=blocked_count,
+        scenarios=tuple(results),
+        report_sha256=report_hash,
+    )
+
+
+def _write_report_files(output_dir: Path, report: RuntimeCertificationReport) -> None:
+    report_path = output_dir / "RUNTIME_CERTIFICATION_REPORT.json"
+    _write_json_atomic(report_path, report.to_dict())
+    sums = [
+        f"{_sha256_file(path)}  {path.relative_to(output_dir)}"
+        for path in sorted(output_dir.rglob("*"))
+        if path.is_file() and path.name != "SHA256SUMS"
+    ]
+    (output_dir / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")
+
+
 def run_runtime_certification(
     config: RuntimeCertificationConfig,
 ) -> RuntimeCertificationReport:
@@ -386,13 +607,7 @@ def run_runtime_certification(
     if config.timeout_seconds <= 0:
         raise ValueError("timeout_seconds must be positive")
     output_dir = _prepare_output_directory(config.output_dir)
-    scenarios = default_scenarios()
-    if config.scenario_ids:
-        requested = set(config.scenario_ids)
-        scenarios = tuple(item for item in scenarios if item.scenario_id in requested)
-        missing = sorted(requested - {item.scenario_id for item in scenarios})
-        if missing:
-            raise ValueError(f"unknown scenario IDs: {missing}")
+    scenarios = _select_scenarios(config.scenario_ids)
 
     results: list[ScenarioResult] = []
     artifact_root = output_dir / "model-artifacts"
@@ -416,170 +631,60 @@ def run_runtime_certification(
                 None,
             )
             if dependency is None or dependency.status != CertificationStatus.VERIFIED.value:
-                now = datetime.now(UTC).isoformat()
-                message = f"scenario dependency not verified: {scenario.depends_on}"
-                stdout_path.write_text("", encoding="utf-8")
-                stderr_path.write_text(message + "\n", encoding="utf-8")
                 results.append(
-                    ScenarioResult(
-                        scenario_id=scenario.scenario_id,
-                        status=CertificationStatus.BLOCKED_RUNTIME.value,
-                        return_code=None,
-                        request_path=str(request_path),
-                        response_path=str(response_path),
-                        stdout_path=str(stdout_path),
-                        stderr_path=str(stderr_path),
-                        request_sha256=_sha256_file(request_path),
-                        response_sha256=None,
-                        response_status=None,
-                        prediction_count=None,
-                        finite=None,
-                        runtime_evidence=None,
-                        errors=(message,),
-                        started_at=now,
-                        finished_at=now,
+                    _dependency_blocked_result(
+                        scenario,
+                        request_path,
+                        response_path,
+                        stdout_path,
+                        stderr_path,
+                        f"scenario dependency not verified: {scenario.depends_on}",
                     )
                 )
                 continue
-        command = [
-            *config.provider_command,
-            "--request",
-            str(request_path),
-            "--response",
-            str(response_path),
-        ]
-        environment = os.environ.copy()
-        environment.update(scenario.environment)
         scenario_started = datetime.now(UTC)
-        return_code: int | None = None
-        errors: list[str] = []
-        response_payload: dict[str, Any] | None = None
-        try:
-            completed = subprocess.run(
-                command,
-                cwd=config.repo_root,
-                env=environment,
-                capture_output=True,
-                text=True,
-                timeout=config.timeout_seconds,
-                check=False,
-            )
-            return_code = completed.returncode
-            stdout_path.write_text(completed.stdout, encoding="utf-8")
-            stderr_path.write_text(completed.stderr, encoding="utf-8")
-            if not response_path.is_file():
-                errors.append("provider did not create response JSON")
-            else:
-                response_payload = json.loads(response_path.read_text(encoding="utf-8"))
-                validation_errors, _response = _validate_response(
-                    scenario,
-                    response_payload,
-                    artifact_dir=artifact_dir,
-                    expected_run_id=payload["run_id"],
-                )
-                errors.extend(validation_errors)
-            if return_code != 0:
-                errors.append(f"provider command exited with code {return_code}")
-        except FileNotFoundError as exc:
-            errors.append(f"runtime command not found: {exc}")
-            stdout_path.write_text("", encoding="utf-8")
-            stderr_path.write_text(str(exc) + "\n", encoding="utf-8")
-        except subprocess.TimeoutExpired as exc:
-            return_code = 124
-            errors.append(f"provider timed out after {config.timeout_seconds} seconds")
-            stdout_path.write_text(exc.stdout or "", encoding="utf-8")
-            stderr_path.write_text(exc.stderr or "", encoding="utf-8")
-        except Exception as exc:
-            return_code = 125
-            errors.append(f"certification harness failed: {type(exc).__name__}: {exc}")
-            stdout_path.write_text("", encoding="utf-8")
-            stderr_path.write_text(str(exc) + "\n", encoding="utf-8")
-
-        response_hash = _sha256_file(response_path) if response_path.is_file() else None
-        response_status = response_payload.get("status") if response_payload else None
-        predictions = response_payload.get("predictions") if response_payload else None
-        metadata = response_payload.get("metadata") if response_payload else None
-        scenario_finished = datetime.now(UTC)
+        return_code, errors, response_payload = _run_provider(
+            config,
+            scenario,
+            request_path,
+            response_path,
+            stdout_path,
+            stderr_path,
+            payload,
+            artifact_dir,
+        )
         results.append(
-            ScenarioResult(
-                scenario_id=scenario.scenario_id,
-                status=_scenario_status(return_code, errors),
-                return_code=return_code,
-                request_path=str(request_path),
-                response_path=str(response_path),
-                stdout_path=str(stdout_path),
-                stderr_path=str(stderr_path),
-                request_sha256=_sha256_file(request_path),
-                response_sha256=response_hash,
-                response_status=response_status,
-                prediction_count=len(predictions) if isinstance(predictions, list) else None,
-                finite=metadata.get("finite") if isinstance(metadata, dict) else None,
-                runtime_evidence=(
-                    response_payload.get("runtime_evidence") if response_payload else None
-                ),
-                errors=tuple(errors),
-                started_at=scenario_started.isoformat(),
-                finished_at=scenario_finished.isoformat(),
+            _executed_result(
+                scenario,
+                request_path,
+                response_path,
+                stdout_path,
+                stderr_path,
+                return_code,
+                errors,
+                response_payload,
+                scenario_started,
             )
         )
 
     verified_count = sum(item.status == CertificationStatus.VERIFIED for item in results)
     blocked_count = sum(item.status == CertificationStatus.BLOCKED_RUNTIME for item in results)
     failed_count = len(results) - verified_count - blocked_count
-    if verified_count == len(results) and results:
-        status = CertificationStatus.VERIFIED
-    elif blocked_count == len(results) and results:
-        status = CertificationStatus.BLOCKED_RUNTIME
-    elif verified_count > 0:
-        status = CertificationStatus.PARTIALLY_VERIFIED
-    else:
-        status = CertificationStatus.FAILED
-
+    status = _overall_status(results, verified_count, blocked_count)
     finished = datetime.now(UTC)
-    report_without_hash = {
-        "schema_version": 1,
-        "run_id": run_id,
-        "status": status.value,
-        "started_at": started.isoformat(),
-        "finished_at": finished.isoformat(),
-        "repo_root": str(config.repo_root.resolve()),
-        "output_dir": str(output_dir),
-        "provider_command": list(config.provider_command),
-        "python_version": sys.version,
-        "platform": platform.platform(),
-        "scenario_count": len(results),
-        "verified_count": verified_count,
-        "failed_count": failed_count,
-        "blocked_count": blocked_count,
-        "scenarios": [asdict(item) for item in results],
-    }
-    report_hash = _sha256_bytes(_canonical_json(report_without_hash))
-    report = RuntimeCertificationReport(
-        schema_version=1,
-        run_id=run_id,
-        status=status,
-        started_at=started.isoformat(),
-        finished_at=finished.isoformat(),
-        repo_root=str(config.repo_root.resolve()),
-        output_dir=str(output_dir),
-        provider_command=config.provider_command,
-        python_version=sys.version,
-        platform=platform.platform(),
-        scenario_count=len(results),
-        verified_count=verified_count,
-        failed_count=failed_count,
-        blocked_count=blocked_count,
-        scenarios=tuple(results),
-        report_sha256=report_hash,
+    report = _build_report(
+        config,
+        output_dir,
+        run_id,
+        started,
+        finished,
+        results,
+        verified_count,
+        failed_count,
+        blocked_count,
+        status,
     )
-    report_path = output_dir / "RUNTIME_CERTIFICATION_REPORT.json"
-    _write_json_atomic(report_path, report.to_dict())
-    sums = [
-        f"{_sha256_file(path)}  {path.relative_to(output_dir)}"
-        for path in sorted(output_dir.rglob("*"))
-        if path.is_file() and path.name != "SHA256SUMS"
-    ]
-    (output_dir / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")
+    _write_report_files(output_dir, report)
     return report
 
 
