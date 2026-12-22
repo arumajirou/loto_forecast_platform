@@ -22,8 +22,8 @@ CHRONOS_3_RUNNER = ROOT / "scripts" / "run_chronos_3_provider.py"
 
 MODEL_ID = "chronos-3-base"
 REPO_ID = "amazon/chronos-3-base"
-# Placeholder; T-0606 replaces it with the reviewed commit SHA.
-REVISION = "0" * 40
+# amazon/chronos-3-base main, resolved in T-0606.
+REVISION = "b65dbfd2bd25406babf520e5da5a13a5e94beca2"
 QUANTILE_LEVELS = [0.01, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99]
 MEDIAN_INDEX = QUANTILE_LEVELS.index(0.5)
 SERIES_COUNT = 7

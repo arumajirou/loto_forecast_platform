@@ -40,9 +40,9 @@ tasks:
   - id: T-0606
     title: Resolve HF revision SHA and file hashes (reviewed network operation)
     owner: claude
-    status: BLOCKED
+    status: EXECUTED
     depends_on: [T-0603]
-    evidence: "BLOCKED 2026-12-22: curl https://huggingface.co/api/models/amazon/chronos-3-base -> CONNECT tunnel failed, 403 (agent proxy: host not allowed); no workaround taken; needs host allowance or revision supplied by a reviewer"
+    evidence: "EXECUTED 2026-12-22 after huggingface.co allowed: revision b65dbfd2bd25406babf520e5da5a13a5e94beca2 (main, license apache-2.0); model.safetensors 946782092 bytes LFS sha256 ff8ec0605f8fa6114fa8b9a379a016babb547c7dada91c007ac9bea7643a8ccc; config.json 2223 bytes sha256 1ddbfda3e4cdd21e7c00868d15e23a2d4ae7ec2c6afef832cd487518b246322b. Weights not downloaded. Runner REVISION and provider REVISION pinned; runner EXPECTED_*_SHA256 left empty because the fixed runner tests use a fake snapshot. Earlier BLOCKED entry was 403 from proxy."
   - id: T-0607
     title: GPU runtime smoke on RTX 5070 Ti (peak VRAM, unload)
     owner: human

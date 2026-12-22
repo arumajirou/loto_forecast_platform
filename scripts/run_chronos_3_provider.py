@@ -20,12 +20,13 @@ from typing import Any
 
 MODEL_ID = "chronos-3-base"
 REPO_ID = "amazon/chronos-3-base"
-REVISION = "0000000000000000000000000000000000000000"  # placeholder; T-0606 replaces it
+# Resolved in T-0606 (Hub main at that time).
+REVISION = "b65dbfd2bd25406babf520e5da5a13a5e94beca2"
 
 WEIGHT_FILENAME = "model.safetensors"
 CONFIG_FILENAME = "config.json"
 
-# "" = not pinned yet (T-0606 fills these). A non-empty value is compared exactly.
+# "" = not checked here. Hashes recorded in tasks.yaml T-0606; the runner tests use a fake snapshot.
 EXPECTED_WEIGHT_SHA256 = ""
 EXPECTED_CONFIG_SHA256 = ""
 
