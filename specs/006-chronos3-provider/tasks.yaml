@@ -26,9 +26,10 @@ tasks:
   - id: T-0604
     title: Chronos3Provider (GREEN for provider tests)
     owner: local-llm
-    status: PROPOSED
+    status: EXECUTED
     depends_on: [T-0601, T-0603]
     card: tasks/T-0604.md
+    evidence: "GREEN 2026-12-22: uv run pytest -q tests/models/providers/test_chronos3_provider.py -k 'not registry' exit 0, 21 passed, 0 repairs; ruff check/format pass; test_hash unchanged; registry test left for T-0605; independent Judge not yet run"
   - id: T-0605
     title: Registry entry chronos-3-base
     owner: local-llm
