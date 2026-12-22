@@ -1,0 +1,2 @@
+# <module path> <test path> [<test path>...] per line (spec 015).
+src/loto/models/providers/chronos3.py tests/models/providers/test_chronos3_provider.py
