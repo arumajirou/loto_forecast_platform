@@ -205,11 +205,7 @@ class ExclusiveGpuSupervisor:
             raise ExclusiveGpuError("forecast leader exited leaving live session members")
         self._shared_cleanup_complete = True
 
-    @contextmanager
-    def _shared_lease_scope(self) -> Iterator[None]:
-        if not self._shared_gpu_lease:
-            yield
-            return
+    def _shared_lease_validate_preconditions(self) -> None:
         if self._shared_lease_fd is not None:
             raise ExclusiveGpuError("shared supervisor scope is already active")
         if self.config.residency.mode != "handoff":
@@ -224,6 +220,8 @@ class ExclusiveGpuSupervisor:
             raise ExclusiveGpuError("shared GPU handoff requires a monitored request gate")
         if not self.config.restore_qwen_if_initially_running:
             raise ExclusiveGpuError("shared GPU handoff requires LLM restoration")
+
+    def _shared_lease_validate_timeouts(self) -> None:
         timeout = self.config.forecast.timeout_seconds
         if timeout is None or not math.isfinite(timeout) or timeout <= 0:
             raise ExclusiveGpuError("shared GPU handoff requires a bounded forecast timeout")
@@ -233,9 +231,13 @@ class ExclusiveGpuSupervisor:
         ):
             if not math.isfinite(duration) or duration <= 0:
                 raise ExclusiveGpuError("shared GPU handoff requires bounded cleanup and polling")
+
+    def _shared_lease_validate_delegation(self) -> None:
         reserved = {"LOTO_GPU_DELEGATED_FD", "LOTO_GPU_DELEGATED_PARENT_PID"}
         if reserved.intersection(os.environ) or reserved.intersection(self.config.forecast.env):
             raise ExclusiveGpuError("nested or externally supplied GPU delegation is forbidden")
+
+    def _shared_lease_state_root(self) -> Path:
         state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
         if not state.is_absolute():
             raise ExclusiveGpuError("shared GPU state root must be absolute")
@@ -243,20 +245,34 @@ class ExclusiveGpuSupervisor:
         child_state = Path(self.config.forecast.env.get("XDG_STATE_HOME", str(state)))
         if not child_state.is_absolute() or child_state.resolve() != state:
             raise ExclusiveGpuError("forecast cannot override the shared GPU state root")
+        return state
+
+    def _shared_lease_reset_state(self, fd: int, state: Path) -> None:
+        self._shared_lease_fd = fd
+        self._shared_state_root = state
+        self._shared_cleanup_complete = True
+        self._shared_safe_to_release = False
+        self._shared_gpu_uuid = None
+        self._shared_gate_failed = False
+        self._shared_identity_failed = False
+        self._shared_runtime_failed = False
+
+    @contextmanager
+    def _shared_lease_scope(self) -> Iterator[None]:
+        if not self._shared_gpu_lease:
+            yield
+            return
+        self._shared_lease_validate_preconditions()
+        self._shared_lease_validate_timeouts()
+        self._shared_lease_validate_delegation()
+        state = self._shared_lease_state_root()
         from loto.harness.resources.delegation import supervised_gpu_lease
 
         with supervised_gpu_lease(
             state / "loto-harness" / "leases",
             timeout_seconds=self.config.gpu.free_timeout_seconds,
         ) as (fd, confirm_safe):
-            self._shared_lease_fd = fd
-            self._shared_state_root = state
-            self._shared_cleanup_complete = True
-            self._shared_safe_to_release = False
-            self._shared_gpu_uuid = None
-            self._shared_gate_failed = False
-            self._shared_identity_failed = False
-            self._shared_runtime_failed = False
+            self._shared_lease_reset_state(fd, state)
             try:
                 yield
             finally:
@@ -308,7 +324,7 @@ class ExclusiveGpuSupervisor:
             self._shared_gpu_uuid = snapshot.uuid
         return snapshot
 
-    def _run_forecast(self) -> int:
+    def _forecast_environment(self) -> tuple[dict[str, str], dict[str, Any]]:
         env = os.environ.copy()
         env.update(self.config.forecast.env)
         env["CUDA_VISIBLE_DEVICES"] = str(self.config.gpu.index)
@@ -321,6 +337,36 @@ class ExclusiveGpuSupervisor:
             env["LOTO_GPU_DELEGATED_PARENT_PID"] = str(os.getpid())
             popen_kwargs["pass_fds"] = (self._shared_lease_fd,)
             self._monitor_shared_gate()
+        return env, popen_kwargs
+
+    def _forecast_exit_code(self, proc: subprocess.Popen[str]) -> int | None:
+        if self._shared_gpu_lease:
+            return self._shared_exit_status(proc)
+        return proc.poll()
+
+    def _raise_if_qwen_reappeared(self, proc: subprocess.Popen[str]) -> None:
+        if not self.config.monitor_qwen_during_forecast or not self._runtime_running():
+            return
+        if self._shared_gpu_lease:
+            self._shared_runtime_failed = True
+        self._record("qwen_reappeared_during_forecast", forecast_pid=proc.pid)
+        if not self._shared_gpu_lease:
+            self._terminate_process(proc, self.config.forecast.terminate_grace_seconds)
+        raise QwenReloadedDuringForecast(
+            "Qwen became reachable while forecast owned the GPU; "
+            "a gate bypass or background client likely reloaded it"
+        )
+
+    def _raise_if_forecast_timeout(self, proc: subprocess.Popen[str], started: float) -> None:
+        timeout = self.config.forecast.timeout_seconds
+        if timeout is not None and time.monotonic() - started > timeout:
+            self._record("forecast_timeout", timeout_seconds=timeout)
+            if not self._shared_gpu_lease:
+                self._terminate_process(proc, self.config.forecast.terminate_grace_seconds)
+            raise ExclusiveGpuError(f"forecast command exceeded timeout={timeout}s")
+
+    def _run_forecast(self) -> int:
+        env, popen_kwargs = self._forecast_environment()
         stdout_path = self.config.output_dir / "forecast.stdout.log"
         stderr_path = self.config.output_dir / "forecast.stderr.log"
         with (
@@ -344,32 +390,12 @@ class ExclusiveGpuSupervisor:
                 self._record("forecast_started", pid=proc.pid, command=self.config.forecast.command)
                 while True:
                     self._monitor_shared_gate()
-                    return_code = (
-                        self._shared_exit_status(proc) if self._shared_gpu_lease else proc.poll()
-                    )
+                    return_code = self._forecast_exit_code(proc)
                     if return_code is not None:
                         self._record("forecast_exited", return_code=return_code)
                         return return_code
-                    if self.config.monitor_qwen_during_forecast and self._runtime_running():
-                        if self._shared_gpu_lease:
-                            self._shared_runtime_failed = True
-                        self._record("qwen_reappeared_during_forecast", forecast_pid=proc.pid)
-                        if not self._shared_gpu_lease:
-                            self._terminate_process(
-                                proc, self.config.forecast.terminate_grace_seconds
-                            )
-                        raise QwenReloadedDuringForecast(
-                            "Qwen became reachable while forecast owned the GPU; "
-                            "a gate bypass or background client likely reloaded it"
-                        )
-                    timeout = self.config.forecast.timeout_seconds
-                    if timeout is not None and time.monotonic() - started > timeout:
-                        self._record("forecast_timeout", timeout_seconds=timeout)
-                        if not self._shared_gpu_lease:
-                            self._terminate_process(
-                                proc, self.config.forecast.terminate_grace_seconds
-                            )
-                        raise ExclusiveGpuError(f"forecast command exceeded timeout={timeout}s")
+                    self._raise_if_qwen_reappeared(proc)
+                    self._raise_if_forecast_timeout(proc, started)
                     time.sleep(min(self.config.qwen.poll_interval_seconds, 1.0))
             finally:
                 if self._shared_gpu_lease:
