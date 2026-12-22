@@ -13,9 +13,10 @@ tasks:
   - id: T-0602
     title: Isolated environment environments/chronos3-py313
     owner: claude
-    status: PROPOSED
+    status: EXECUTED
     depends_on: []
     paths: [environments/chronos3-py313/pyproject.toml, environments/chronos3-py313/README.md]
+    evidence: "pyproject parses (tomllib); pins limited to chronos-forecasting>=3.0; torch/transformers etc. left as open items; no lock, no install, no weights"
   - id: T-0603
     title: Runner scripts/run_chronos_3_provider.py (GREEN for runner tests)
     owner: local-llm

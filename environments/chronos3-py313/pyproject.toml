@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "loto-chronos3-runtime"
+version = "0.1.0"
+description = "Isolated Chronos-3 provider runtime for loto_forecast_platform"
+requires-python = ">=3.13,<3.14"
+# Only the constraint stated in specs/006-chronos3-provider/requirements.md is pinned here.
+# torch / transformers / pandas / numpy pins are NOT decided yet (see README.md, open items).
+dependencies = [
+  "chronos-forecasting>=3.0",
+]
+
+[tool.uv]
+package = false
