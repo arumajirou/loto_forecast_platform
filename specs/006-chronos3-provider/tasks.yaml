@@ -40,8 +40,9 @@ tasks:
   - id: T-0606
     title: Resolve HF revision SHA and file hashes (reviewed network operation)
     owner: claude
-    status: PROPOSED
+    status: BLOCKED
     depends_on: [T-0603]
+    evidence: "BLOCKED 2026-12-22: curl https://huggingface.co/api/models/amazon/chronos-3-base -> CONNECT tunnel failed, 403 (agent proxy: host not allowed); no workaround taken; needs host allowance or revision supplied by a reviewer"
   - id: T-0607
     title: GPU runtime smoke on RTX 5070 Ti (peak VRAM, unload)
     owner: human
