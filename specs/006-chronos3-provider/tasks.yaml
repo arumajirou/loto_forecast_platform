@@ -1,0 +1,51 @@
+spec: 006-chronos3-provider
+tasks:
+  - id: T-0601
+    title: Write failing provider and runner tests (RED)
+    owner: claude
+    status: EXECUTED
+    depends_on: []
+    paths: [tests/models/providers/test_chronos3_provider.py, tests/scripts/test_run_chronos_3_provider.py]
+    test_hash:
+      tests/models/providers/test_chronos3_provider.py: sha256:fad9e42459434025df60b30e747b01c2259c53f179a4266e6c84838fa7169da8
+      tests/scripts/test_run_chronos_3_provider.py: sha256:f47f904d5bac59173dbaeab5fc33a17cc6bfb4268b34cf3e8b83f323164a8bb2
+    evidence: "RED 2026-12-21: 1 failed, 38 errors (module/runner missing); scratch reference impl 39 passed, discarded"
+  - id: T-0602
+    title: Isolated environment environments/chronos3-py313
+    owner: claude
+    status: PROPOSED
+    depends_on: []
+    paths: [environments/chronos3-py313/pyproject.toml, environments/chronos3-py313/README.md]
+  - id: T-0603
+    title: Runner scripts/run_chronos_3_provider.py (GREEN for runner tests)
+    owner: local-llm
+    status: PROPOSED
+    depends_on: [T-0601]
+    card: tasks/T-0603.md
+  - id: T-0604
+    title: Chronos3Provider (GREEN for provider tests)
+    owner: local-llm
+    status: PROPOSED
+    depends_on: [T-0601, T-0603]
+    card: tasks/T-0604.md
+  - id: T-0605
+    title: Registry entry chronos-3-base
+    owner: local-llm
+    status: PROPOSED
+    depends_on: [T-0604]
+    card: tasks/T-0605.md
+  - id: T-0606
+    title: Resolve HF revision SHA and file hashes (reviewed network operation)
+    owner: claude
+    status: PROPOSED
+    depends_on: [T-0603]
+  - id: T-0607
+    title: GPU runtime smoke on RTX 5070 Ti (peak VRAM, unload)
+    owner: human
+    status: PROPOSED
+    depends_on: [T-0602, T-0605, T-0606]
+  - id: T-0608
+    title: Independent review and ledger entry
+    owner: claude-reviewer
+    status: PROPOSED
+    depends_on: [T-0607]
