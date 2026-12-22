@@ -167,20 +167,18 @@ def _to_time_series_data_frame(
     )
 
 
-def _prediction_records(
-    prediction: Any,
-    *,
-    expected_items: tuple[str, ...],
-    horizon: int,
-    expected_quantile_levels: tuple[float, ...],
-) -> tuple[PredictionRecord, ...]:
-    frame = prediction.reset_index()
+def _check_prediction_required_columns(frame: Any) -> None:
     required = {"item_id", "timestamp", "mean"}
     missing = sorted(required - set(frame.columns))
     if missing:
         raise ValueError(f"prediction output is missing required columns: {missing}")
 
-    frame = frame.sort_values(["item_id", "timestamp"]).reset_index(drop=True)
+
+def _check_prediction_items_and_row_count(
+    frame: Any,
+    expected_items: tuple[str, ...],
+    horizon: int,
+) -> None:
     actual_items = tuple(sorted(str(value) for value in frame["item_id"].unique()))
     if actual_items != tuple(sorted(expected_items)):
         raise ValueError(
@@ -193,6 +191,11 @@ def _prediction_records(
             f"prediction row count mismatch expected={expected_rows} actual={len(frame)}"
         )
 
+
+def _prediction_quantile_columns(
+    frame: Any,
+    expected_quantile_levels: tuple[float, ...],
+) -> list[str]:
     excluded = {"item_id", "timestamp", "mean"}
     quantile_columns = [column for column in frame.columns if column not in excluded]
     expected_quantiles = {str(level) for level in expected_quantile_levels}
@@ -202,38 +205,71 @@ def _prediction_records(
             "prediction quantile columns mismatch "
             f"expected={sorted(expected_quantiles)} actual={sorted(actual_quantiles)}"
         )
+    return quantile_columns
+
+
+def _prediction_record_from_row(
+    item_id: Any,
+    offset: int,
+    row: Any,
+    quantile_columns: list[str],
+) -> PredictionRecord:
+    mean = float(row["mean"])
+    if not math.isfinite(mean):
+        raise ValueError(f"prediction mean is not finite for item_id={item_id!r}")
+    quantiles: dict[str, float] = {}
+    for column in quantile_columns:
+        value = float(row[column])
+        if not math.isfinite(value):
+            raise ValueError(
+                f"prediction quantile {column!r} is not finite for item_id={item_id!r}"
+            )
+        quantiles[str(column)] = value
+    timestamp = pd.Timestamp(row["timestamp"]).to_pydatetime()
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=UTC)
+    return PredictionRecord(
+        item_id=str(item_id),
+        timestamp=timestamp,
+        horizon_step=int(offset) + 1,
+        mean=mean,
+        quantiles=quantiles,
+    )
+
+
+def _prediction_records_for_item(
+    item_id: Any,
+    group: Any,
+    horizon: int,
+    quantile_columns: list[str],
+) -> list[PredictionRecord]:
+    ordered = group.sort_values("timestamp").reset_index(drop=True)
+    if len(ordered) != horizon:
+        raise ValueError(
+            f"prediction horizon mismatch item_id={item_id!r} "
+            f"expected={horizon} actual={len(ordered)}"
+        )
+    records: list[PredictionRecord] = []
+    for offset, row in ordered.iterrows():
+        records.append(_prediction_record_from_row(item_id, offset, row, quantile_columns))
+    return records
+
+
+def _prediction_records(
+    prediction: Any,
+    *,
+    expected_items: tuple[str, ...],
+    horizon: int,
+    expected_quantile_levels: tuple[float, ...],
+) -> tuple[PredictionRecord, ...]:
+    frame = prediction.reset_index()
+    _check_prediction_required_columns(frame)
+    frame = frame.sort_values(["item_id", "timestamp"]).reset_index(drop=True)
+    _check_prediction_items_and_row_count(frame, expected_items, horizon)
+    quantile_columns = _prediction_quantile_columns(frame, expected_quantile_levels)
     records: list[PredictionRecord] = []
     for item_id, group in frame.groupby("item_id", sort=True):
-        ordered = group.sort_values("timestamp").reset_index(drop=True)
-        if len(ordered) != horizon:
-            raise ValueError(
-                f"prediction horizon mismatch item_id={item_id!r} "
-                f"expected={horizon} actual={len(ordered)}"
-            )
-        for offset, row in ordered.iterrows():
-            mean = float(row["mean"])
-            if not math.isfinite(mean):
-                raise ValueError(f"prediction mean is not finite for item_id={item_id!r}")
-            quantiles: dict[str, float] = {}
-            for column in quantile_columns:
-                value = float(row[column])
-                if not math.isfinite(value):
-                    raise ValueError(
-                        f"prediction quantile {column!r} is not finite for item_id={item_id!r}"
-                    )
-                quantiles[str(column)] = value
-            timestamp = pd.Timestamp(row["timestamp"]).to_pydatetime()
-            if timestamp.tzinfo is None:
-                timestamp = timestamp.replace(tzinfo=UTC)
-            records.append(
-                PredictionRecord(
-                    item_id=str(item_id),
-                    timestamp=timestamp,
-                    horizon_step=int(offset) + 1,
-                    mean=mean,
-                    quantiles=quantiles,
-                )
-            )
+        records.extend(_prediction_records_for_item(item_id, group, horizon, quantile_columns))
     return tuple(records)
 
 
@@ -296,6 +332,143 @@ def _validate_observed_model_identity(
             f"missing={identity['missing_model_ids']} observed={observed_model_names}",
         )
     return identity
+
+
+def _fit_predictor(
+    runtime: ProviderRuntime,
+    plan: ExecutionPlan,
+    time_series: Any,
+    artifact_dir: Path,
+) -> Any:
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    if any(artifact_dir.iterdir()):
+        raise FileExistsError(f"artifact_dir must be empty for fit_predict_save: {artifact_dir}")
+    predictor = runtime.predictor_class(**plan.predictor_kwargs)
+    fit_kwargs = dict(plan.fit_kwargs)
+    hyperparameters = fit_kwargs.get("hyperparameters")
+    if contains_search_space_descriptor(hyperparameters):
+        from autogluon.common import space as autogluon_space
+
+        fit_kwargs["hyperparameters"] = materialize_search_spaces(
+            hyperparameters,
+            space_module=autogluon_space,
+        )
+    predictor.fit(time_series, **fit_kwargs)
+    return predictor
+
+
+def _load_predictor(
+    runtime: ProviderRuntime,
+    plan: ExecutionPlan,
+    compiled: CompiledHistory,
+    artifact_dir: Path,
+) -> tuple[Any, Any]:
+    if not artifact_dir.exists() or not any(artifact_dir.iterdir()):
+        raise FileNotFoundError(f"artifact_dir not found or empty for load_predict: {artifact_dir}")
+    saved_context = validate_saved_artifact_context(
+        artifact_dir,
+        current_execution_plan=plan.to_dict(),
+        current_geometry_sha256=compiled.geometry_sha256,
+        expected_library_version=TARGET_AUTOGLUON_VERSION,
+    )
+    predictor = runtime.predictor_class.load(str(artifact_dir))
+    return predictor, saved_context
+
+
+def _predict_records(
+    predictor: Any,
+    time_series: Any,
+    request: ProviderRequestV2,
+) -> tuple[PredictionRecord, ...]:
+    prediction = predictor.predict(time_series, random_seed=request.seed)
+    geometry = request.geometry
+    assert geometry is not None
+    expected_items = tuple(f"position-{index}" for index in range(1, geometry.selection_count + 1))
+    return _prediction_records(
+        prediction,
+        expected_items=expected_items,
+        horizon=geometry.horizon,
+        expected_quantile_levels=request.predictor.quantile_levels,
+    )
+
+
+def _observe_models(
+    predictor: Any,
+    plan: ExecutionPlan,
+) -> tuple[list[str], str | None, dict[str, Any]]:
+    model_names = _safe_model_names(predictor)
+    model_best = _safe_model_best(predictor)
+    identity = _validate_observed_model_identity(plan, model_names)
+    return model_names, model_best, identity
+
+
+def _persist_fit_artifacts(
+    request: ProviderRequestV2,
+    compiled: CompiledHistory,
+    plan: ExecutionPlan,
+    artifact_dir: Path,
+    model_names: list[str],
+    model_best: str | None,
+) -> tuple[dict[str, str], str]:
+    context = build_fit_context(
+        run_id=request.run_id,
+        request_payload=request.model_dump(mode="json"),
+        execution_plan=plan.to_dict(),
+        timeline_mapping=[row.model_dump(mode="json") for row in compiled.timeline_mapping],
+        source_order_sha256=compiled.source_order_sha256,
+        timeline_mapping_sha256=compiled.mapping_sha256,
+        geometry_sha256=compiled.geometry_sha256,
+        library_version=TARGET_AUTOGLUON_VERSION,
+        model_names=model_names,
+        model_best=model_best,
+    )
+    artifacts = persist_fit_context(artifact_dir, context=context)
+    return artifacts, canonical_sha256(context)
+
+
+def _verify_loaded_context(
+    saved_context: Any,
+    model_names: list[str],
+) -> tuple[dict[str, str], str]:
+    assert saved_context is not None
+    saved_names = saved_context.context["runtime_snapshot"]["model_names"]
+    if sorted(model_names) != sorted(str(name) for name in saved_names):
+        raise ArtifactContextError(
+            "LOADED_MODEL_SET_MISMATCH",
+            "loaded predictor model names differ from the saved runtime snapshot",
+        )
+    return saved_context.artifacts, canonical_sha256(saved_context.context)
+
+
+def _classify_execution_failure(exc: Exception, lower: str) -> str:
+    if isinstance(exc, ArtifactContextError):
+        return exc.code
+    if "license" in lower or "gated" in lower:
+        return "LICENSE_RESTRICTED"
+    if isinstance(exc, FileNotFoundError):
+        return "ARTIFACT_MISSING"
+    if isinstance(exc, FileExistsError):
+        return "ARTIFACT_DIR_NOT_EMPTY"
+    if "prediction" in lower:
+        return "PREDICTION_CONTRACT_FAILED"
+    return "PROVIDER_EXECUTION_FAILED"
+
+
+def _execution_failure_response(
+    payload: dict[str, Any],
+    plan: ExecutionPlan,
+    exc: Exception,
+) -> dict[str, Any]:
+    message = str(exc)
+    code = _classify_execution_failure(exc, message.lower())
+    return _error_response(
+        payload,
+        code=code,
+        phase="fit_load_predict",
+        message=message,
+        error_type=type(exc).__name__,
+        metadata={"plan_sha256": plan.plan_sha256},
+    )
 
 
 def run_provider_v2(
@@ -369,96 +542,19 @@ def run_provider_v2(
     try:
         time_series = _to_time_series_data_frame(compiled, active_runtime)
         if request.operation is ProviderOperation.FIT_PREDICT_SAVE:
-            artifact_dir.mkdir(parents=True, exist_ok=True)
-            if any(artifact_dir.iterdir()):
-                raise FileExistsError(
-                    f"artifact_dir must be empty for fit_predict_save: {artifact_dir}"
-                )
-            predictor = active_runtime.predictor_class(**plan.predictor_kwargs)
-            fit_kwargs = dict(plan.fit_kwargs)
-            hyperparameters = fit_kwargs.get("hyperparameters")
-            if contains_search_space_descriptor(hyperparameters):
-                from autogluon.common import space as autogluon_space
-
-                fit_kwargs["hyperparameters"] = materialize_search_spaces(
-                    hyperparameters,
-                    space_module=autogluon_space,
-                )
-            predictor.fit(time_series, **fit_kwargs)
+            predictor = _fit_predictor(active_runtime, plan, time_series, artifact_dir)
         else:
-            if not artifact_dir.exists() or not any(artifact_dir.iterdir()):
-                raise FileNotFoundError(
-                    f"artifact_dir not found or empty for load_predict: {artifact_dir}"
-                )
-            saved_context = validate_saved_artifact_context(
-                artifact_dir,
-                current_execution_plan=plan.to_dict(),
-                current_geometry_sha256=compiled.geometry_sha256,
-                expected_library_version=TARGET_AUTOGLUON_VERSION,
-            )
-            predictor = active_runtime.predictor_class.load(str(artifact_dir))
-
-        prediction = predictor.predict(time_series, random_seed=request.seed)
-        expected_items = tuple(
-            f"position-{index}" for index in range(1, request.geometry.selection_count + 1)
-        )
-        records = _prediction_records(
-            prediction,
-            expected_items=expected_items,
-            horizon=request.geometry.horizon,
-            expected_quantile_levels=request.predictor.quantile_levels,
-        )
-        model_names = _safe_model_names(predictor)
-        model_best = _safe_model_best(predictor)
-        identity = _validate_observed_model_identity(plan, model_names)
-
+            predictor, saved_context = _load_predictor(active_runtime, plan, compiled, artifact_dir)
+        records = _predict_records(predictor, time_series, request)
+        model_names, model_best, identity = _observe_models(predictor, plan)
         if request.operation is ProviderOperation.FIT_PREDICT_SAVE:
-            context = build_fit_context(
-                run_id=request.run_id,
-                request_payload=request.model_dump(mode="json"),
-                execution_plan=plan.to_dict(),
-                timeline_mapping=[row.model_dump(mode="json") for row in compiled.timeline_mapping],
-                source_order_sha256=compiled.source_order_sha256,
-                timeline_mapping_sha256=compiled.mapping_sha256,
-                geometry_sha256=compiled.geometry_sha256,
-                library_version=TARGET_AUTOGLUON_VERSION,
-                model_names=model_names,
-                model_best=model_best,
+            artifacts, saved_context_sha256 = _persist_fit_artifacts(
+                request, compiled, plan, artifact_dir, model_names, model_best
             )
-            artifacts = persist_fit_context(artifact_dir, context=context)
-            saved_context_sha256 = canonical_sha256(context)
         else:
-            assert saved_context is not None
-            saved_names = saved_context.context["runtime_snapshot"]["model_names"]
-            if sorted(model_names) != sorted(str(name) for name in saved_names):
-                raise ArtifactContextError(
-                    "LOADED_MODEL_SET_MISMATCH",
-                    "loaded predictor model names differ from the saved runtime snapshot",
-                )
-            artifacts = saved_context.artifacts
-            saved_context_sha256 = canonical_sha256(saved_context.context)
+            artifacts, saved_context_sha256 = _verify_loaded_context(saved_context, model_names)
     except Exception as exc:
-        message = str(exc)
-        lower = message.lower()
-        code = "PROVIDER_EXECUTION_FAILED"
-        if isinstance(exc, ArtifactContextError):
-            code = exc.code
-        elif "license" in lower or "gated" in lower:
-            code = "LICENSE_RESTRICTED"
-        elif isinstance(exc, FileNotFoundError):
-            code = "ARTIFACT_MISSING"
-        elif isinstance(exc, FileExistsError):
-            code = "ARTIFACT_DIR_NOT_EMPTY"
-        elif "prediction" in lower:
-            code = "PREDICTION_CONTRACT_FAILED"
-        return _error_response(
-            payload,
-            code=code,
-            phase="fit_load_predict",
-            message=message,
-            error_type=type(exc).__name__,
-            metadata={"plan_sha256": plan.plan_sha256},
-        )
+        return _execution_failure_response(payload, plan, exc)
 
     request_payload = request.model_dump(mode="json")
     metadata = {

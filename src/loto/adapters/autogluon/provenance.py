@@ -193,20 +193,7 @@ def _predictor_contract(plan: dict[str, Any]) -> dict[str, Any]:
     return {key: predictor.get(key) for key in keys}
 
 
-def validate_saved_artifact_context(
-    artifact_dir: Path,
-    *,
-    current_execution_plan: dict[str, Any],
-    current_geometry_sha256: str,
-    expected_library_version: str,
-) -> SavedArtifactContext:
-    context_path = artifact_dir / CONTEXT_FILENAME
-    plan_path = artifact_dir / PLAN_FILENAME
-    mapping_path = artifact_dir / MAPPING_FILENAME
-    context = _read_json_object(context_path)
-    plan = _read_json_object(plan_path)
-    mapping = _read_json_object(mapping_path)
-
+def _validate_context_plan(context: dict[str, Any], plan: dict[str, Any]) -> None:
     if context.get("schema_version") != 1:
         raise ArtifactContextError(
             "ARTIFACT_CONTEXT_VERSION_MISMATCH",
@@ -219,6 +206,12 @@ def validate_saved_artifact_context(
         )
     _validate_plan_hash(plan)
 
+
+def _validate_timeline_mapping(
+    context: dict[str, Any],
+    mapping: dict[str, Any],
+    current_geometry_sha256: str,
+) -> None:
     timeline = context.get("timeline_mapping")
     if not isinstance(timeline, list) or mapping.get("mapping") != timeline:
         raise ArtifactContextError(
@@ -262,6 +255,11 @@ def validate_saved_artifact_context(
             "saved model geometry does not match the load request geometry",
         )
 
+
+def _validate_execution_plan_against_current(
+    plan: dict[str, Any],
+    current_execution_plan: dict[str, Any],
+) -> list[Any]:
     if plan.get("execution_mode") != current_execution_plan.get("execution_mode"):
         raise ArtifactContextError(
             "ARTIFACT_EXECUTION_MODE_MISMATCH",
@@ -279,7 +277,14 @@ def validate_saved_artifact_context(
             "ARTIFACT_PREDICTOR_CONTRACT_MISMATCH",
             "saved and requested predictor contracts differ",
         )
+    return saved_model_ids
 
+
+def _validate_runtime_snapshot(
+    context: dict[str, Any],
+    expected_library_version: str,
+    saved_model_ids: list[Any],
+) -> None:
     snapshot = context.get("runtime_snapshot")
     if not isinstance(snapshot, dict):
         raise ArtifactContextError(
@@ -302,6 +307,29 @@ def validate_saved_artifact_context(
             "ARTIFACT_MODEL_IDENTITY_MISMATCH",
             "saved model identity does not match the execution plan",
         )
+
+
+def validate_saved_artifact_context(
+    artifact_dir: Path,
+    *,
+    current_execution_plan: dict[str, Any],
+    current_geometry_sha256: str,
+    expected_library_version: str,
+) -> SavedArtifactContext:
+    context_path = artifact_dir / CONTEXT_FILENAME
+    plan_path = artifact_dir / PLAN_FILENAME
+    mapping_path = artifact_dir / MAPPING_FILENAME
+    context = _read_json_object(context_path)
+    plan = _read_json_object(plan_path)
+    mapping = _read_json_object(mapping_path)
+
+    _validate_context_plan(context, plan)
+    _validate_timeline_mapping(context, mapping, current_geometry_sha256)
+    saved_model_ids = _validate_execution_plan_against_current(
+        plan,
+        current_execution_plan,
+    )
+    _validate_runtime_snapshot(context, expected_library_version, saved_model_ids)
 
     return SavedArtifactContext(
         context=context,

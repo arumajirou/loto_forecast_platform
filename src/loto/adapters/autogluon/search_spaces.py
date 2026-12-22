@@ -37,32 +37,35 @@ def validate_search_space_descriptors(value: Any, *, path: str = "hyperparameter
             validate_search_space_descriptors(item, path=f"{path}[{index}]")
 
 
-def _validate_descriptor(descriptor: dict[str, Any], *, path: str) -> None:
+def _check_space_type(descriptor: dict[str, Any], *, path: str) -> Any:
     space_type = descriptor.get(SPACE_MARKER)
     if space_type not in SUPPORTED_SPACE_TYPES:
         raise SearchSpaceDescriptorError(
             f"{path}.{SPACE_MARKER} must be one of {sorted(SUPPORTED_SPACE_TYPES)}"
         )
+    return space_type
 
-    if space_type == "categorical":
-        allowed = {SPACE_MARKER, "choices"}
-        unexpected = sorted(set(descriptor) - allowed)
-        if unexpected:
-            raise SearchSpaceDescriptorError(f"{path} contains unsupported keys: {unexpected}")
-        choices = descriptor.get("choices")
-        if not isinstance(choices, list) or len(choices) < 2:
-            raise SearchSpaceDescriptorError(
-                f"{path}.choices must be a list containing at least two values"
-            )
-        return
 
-    allowed = {SPACE_MARKER, "lower", "upper", "default"}
-    if space_type == "real":
-        allowed.add("log")
+def _check_unexpected_keys(descriptor: dict[str, Any], *, path: str, allowed: set[str]) -> None:
     unexpected = sorted(set(descriptor) - allowed)
     if unexpected:
         raise SearchSpaceDescriptorError(f"{path} contains unsupported keys: {unexpected}")
 
+
+def _validate_categorical(descriptor: dict[str, Any], *, path: str) -> None:
+    unexpected = sorted(set(descriptor) - {SPACE_MARKER, "choices"})
+    if unexpected:
+        raise SearchSpaceDescriptorError(f"{path} contains unsupported keys: {unexpected}")
+    choices = descriptor.get("choices")
+    if not isinstance(choices, list) or len(choices) < 2:
+        raise SearchSpaceDescriptorError(
+            f"{path}.choices must be a list containing at least two values"
+        )
+
+
+def _validate_numeric_bounds(
+    descriptor: dict[str, Any], *, path: str, space_type: Any
+) -> tuple[Any, Any]:
     lower = descriptor.get("lower")
     upper = descriptor.get("upper")
     if space_type == "int":
@@ -77,8 +80,10 @@ def _validate_descriptor(descriptor: dict[str, Any], *, path: str) -> None:
             raise SearchSpaceDescriptorError(f"{path}.upper must be numeric")
         if "log" in descriptor and not isinstance(descriptor["log"], bool):
             raise SearchSpaceDescriptorError(f"{path}.log must be boolean")
-    if lower >= upper:
-        raise SearchSpaceDescriptorError(f"{path}.lower must be smaller than upper")
+    return lower, upper
+
+
+def _validate_default(descriptor: dict[str, Any], *, path: str, lower: Any, upper: Any) -> None:
     if "default" in descriptor:
         default = descriptor["default"]
         if not isinstance(default, (int, float)) or isinstance(default, bool):
@@ -87,6 +92,21 @@ def _validate_descriptor(descriptor: dict[str, Any], *, path: str) -> None:
             raise SearchSpaceDescriptorError(
                 f"{path}.default must be within the inclusive lower/upper bounds"
             )
+
+
+def _validate_descriptor(descriptor: dict[str, Any], *, path: str) -> None:
+    space_type = _check_space_type(descriptor, path=path)
+    if space_type == "categorical":
+        _validate_categorical(descriptor, path=path)
+        return
+    allowed = {SPACE_MARKER, "lower", "upper", "default"}
+    if space_type == "real":
+        allowed.add("log")
+    _check_unexpected_keys(descriptor, path=path, allowed=allowed)
+    lower, upper = _validate_numeric_bounds(descriptor, path=path, space_type=space_type)
+    if lower >= upper:
+        raise SearchSpaceDescriptorError(f"{path}.lower must be smaller than upper")
+    _validate_default(descriptor, path=path, lower=lower, upper=upper)
 
 
 def materialize_search_spaces(value: Any, *, space_module: Any) -> Any:
