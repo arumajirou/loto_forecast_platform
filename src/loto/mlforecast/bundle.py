@@ -347,6 +347,48 @@ def _read_sidecar(path: Path, *, expected_filename: str) -> str:
     return _validate_digest(digest, label=expected_filename)
 
 
+def _validate_archive_entry_count(infos: list[zipfile.ZipInfo], max_files: int) -> None:
+    if not infos or len(infos) > max_files:
+        raise RuntimeError(f"invalid bundle entry count: observed={len(infos)}, max={max_files}")
+
+
+def _validate_archive_crc(archive: zipfile.ZipFile) -> None:
+    if archive.testzip() is not None:
+        raise RuntimeError("bundle ZIP CRC verification failed")
+
+
+def _validate_archive_entry(
+    info: zipfile.ZipInfo, files: dict[str, zipfile.ZipInfo]
+) -> tuple[str, str]:
+    name = info.filename
+    if name.endswith("/") or info.is_dir():
+        raise RuntimeError(f"bundle must not contain directory entries: {name!r}")
+    relative = _safe_relative_path(name)
+    if len(relative.parts) < 2:
+        raise RuntimeError(f"bundle entry lacks run-id prefix: {name!r}")
+    canonical = relative.as_posix()
+    if canonical in files:
+        raise RuntimeError(f"duplicate bundle entry: {canonical}")
+    mode = (info.external_attr >> 16) & 0xFFFF
+    file_type = stat.S_IFMT(mode)
+    if file_type not in {0, stat.S_IFREG}:
+        raise RuntimeError(f"bundle contains a non-regular entry: {canonical}")
+    if info.flag_bits & 0x1:
+        raise RuntimeError(f"bundle contains an encrypted entry: {canonical}")
+    if info.file_size < 0:
+        raise RuntimeError(f"bundle entry has invalid size: {canonical}")
+    return canonical, relative.parts[0]
+
+
+def _validate_single_archive_root(roots: set[str]) -> str:
+    if len(roots) != 1:
+        raise RuntimeError(f"bundle must contain exactly one run-id root: {sorted(roots)}")
+    run_id = next(iter(roots))
+    if RUN_ID_PATTERN.fullmatch(run_id) is None:
+        raise RuntimeError(f"invalid bundle run-id root: {run_id!r}")
+    return run_id
+
+
 def _archive_file_map(
     archive: zipfile.ZipFile,
     *,
@@ -354,33 +396,15 @@ def _archive_file_map(
     max_uncompressed_bytes: int,
 ) -> tuple[str, dict[str, zipfile.ZipInfo], int]:
     infos = archive.infolist()
-    if not infos or len(infos) > max_files:
-        raise RuntimeError(f"invalid bundle entry count: observed={len(infos)}, max={max_files}")
-    if archive.testzip() is not None:
-        raise RuntimeError("bundle ZIP CRC verification failed")
+    _validate_archive_entry_count(infos, max_files)
+    _validate_archive_crc(archive)
 
     files: dict[str, zipfile.ZipInfo] = {}
     roots: set[str] = set()
     total_uncompressed = 0
     for info in infos:
-        name = info.filename
-        if name.endswith("/") or info.is_dir():
-            raise RuntimeError(f"bundle must not contain directory entries: {name!r}")
-        relative = _safe_relative_path(name)
-        if len(relative.parts) < 2:
-            raise RuntimeError(f"bundle entry lacks run-id prefix: {name!r}")
-        roots.add(relative.parts[0])
-        canonical = relative.as_posix()
-        if canonical in files:
-            raise RuntimeError(f"duplicate bundle entry: {canonical}")
-        mode = (info.external_attr >> 16) & 0xFFFF
-        file_type = stat.S_IFMT(mode)
-        if file_type not in {0, stat.S_IFREG}:
-            raise RuntimeError(f"bundle contains a non-regular entry: {canonical}")
-        if info.flag_bits & 0x1:
-            raise RuntimeError(f"bundle contains an encrypted entry: {canonical}")
-        if info.file_size < 0:
-            raise RuntimeError(f"bundle entry has invalid size: {canonical}")
+        canonical, root = _validate_archive_entry(info, files)
+        roots.add(root)
         total_uncompressed += info.file_size
         if total_uncompressed > max_uncompressed_bytes:
             raise RuntimeError(
@@ -389,12 +413,177 @@ def _archive_file_map(
             )
         files[canonical] = info
 
-    if len(roots) != 1:
-        raise RuntimeError(f"bundle must contain exactly one run-id root: {sorted(roots)}")
-    run_id = next(iter(roots))
-    if RUN_ID_PATTERN.fullmatch(run_id) is None:
-        raise RuntimeError(f"invalid bundle run-id root: {run_id!r}")
-    return run_id, files, total_uncompressed
+    return _validate_single_archive_root(roots), files, total_uncompressed
+
+
+def _resolve_bundle_zip(zip_path: Path) -> Path:
+    raw_zip_path = zip_path.absolute()
+    if raw_zip_path.is_symlink() or not raw_zip_path.is_file():
+        raise FileNotFoundError(f"bundle ZIP is not a regular file: {raw_zip_path}")
+    return raw_zip_path.resolve(strict=True)
+
+
+def _verify_bundle_sidecar(zip_path: Path, sha256_path: Path | None, digest: str) -> None:
+    if sha256_path is None:
+        return
+    raw_sidecar = sha256_path.absolute()
+    if raw_sidecar.is_symlink() or not raw_sidecar.is_file():
+        raise FileNotFoundError(f"bundle SHA-256 sidecar is not a regular file: {raw_sidecar}")
+    expected_digest = _read_sidecar(
+        raw_sidecar.resolve(strict=True), expected_filename=zip_path.name
+    )
+    if digest != expected_digest:
+        raise RuntimeError(
+            f"bundle ZIP SHA-256 mismatch: expected={expected_digest}, actual={digest}"
+        )
+
+
+def _open_bundle_archive(zip_path: Path) -> zipfile.ZipFile:
+    try:
+        return zipfile.ZipFile(zip_path)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise RuntimeError(f"invalid bundle ZIP: {zip_path}") from exc
+
+
+def _require_bundle_entries(prefix: str, files: dict[str, zipfile.ZipInfo]) -> None:
+    required_names = {
+        f"{prefix}BUNDLE_VERIFICATION.json",
+        f"{prefix}RUNTIME_CERTIFICATION.json",
+        f"{prefix}ARTIFACT_MANIFEST.json",
+        f"{prefix}SHA256SUMS",
+    }
+    missing_required = sorted(required_names - set(files))
+    if missing_required:
+        raise RuntimeError(f"bundle is missing required entries: {missing_required}")
+
+
+def _load_bundle_payloads(
+    archive: zipfile.ZipFile,
+    files: dict[str, zipfile.ZipInfo],
+    prefix: str,
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]], dict[str, str], bytes, bytes]:
+    bundle_report_bytes = archive.read(files[f"{prefix}BUNDLE_VERIFICATION.json"])
+    runtime_report_bytes = archive.read(files[f"{prefix}RUNTIME_CERTIFICATION.json"])
+    manifest_bytes = archive.read(files[f"{prefix}ARTIFACT_MANIFEST.json"])
+    sums_bytes = archive.read(files[f"{prefix}SHA256SUMS"])
+    bundle_report = _load_json_bytes(bundle_report_bytes, label="BUNDLE_VERIFICATION.json")
+    runtime_report = _load_json_bytes(runtime_report_bytes, label="RUNTIME_CERTIFICATION.json")
+    manifest_records = _parse_manifest_payload(
+        _load_json_bytes(manifest_bytes, label="ARTIFACT_MANIFEST.json")
+    )
+    try:
+        sums_text = sums_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise RuntimeError("SHA256SUMS must be valid UTF-8") from exc
+    sums_records = _parse_sha256sums_text(sums_text)
+    return bundle_report, runtime_report, manifest_records, sums_records, manifest_bytes, sums_bytes
+
+
+def _validate_bundle_report(
+    bundle_report: dict[str, Any],
+    runtime_report: dict[str, Any],
+    run_id: str,
+    manifest_bytes: bytes,
+    sums_bytes: bytes,
+) -> str:
+    if bundle_report.get("bundle_format") != BUNDLE_FORMAT:
+        raise RuntimeError(f"unsupported bundle format: {bundle_report.get('bundle_format')!r}")
+    if bundle_report.get("run_id") != run_id:
+        raise RuntimeError("bundle report run_id mismatch")
+    source_status = _validate_terminal_report(runtime_report, expected_run_id=run_id)
+    if bundle_report.get("source_status") != source_status:
+        raise RuntimeError("bundle source status disagrees with runtime report")
+    if bundle_report.get("source_manifest_sha256") != sha256_bytes(manifest_bytes):
+        raise RuntimeError("bundle source manifest digest mismatch")
+    if bundle_report.get("source_sha256sums_sha256") != sha256_bytes(sums_bytes):
+        raise RuntimeError("bundle source SHA256SUMS digest mismatch")
+    return source_status
+
+
+def _validate_bundle_sums_and_file_set(
+    sums_records: dict[str, str],
+    manifest_records: list[dict[str, Any]],
+    prefix: str,
+    files: dict[str, zipfile.ZipInfo],
+) -> dict[str, str]:
+    expected_sums = {str(record["path"]): str(record["sha256"]) for record in manifest_records}
+    if sums_records != expected_sums:
+        raise RuntimeError("bundled SHA256SUMS does not exactly match bundled manifest")
+    expected_names = {f"{prefix}{record['path']}" for record in manifest_records} | {
+        f"{prefix}ARTIFACT_MANIFEST.json",
+        f"{prefix}SHA256SUMS",
+        f"{prefix}BUNDLE_VERIFICATION.json",
+    }
+    if set(files) != expected_names:
+        extra = sorted(set(files) - expected_names)
+        missing = sorted(expected_names - set(files))
+        raise RuntimeError(
+            f"bundle file set differs from manifest contract: extra={extra}, missing={missing}"
+        )
+    return expected_sums
+
+
+def _validate_bundle_source_file_count(
+    bundle_report: dict[str, Any], manifest_records: list[dict[str, Any]]
+) -> None:
+    source_file_count = bundle_report.get("source_file_count")
+    expected_source_file_count = len(manifest_records) + 2
+    if (
+        not isinstance(source_file_count, int)
+        or isinstance(source_file_count, bool)
+        or source_file_count != expected_source_file_count
+    ):
+        raise RuntimeError(
+            "bundle source file count mismatch: "
+            f"report={source_file_count!r}, expected={expected_source_file_count}"
+        )
+
+
+def _verify_bundled_manifest_artifacts(
+    archive: zipfile.ZipFile,
+    files: dict[str, zipfile.ZipInfo],
+    prefix: str,
+    manifest_records: list[dict[str, Any]],
+) -> None:
+    for record in manifest_records:
+        name = f"{prefix}{record['path']}"
+        payload = archive.read(files[name])
+        if len(payload) != record["size_bytes"]:
+            raise RuntimeError(f"bundled artifact size mismatch: {record['path']}")
+        actual_digest = sha256_bytes(payload)
+        if actual_digest != record["sha256"]:
+            raise RuntimeError(f"bundled artifact SHA-256 mismatch: {record['path']}")
+
+
+def _write_bundle_verification_report(
+    report_path: Path | None,
+    run_id: str,
+    source_status: str,
+    zip_path: Path,
+    digest: str,
+    file_count: int,
+    uncompressed_bytes: int,
+) -> Path | None:
+    if report_path is None:
+        return None
+    result_report_path = report_path.absolute()
+    if result_report_path.exists():
+        raise FileExistsError(f"bundle verification report already exists: {result_report_path}")
+    verification_report = {
+        "status": "BUNDLE_VERIFIED",
+        "verified_at": datetime.now(UTC).isoformat(),
+        "run_id": run_id,
+        "source_status": source_status,
+        "zip_path": str(zip_path),
+        "zip_sha256": digest,
+        "file_count": file_count,
+        "uncompressed_bytes": uncompressed_bytes,
+    }
+    atomic_write_text(
+        result_report_path,
+        json.dumps(verification_report, indent=2, sort_keys=True) + "\n",
+    )
+    return result_report_path
 
 
 def verify_bundle_archive(
@@ -405,28 +594,10 @@ def verify_bundle_archive(
     max_files: int = DEFAULT_MAX_FILES,
     max_uncompressed_bytes: int = DEFAULT_MAX_UNCOMPRESSED_BYTES,
 ) -> BundleVerificationResult:
-    raw_zip_path = zip_path.absolute()
-    if raw_zip_path.is_symlink() or not raw_zip_path.is_file():
-        raise FileNotFoundError(f"bundle ZIP is not a regular file: {raw_zip_path}")
-    zip_path = raw_zip_path.resolve(strict=True)
+    zip_path = _resolve_bundle_zip(zip_path)
     digest = sha256_file(zip_path)
-    if sha256_path is not None:
-        raw_sidecar = sha256_path.absolute()
-        if raw_sidecar.is_symlink() or not raw_sidecar.is_file():
-            raise FileNotFoundError(f"bundle SHA-256 sidecar is not a regular file: {raw_sidecar}")
-        expected_digest = _read_sidecar(
-            raw_sidecar.resolve(strict=True), expected_filename=zip_path.name
-        )
-        if digest != expected_digest:
-            raise RuntimeError(
-                f"bundle ZIP SHA-256 mismatch: expected={expected_digest}, actual={digest}"
-            )
-
-    try:
-        archive = zipfile.ZipFile(zip_path)
-    except (OSError, zipfile.BadZipFile) as exc:
-        raise RuntimeError(f"invalid bundle ZIP: {zip_path}") from exc
-
+    _verify_bundle_sidecar(zip_path, sha256_path, digest)
+    archive = _open_bundle_archive(zip_path)
     with archive:
         run_id, files, total_uncompressed = _archive_file_map(
             archive,
@@ -434,105 +605,33 @@ def verify_bundle_archive(
             max_uncompressed_bytes=max_uncompressed_bytes,
         )
         prefix = f"{run_id}/"
-        required_names = {
-            f"{prefix}BUNDLE_VERIFICATION.json",
-            f"{prefix}RUNTIME_CERTIFICATION.json",
-            f"{prefix}ARTIFACT_MANIFEST.json",
-            f"{prefix}SHA256SUMS",
-        }
-        missing_required = sorted(required_names - set(files))
-        if missing_required:
-            raise RuntimeError(f"bundle is missing required entries: {missing_required}")
-
-        bundle_report_bytes = archive.read(files[f"{prefix}BUNDLE_VERIFICATION.json"])
-        runtime_report_bytes = archive.read(files[f"{prefix}RUNTIME_CERTIFICATION.json"])
-        manifest_bytes = archive.read(files[f"{prefix}ARTIFACT_MANIFEST.json"])
-        sums_bytes = archive.read(files[f"{prefix}SHA256SUMS"])
-
-        bundle_report = _load_json_bytes(bundle_report_bytes, label="BUNDLE_VERIFICATION.json")
-        runtime_report = _load_json_bytes(runtime_report_bytes, label="RUNTIME_CERTIFICATION.json")
-        manifest_records = _parse_manifest_payload(
-            _load_json_bytes(manifest_bytes, label="ARTIFACT_MANIFEST.json")
+        _require_bundle_entries(prefix, files)
+        (
+            bundle_report,
+            runtime_report,
+            manifest_records,
+            sums_records,
+            manifest_bytes,
+            sums_bytes,
+        ) = _load_bundle_payloads(archive, files, prefix)
+        source_status = _validate_bundle_report(
+            bundle_report, runtime_report, run_id, manifest_bytes, sums_bytes
         )
-        try:
-            sums_text = sums_bytes.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise RuntimeError("SHA256SUMS must be valid UTF-8") from exc
-        sums_records = _parse_sha256sums_text(sums_text)
-
-        if bundle_report.get("bundle_format") != BUNDLE_FORMAT:
-            raise RuntimeError(f"unsupported bundle format: {bundle_report.get('bundle_format')!r}")
-        if bundle_report.get("run_id") != run_id:
-            raise RuntimeError("bundle report run_id mismatch")
-        source_status = _validate_terminal_report(runtime_report, expected_run_id=run_id)
-        if bundle_report.get("source_status") != source_status:
-            raise RuntimeError("bundle source status disagrees with runtime report")
-        if bundle_report.get("source_manifest_sha256") != sha256_bytes(manifest_bytes):
-            raise RuntimeError("bundle source manifest digest mismatch")
-        if bundle_report.get("source_sha256sums_sha256") != sha256_bytes(sums_bytes):
-            raise RuntimeError("bundle source SHA256SUMS digest mismatch")
-
-        expected_sums = {str(record["path"]): str(record["sha256"]) for record in manifest_records}
-        if sums_records != expected_sums:
-            raise RuntimeError("bundled SHA256SUMS does not exactly match bundled manifest")
-
-        expected_names = {f"{prefix}{record['path']}" for record in manifest_records} | {
-            f"{prefix}ARTIFACT_MANIFEST.json",
-            f"{prefix}SHA256SUMS",
-            f"{prefix}BUNDLE_VERIFICATION.json",
-        }
-        if set(files) != expected_names:
-            extra = sorted(set(files) - expected_names)
-            missing = sorted(expected_names - set(files))
-            raise RuntimeError(
-                f"bundle file set differs from manifest contract: extra={extra}, missing={missing}"
-            )
-
-        source_file_count = bundle_report.get("source_file_count")
-        expected_source_file_count = len(manifest_records) + 2
-        if (
-            not isinstance(source_file_count, int)
-            or isinstance(source_file_count, bool)
-            or source_file_count != expected_source_file_count
-        ):
-            raise RuntimeError(
-                "bundle source file count mismatch: "
-                f"report={source_file_count!r}, expected={expected_source_file_count}"
-            )
-
-        for record in manifest_records:
-            name = f"{prefix}{record['path']}"
-            payload = archive.read(files[name])
-            if len(payload) != record["size_bytes"]:
-                raise RuntimeError(f"bundled artifact size mismatch: {record['path']}")
-            actual_digest = sha256_bytes(payload)
-            if actual_digest != record["sha256"]:
-                raise RuntimeError(f"bundled artifact SHA-256 mismatch: {record['path']}")
-
+        expected_sums = _validate_bundle_sums_and_file_set(
+            sums_records, manifest_records, prefix, files
+        )
+        _validate_bundle_source_file_count(bundle_report, manifest_records)
+        _verify_bundled_manifest_artifacts(archive, files, prefix, manifest_records)
         _validate_certified_artifacts(source_status, set(expected_sums))
-
-    result_report_path: Path | None = None
-    if report_path is not None:
-        result_report_path = report_path.absolute()
-        if result_report_path.exists():
-            raise FileExistsError(
-                f"bundle verification report already exists: {result_report_path}"
-            )
-        verification_report = {
-            "status": "BUNDLE_VERIFIED",
-            "verified_at": datetime.now(UTC).isoformat(),
-            "run_id": run_id,
-            "source_status": source_status,
-            "zip_path": str(zip_path),
-            "zip_sha256": digest,
-            "file_count": len(files),
-            "uncompressed_bytes": total_uncompressed,
-        }
-        atomic_write_text(
-            result_report_path,
-            json.dumps(verification_report, indent=2, sort_keys=True) + "\n",
-        )
-
+    result_report_path = _write_bundle_verification_report(
+        report_path,
+        run_id,
+        source_status,
+        zip_path,
+        digest,
+        len(files),
+        total_uncompressed,
+    )
     return BundleVerificationResult(
         run_id=run_id,
         source_status=source_status,

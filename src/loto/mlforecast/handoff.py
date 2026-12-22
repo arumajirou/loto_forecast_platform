@@ -136,37 +136,47 @@ def _tracked_scope_files(repo_root: Path) -> list[str]:
     return sorted(values)
 
 
-def _payload_files(
-    repo_root: Path,
-    *,
-    tracked_paths: list[str] | None = None,
-) -> list[tuple[str, Path]]:
-    docs_root = repo_root / "docs" / "mlforecast"
+def _check_required_documents(docs_root: Path) -> None:
     required_docs = REQUIRED_DOCUMENTS + REQUIRED_PROVENANCE_DOCUMENTS
     missing = [name for name in required_docs if not (docs_root / name).is_file()]
     if missing:
         raise RuntimeError(f"required handoff documents are missing: {missing}")
 
-    records: list[tuple[str, Path]] = []
-    top_level_docs = (
-        set(REQUIRED_DOCUMENTS) | set(REQUIRED_PROVENANCE_DOCUMENTS) | set(OPTIONAL_DOCUMENTS)
-    )
-    if tracked_paths is None:
-        for relative_dir in ("configs/mlforecast", "src/loto/mlforecast", "tests/mlforecast"):
-            records.extend(_iter_files(repo_root, relative_dir))
-        candidate_docs = [path for path in sorted(docs_root.rglob("*")) if path.is_file()]
-    else:
-        candidate_docs = []
-        for relative_value in tracked_paths:
-            relative = _safe_archive_path(relative_value)
-            source_path = repo_root.joinpath(*relative.parts)
-            if source_path.is_symlink() or not source_path.is_file():
-                raise RuntimeError(f"tracked handoff path is not a regular file: {relative_value}")
-            if relative_value.startswith("docs/mlforecast/"):
-                candidate_docs.append(source_path)
-            else:
-                records.append((relative_value, source_path))
 
+def _collect_untracked_records(
+    repo_root: Path, docs_root: Path
+) -> tuple[list[tuple[str, Path]], list[Path]]:
+    records: list[tuple[str, Path]] = []
+    for relative_dir in ("configs/mlforecast", "src/loto/mlforecast", "tests/mlforecast"):
+        records.extend(_iter_files(repo_root, relative_dir))
+    candidate_docs = [path for path in sorted(docs_root.rglob("*")) if path.is_file()]
+    return records, candidate_docs
+
+
+def _collect_tracked_records(
+    repo_root: Path, tracked_paths: list[str]
+) -> tuple[list[tuple[str, Path]], list[Path]]:
+    records: list[tuple[str, Path]] = []
+    candidate_docs: list[Path] = []
+    for relative_value in tracked_paths:
+        relative = _safe_archive_path(relative_value)
+        source_path = repo_root.joinpath(*relative.parts)
+        if source_path.is_symlink() or not source_path.is_file():
+            raise RuntimeError(f"tracked handoff path is not a regular file: {relative_value}")
+        if relative_value.startswith("docs/mlforecast/"):
+            candidate_docs.append(source_path)
+        else:
+            records.append((relative_value, source_path))
+    return records, candidate_docs
+
+
+def _append_candidate_docs(
+    records: list[tuple[str, Path]],
+    candidate_docs: list[Path],
+    repo_root: Path,
+    docs_root: Path,
+    top_level_docs: set[str],
+) -> None:
     for path in candidate_docs:
         if path.is_symlink():
             raise RuntimeError(f"handoff scope contains symlink: {path}")
@@ -177,18 +187,41 @@ def _payload_files(
         _safe_archive_path(archive_path)
         records.append((archive_path, path))
 
+
+def _append_shared_snapshots(records: list[tuple[str, Path]], repo_root: Path) -> None:
     for shared in ("pyproject.toml", "uv.lock"):
         path = repo_root / shared
         if not path.is_file():
             raise FileNotFoundError(f"shared environment snapshot missing: {shared}")
         records.append((f"repository/{shared}", path))
 
+
+def _deduplicate_records(records: list[tuple[str, Path]]) -> list[tuple[str, Path]]:
     deduplicated: dict[str, Path] = {}
     for archive_path, source_path in records:
         if archive_path in deduplicated:
             raise RuntimeError(f"duplicate handoff archive path: {archive_path}")
         deduplicated[archive_path] = source_path
     return sorted(deduplicated.items())
+
+
+def _payload_files(
+    repo_root: Path,
+    *,
+    tracked_paths: list[str] | None = None,
+) -> list[tuple[str, Path]]:
+    docs_root = repo_root / "docs" / "mlforecast"
+    _check_required_documents(docs_root)
+    top_level_docs = (
+        set(REQUIRED_DOCUMENTS) | set(REQUIRED_PROVENANCE_DOCUMENTS) | set(OPTIONAL_DOCUMENTS)
+    )
+    if tracked_paths is None:
+        records, candidate_docs = _collect_untracked_records(repo_root, docs_root)
+    else:
+        records, candidate_docs = _collect_tracked_records(repo_root, tracked_paths)
+    _append_candidate_docs(records, candidate_docs, repo_root, docs_root, top_level_docs)
+    _append_shared_snapshots(records, repo_root)
+    return _deduplicate_records(records)
 
 
 def _canonical_json(payload: dict[str, Any]) -> bytes:
@@ -332,9 +365,7 @@ def build_handoff_bundle(
     )
 
 
-def verify_handoff_bundle(zip_path: Path, sha256_path: Path) -> dict[str, Any]:
-    zip_path = zip_path.resolve()
-    sha256_path = sha256_path.resolve()
+def _verify_sidecar(zip_path: Path, sha256_path: Path) -> str:
     expected_line = sha256_path.read_text(encoding="utf-8").strip()
     expected_digest, separator, expected_name = expected_line.partition("  ")
     if separator != "  " or expected_name != zip_path.name:
@@ -342,58 +373,81 @@ def verify_handoff_bundle(zip_path: Path, sha256_path: Path) -> dict[str, Any]:
     actual_digest = sha256_file(zip_path)
     if actual_digest != expected_digest:
         raise RuntimeError("handoff ZIP SHA-256 mismatch")
+    return actual_digest
+
+
+def _check_zip_members(infos: list[zipfile.ZipInfo]) -> list[str]:
+    names = [info.filename for info in infos]
+    if names != sorted(names) or len(names) != len(set(names)):
+        raise RuntimeError("handoff ZIP entries must be unique and sorted")
+    for info in infos:
+        _safe_archive_path(info.filename)
+        mode = info.external_attr >> 16
+        if info.is_dir() or stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+            raise RuntimeError(f"unsafe handoff ZIP member: {info.filename}")
+        if info.flag_bits & 0x1:
+            raise RuntimeError(f"encrypted handoff ZIP member: {info.filename}")
+        if info.date_time != FIXED_ZIP_DATETIME:
+            raise RuntimeError(f"non-deterministic ZIP timestamp: {info.filename}")
+    return names
+
+
+def _check_required_names(names: list[str]) -> None:
+    required_names = (
+        set(REQUIRED_DOCUMENTS)
+        | set(REQUIRED_PROVENANCE_DOCUMENTS)
+        | {
+            "ARTIFACT_MANIFEST.json",
+            "SHA256SUMS",
+            "SOURCE_PROVENANCE.json",
+            "VERSION",
+        }
+    )
+    missing = sorted(required_names - set(names))
+    if missing:
+        raise RuntimeError(f"handoff ZIP missing required artifacts: {missing}")
+
+
+def _verify_manifest(archive: zipfile.ZipFile) -> dict[str, str]:
+    manifest = json.loads(archive.read("ARTIFACT_MANIFEST.json"))
+    records = manifest.get("artifacts")
+    if not isinstance(records, list):
+        raise RuntimeError("invalid handoff artifact manifest")
+    expected: dict[str, str] = {}
+    for record in records:
+        name = record.get("path")
+        size = record.get("size_bytes")
+        digest = record.get("sha256")
+        if not isinstance(name, str) or name in expected:
+            raise RuntimeError("invalid or duplicate handoff manifest path")
+        payload = archive.read(name)
+        if len(payload) != size or sha256_bytes(payload) != digest:
+            raise RuntimeError(f"handoff manifest verification failed: {name}")
+        expected[name] = digest
+    return expected
+
+
+def _verify_sha256_sums(archive: zipfile.ZipFile, expected: dict[str, str]) -> None:
+    sums: dict[str, str] = {}
+    for line in archive.read("SHA256SUMS").decode("utf-8").splitlines():
+        digest, separator, name = line.partition("  ")
+        if separator != "  " or name in sums:
+            raise RuntimeError("invalid handoff SHA256SUMS")
+        sums[name] = digest
+    if sums != expected:
+        raise RuntimeError("handoff SHA256SUMS does not match manifest")
+
+
+def verify_handoff_bundle(zip_path: Path, sha256_path: Path) -> dict[str, Any]:
+    zip_path = zip_path.resolve()
+    sha256_path = sha256_path.resolve()
+    actual_digest = _verify_sidecar(zip_path, sha256_path)
 
     with zipfile.ZipFile(zip_path) as archive:
-        infos = archive.infolist()
-        names = [info.filename for info in infos]
-        if names != sorted(names) or len(names) != len(set(names)):
-            raise RuntimeError("handoff ZIP entries must be unique and sorted")
-        for info in infos:
-            _safe_archive_path(info.filename)
-            mode = info.external_attr >> 16
-            if info.is_dir() or stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
-                raise RuntimeError(f"unsafe handoff ZIP member: {info.filename}")
-            if info.flag_bits & 0x1:
-                raise RuntimeError(f"encrypted handoff ZIP member: {info.filename}")
-            if info.date_time != FIXED_ZIP_DATETIME:
-                raise RuntimeError(f"non-deterministic ZIP timestamp: {info.filename}")
-        required_names = (
-            set(REQUIRED_DOCUMENTS)
-            | set(REQUIRED_PROVENANCE_DOCUMENTS)
-            | {
-                "ARTIFACT_MANIFEST.json",
-                "SHA256SUMS",
-                "SOURCE_PROVENANCE.json",
-                "VERSION",
-            }
-        )
-        missing = sorted(required_names - set(names))
-        if missing:
-            raise RuntimeError(f"handoff ZIP missing required artifacts: {missing}")
-
-        manifest = json.loads(archive.read("ARTIFACT_MANIFEST.json"))
-        records = manifest.get("artifacts")
-        if not isinstance(records, list):
-            raise RuntimeError("invalid handoff artifact manifest")
-        expected: dict[str, str] = {}
-        for record in records:
-            name = record.get("path")
-            size = record.get("size_bytes")
-            digest = record.get("sha256")
-            if not isinstance(name, str) or name in expected:
-                raise RuntimeError("invalid or duplicate handoff manifest path")
-            payload = archive.read(name)
-            if len(payload) != size or sha256_bytes(payload) != digest:
-                raise RuntimeError(f"handoff manifest verification failed: {name}")
-            expected[name] = digest
-        sums: dict[str, str] = {}
-        for line in archive.read("SHA256SUMS").decode("utf-8").splitlines():
-            digest, separator, name = line.partition("  ")
-            if separator != "  " or name in sums:
-                raise RuntimeError("invalid handoff SHA256SUMS")
-            sums[name] = digest
-        if sums != expected:
-            raise RuntimeError("handoff SHA256SUMS does not match manifest")
+        names = _check_zip_members(archive.infolist())
+        _check_required_names(names)
+        expected = _verify_manifest(archive)
+        _verify_sha256_sums(archive, expected)
         provenance = json.loads(archive.read("SOURCE_PROVENANCE.json"))
     return {
         "status": "HANDOFF_VERIFIED",

@@ -75,29 +75,37 @@ def _runtime_value(log: Path, key: str) -> Path:
     raise RuntimeError(f"runtime log does not contain {key}")
 
 
-def _copy_runtime(run_dir: Path, source_status: str) -> list[Path]:
+def _find_runtime_log(run_dir: Path, source_status: str) -> Path | None:
     logs = list((run_dir / "logs").glob("*-installed-runtime.log"))
     if len(logs) != 1:
         if source_status == "FINAL_VERIFICATION_PASSED":
             raise RuntimeError("passed final run lacks one installed-runtime log")
-        return []
-    log = logs[0]
-    keys = ("BUNDLE", "BUNDLE_SHA256", "BUNDLE_VERIFICATION_REPORT")
+        return None
+    return logs[0]
+
+
+def _runtime_announced(log: Path, keys: tuple[str, ...], source_status: str) -> bool:
     announced = all(f"{key}=" in log.read_text(encoding="utf-8") for key in keys)
     if not announced:
         if source_status == "FINAL_VERIFICATION_PASSED":
             raise RuntimeError("passed runtime log lacks portable evidence paths")
-        return []
-    sources = [_runtime_value(log, key) for key in keys]
-    target = run_dir / "runtime"
+        return False
+    return True
+
+
+def _copy_runtime_sources(sources: list[Path], target: Path) -> list[Path]:
     target.mkdir(exist_ok=True)
-    copied = []
+    copied: list[Path] = []
     for source in sources:
         destination = target / source.name
         if destination.exists():
             raise FileExistsError(f"runtime evidence already exists: {destination}")
         shutil.copy2(source, destination)
         copied.append(destination)
+    return copied
+
+
+def _verify_runtime_report(copied: list[Path], source_status: str) -> None:
     runtime_zip = next(path for path in copied if path.name.endswith(".zip"))
     _sidecar(runtime_zip)
     report = next(path for path in copied if path.name.endswith(".verification.json"))
@@ -109,6 +117,18 @@ def _copy_runtime(run_dir: Path, source_status: str) -> list[Path]:
             raise RuntimeError("passed final run runtime source is not RUNTIME_CERTIFIED")
     if payload.get("zip_sha256") != sha256_file(runtime_zip):
         raise RuntimeError("runtime verification report ZIP digest mismatch")
+
+
+def _copy_runtime(run_dir: Path, source_status: str) -> list[Path]:
+    log = _find_runtime_log(run_dir, source_status)
+    if log is None:
+        return []
+    keys = ("BUNDLE", "BUNDLE_SHA256", "BUNDLE_VERIFICATION_REPORT")
+    if not _runtime_announced(log, keys, source_status):
+        return []
+    sources = [_runtime_value(log, key) for key in keys]
+    copied = _copy_runtime_sources(sources, run_dir / "runtime")
+    _verify_runtime_report(copied, source_status)
     return copied
 
 
