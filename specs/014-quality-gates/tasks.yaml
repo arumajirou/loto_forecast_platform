@@ -35,9 +35,10 @@ tasks:
     evidence: "GREEN 2026-12-22: uv run pytest -q tests/sdd/test_ledger.py exit 0, 46 passed, 0 repairs; ruff check/format and mypy pass; test_hash unchanged; implemented by Claude, not the local LLM; independent Judge not yet run"
   - id: T-1405
     title: Wire trace checker into CI for specs/006 and 014; add scripts/sdd to mypy scope
-    owner: claude
+    owner: local-llm
     status: PROPOSED
-    depends_on: [T-1403, T-1404]
+    depends_on: [T-1403, T-1404, T-1408]
+    card: tasks/T-1405.md
   - id: T-1406
     title: Judge-separation rule in skills and implementation plan
     owner: claude
@@ -49,3 +50,12 @@ tasks:
     owner: claude-reviewer
     status: PROPOSED
     depends_on: [T-1405]
+  - id: T-1408
+    title: Failing tests for the CI trace gate (RED)
+    owner: claude
+    status: EXECUTED
+    depends_on: []
+    paths: [tests/sdd/test_ci_trace_gate.py]
+    test_hash:
+      tests/sdd/test_ci_trace_gate.py: sha256:8e788e44ab821d73caf8d04152d3af7d529ad81861ea6283ed3679d274855449
+    evidence: "RED 2026-12-22: 3 failed; scratch reference change passed 3/3, discarded"

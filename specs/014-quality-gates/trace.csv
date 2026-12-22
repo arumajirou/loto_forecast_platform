@@ -36,3 +36,6 @@ REQ-012,test_check_verified_needs_independent_review,T-1404
 REQ-013,test_main_validate,T-1404
 REQ-013,test_main_append,T-1404
 REQ-014,test_real_spec_006_is_consistent,T-1403
+REQ-015,test_ci_runs_trace_checker_on_specs_006_and_014,T-1405
+REQ-015,test_trace_gate_runs_between_mypy_and_pytest,T-1405
+REQ-015,test_mypy_scope_includes_sdd_scripts,T-1405

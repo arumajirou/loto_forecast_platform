@@ -26,6 +26,7 @@ no single evidence ledger.
 | REQ-012 | `check_verified(entries, task_id)` SHALL be true only when a VERIFIED review or judge line by an actor different from the implementer exists for that task. | test_check_verified_needs_independent_review |
 | REQ-013 | THE ledger CLI SHALL provide `validate PATH` and `append PATH --json STR` with exit 0 on success and 1 on any invalid line. | test_main_validate, test_main_append |
 | REQ-014 | Spec 006 SHALL pass the trace checker. | test_real_spec_006_is_consistent |
+| REQ-015 | THE CI workflow SHALL run the trace checker on specs 006 and 014 after the scoped mypy step and before pytest, and the mypy scope SHALL include `scripts/sdd/check_spec_trace.py` and `scripts/sdd/ledger.py`. | test_ci_runs_trace_checker_on_specs_006_and_014, test_trace_gate_runs_between_mypy_and_pytest, test_mypy_scope_includes_sdd_scripts |
 
 ## Non-functional
 - No new runtime dependency in `pyproject.toml` / `uv.lock`; CI tools run through pinned `uvx`.
