@@ -27,6 +27,10 @@ the program-specific part. Nothing here replaces `AGENTS.md` or `docs/unified-pl
 Supporting audit: [methodology-gap-audit.md](methodology-gap-audit.md) (which development methods are
 implemented, partial or missing, with proposed additions G-1..G-5).
 
+Planning records (background, not a source of truth):
+[research-integration-plan.md](../planning/research-integration-plan.md) and
+[requirements-questionnaire.md](../planning/requirements-questionnaire.md) (Q1..Q48 with decisions).
+
 ## 2. Reading order
 
 - Owner (approval): charter → requirements → schedule → risks → gap audit.
