@@ -2,16 +2,19 @@
 
 ```
 .github/mutation-scope.txt     NEW (T-1501)  "<module path> <test path> [<test path>...]" per line
-scripts/sdd/run_mutation.sh    NEW (T-1501)  reads scope, runs mutmut per module in a temp mutants_dir,
-                                             prints killed/survived/timeout/score, exit 0 even when mutants survive
+scripts/sdd/run_mutation.py    NEW (T-1501)  reads the scope, runs mutmut per module in a temporary copy,
+                                             prints one JSON line per module, exit 0 even when mutants survive
 ```
-mutmut 3.x config keys used (pyproject `[tool.mutmut]` equivalents passed per run): `source_paths`,
-`pytest_add_cli_args_test_selection`, `mutants_dir`, `max_stack_depth=8`.
+The runner is Python instead of the shell script first planned, so unit tests can cover it without mutmut.
+
+mutmut 3.10.0 reads `setup.cfg` when `pyproject.toml` has no `[tool.mutmut]` table, so the runner writes
+`setup.cfg` into the temporary copy only. Keys: `source_paths`, `only_mutate`,
+`pytest_add_cli_args_test_selection`, `max_stack_depth=8`. `mutmut export-cicd-stats` writes
+`mutants/mutmut-cicd-stats.json` with killed, survived, total, no_tests, skipped, suspicious, timeout, segfault.
+
+score = (killed + timeout) / (total - skipped). Mutants without tests count against the score.
+
 Ledger line: kind `evaluation`, task_id of the module's implementation task, metrics as in REQ-003.
 
 ## Tasks
-| Task | Owner | Status |
-|---|---|---|
-| T-1501 scope file + run script, smoke on an existing small module | claude | PROPOSED (after T-0604 GREEN) |
-| T-1502 first real run on chronos3.py, ledger line | claude | PROPOSED |
-| T-1503 add mutation run to the weekly report template | claude | PROPOSED |
+Status lives in `tasks.yaml`. T-1500 RED tests → T-1501 runner → T-1502 first real run → T-1503 report table.
