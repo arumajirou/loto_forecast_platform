@@ -155,16 +155,28 @@ class _Recorder:
         except Exception as exc:
             self.callback_error = f"{type(exc).__name__}: {exc}"
 
-    def result(self) -> TrainingWorkerEvidence:
-        device_cuda = _cuda_device(self.runtime)
-        vram_positive = _positive_vram(self.runtime)
-        worker_pid = os.getpid()
-        runtime_pid_match = self.runtime.get("pid") == worker_pid
-        gpu_pid_match = self.gpu_process.get("pid") == worker_pid
-        gpu_pid_verified = bool(self.gpu_process.get("gpu_pid_verified") is True and gpu_pid_match)
+    @staticmethod
+    def _result_flags(
+        runtime: dict[str, Any], gpu_process: dict[str, Any], worker_pid: int
+    ) -> tuple[bool, bool, bool, bool, bool, bool]:
+        device_cuda = _cuda_device(runtime)
+        vram_positive = _positive_vram(runtime)
+        runtime_pid_match = runtime.get("pid") == worker_pid
+        gpu_pid_match = gpu_process.get("pid") == worker_pid
+        gpu_pid_verified = bool(gpu_process.get("gpu_pid_verified") is True and gpu_pid_match)
         cuda_execution = bool(
             device_cuda and vram_positive and gpu_pid_verified and runtime_pid_match
         )
+        return (
+            device_cuda,
+            vram_positive,
+            runtime_pid_match,
+            gpu_pid_match,
+            gpu_pid_verified,
+            cuda_execution,
+        )
+
+    def _hook_failed_checks(self) -> list[str]:
         failed: list[str] = []
         if not self.observed_fit_start:
             failed.append("fit_start_hook")
@@ -174,11 +186,18 @@ class _Recorder:
             failed.append("train_batch_hook")
         if not self.observed_train_end:
             failed.append("train_end_hook")
-        if self.callback_error:
-            failed.append("callback_capture")
-        if not runtime_pid_match:
-            failed.append("runtime_worker_pid")
-        if self.require_gpu:
+        return failed
+
+    @staticmethod
+    def _gpu_failed_checks(
+        require_gpu: bool,
+        device_cuda: bool,
+        vram_positive: bool,
+        gpu_pid_match: bool,
+        gpu_pid_verified: bool,
+    ) -> list[str]:
+        failed: list[str] = []
+        if require_gpu:
             if not device_cuda:
                 failed.append("cuda_device")
             if not vram_positive:
@@ -187,6 +206,49 @@ class _Recorder:
                 failed.append("gpu_worker_pid")
             if not gpu_pid_verified:
                 failed.append("gpu_pid")
+        return failed
+
+    def _result_failed_checks(
+        self,
+        runtime_pid_match: bool,
+        device_cuda: bool,
+        vram_positive: bool,
+        gpu_pid_match: bool,
+        gpu_pid_verified: bool,
+    ) -> list[str]:
+        failed = self._hook_failed_checks()
+        if self.callback_error:
+            failed.append("callback_capture")
+        if not runtime_pid_match:
+            failed.append("runtime_worker_pid")
+        failed.extend(
+            self._gpu_failed_checks(
+                self.require_gpu,
+                device_cuda,
+                vram_positive,
+                gpu_pid_match,
+                gpu_pid_verified,
+            )
+        )
+        return failed
+
+    def result(self) -> TrainingWorkerEvidence:
+        worker_pid = os.getpid()
+        (
+            device_cuda,
+            vram_positive,
+            runtime_pid_match,
+            gpu_pid_match,
+            gpu_pid_verified,
+            cuda_execution,
+        ) = self._result_flags(self.runtime, self.gpu_process, worker_pid)
+        failed = self._result_failed_checks(
+            runtime_pid_match,
+            device_cuda,
+            vram_positive,
+            gpu_pid_match,
+            gpu_pid_verified,
+        )
         formal = not failed
         return TrainingWorkerEvidence(
             status="PASS" if formal else "FAIL",
