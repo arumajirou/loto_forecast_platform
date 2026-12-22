@@ -20,9 +20,10 @@ tasks:
   - id: T-0603
     title: Runner scripts/run_chronos_3_provider.py (GREEN for runner tests)
     owner: local-llm
-    status: PROPOSED
+    status: EXECUTED
     depends_on: [T-0601]
     card: tasks/T-0603.md
+    evidence: "uv run pytest -q tests/scripts/test_run_chronos_3_provider.py: 17 passed, 0 repairs; ruff check and ruff format --check pass"
   - id: T-0604
     title: Chronos3Provider (GREEN for provider tests)
     owner: local-llm
