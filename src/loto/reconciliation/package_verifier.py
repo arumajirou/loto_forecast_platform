@@ -166,13 +166,10 @@ def _verify_artifact_manifest(
         raise PackageVerificationError("ARTIFACT_MANIFEST coverage mismatch")
 
 
-def verify_package(
+def _verify_zip_sidecar(
     zip_path: Path,
-    *,
-    sidecar_path: Path | None = None,
-    expected_status: str = "VERIFIED",
-) -> dict[str, object]:
-    """Independently verify a transferred ZIP, sidecar, and every internal integrity layer."""
+    sidecar_path: Path | None,
+) -> tuple[Path, Path, str]:
     zip_path = _require_regular_file(zip_path, "ZIP")
     sidecar = sidecar_path or Path(f"{zip_path}.sha256")
     sidecar = _require_regular_file(sidecar, "ZIP sidecar")
@@ -184,7 +181,10 @@ def verify_package(
         raise PackageVerificationError(f"cannot read ZIP sidecar: {exc}") from exc
     if observed_sidecar != expected_sidecar:
         raise PackageVerificationError("ZIP sidecar mismatch")
+    return zip_path, sidecar, digest
 
+
+def _read_zip_members(zip_path: Path) -> tuple[str, dict[str, bytes], bytes]:
     try:
         with zipfile.ZipFile(zip_path) as archive:
             infos = archive.infolist()
@@ -206,18 +206,13 @@ def verify_package(
             manifest_bytes = archive.read(f"{run_id}/{PACKAGE_MANIFEST}")
     except (OSError, zipfile.BadZipFile, KeyError) as exc:
         raise PackageVerificationError(f"cannot read ZIP: {exc}") from exc
+    return run_id, members, manifest_bytes
 
-    package_manifest = _load_json_bytes(PACKAGE_MANIFEST, manifest_bytes)
-    if manifest_bytes != _canonical_json_bytes(package_manifest):
-        raise PackageVerificationError("PACKAGE_MANIFEST is not canonical")
-    if (
-        package_manifest.get("run_id") != run_id
-        or package_manifest.get("certification_status") != expected_status
-    ):
-        raise PackageVerificationError("package identity or certification status mismatch")
-    rows = package_manifest.get("files")
-    if not isinstance(rows, list) or len(rows) != len(REQUIRED_ARTIFACTS):
-        raise PackageVerificationError("PACKAGE_MANIFEST files must have exact coverage")
+
+def _verify_package_manifest_rows(
+    rows: list[Any],
+    members: dict[str, bytes],
+) -> set[str]:
     observed: set[str] = set()
     for row in rows:
         if not isinstance(row, dict):
@@ -229,17 +224,47 @@ def verify_package(
         data = members[name]
         if row.get("bytes") != len(data) or row.get("sha256") != _sha256_bytes(data):
             raise PackageVerificationError(f"PACKAGE_MANIFEST evidence mismatch: {name}")
+    return observed
+
+
+def _verify_package_manifest(
+    manifest_bytes: bytes,
+    run_id: str,
+    expected_status: str,
+    members: dict[str, bytes],
+) -> str:
+    package_manifest = _load_json_bytes(PACKAGE_MANIFEST, manifest_bytes)
+    if manifest_bytes != _canonical_json_bytes(package_manifest):
+        raise PackageVerificationError("PACKAGE_MANIFEST is not canonical")
+    if (
+        package_manifest.get("run_id") != run_id
+        or package_manifest.get("certification_status") != expected_status
+    ):
+        raise PackageVerificationError("package identity or certification status mismatch")
+    rows = package_manifest.get("files")
+    if not isinstance(rows, list) or len(rows) != len(REQUIRED_ARTIFACTS):
+        raise PackageVerificationError("PACKAGE_MANIFEST files must have exact coverage")
+    observed = _verify_package_manifest_rows(rows, members)
     if observed != set(REQUIRED_ARTIFACTS):
         raise PackageVerificationError("PACKAGE_MANIFEST coverage mismatch")
     content_set = _sha256_bytes(_canonical_json_bytes(rows))
     if package_manifest.get("content_set_sha256") != content_set:
         raise PackageVerificationError("package content-set SHA-256 mismatch")
+    return content_set
 
+
+def _verify_internal_checksums(members: dict[str, bytes]) -> None:
     checksums = _parse_internal_checksums(members["SHA256SUMS"])
     for name, expected_digest in checksums.items():
         if _sha256_bytes(members[name]) != expected_digest:
             raise PackageVerificationError(f"internal SHA256SUMS mismatch: {name}")
 
+
+def _verify_embedded_json_members(
+    run_id: str,
+    expected_status: str,
+    members: dict[str, bytes],
+) -> None:
     runtime = _load_json_bytes("RUNTIME_CERTIFICATION.json", members["RUNTIME_CERTIFICATION.json"])
     if runtime.get("run_id") != run_id or runtime.get("status") != expected_status:
         raise PackageVerificationError("runtime certification identity/status mismatch")
@@ -252,6 +277,20 @@ def verify_package(
         "ARTIFACT_MANIFEST.json", members["ARTIFACT_MANIFEST.json"]
     )
     _verify_artifact_manifest(artifact_manifest, run_id, members)
+
+
+def verify_package(
+    zip_path: Path,
+    *,
+    sidecar_path: Path | None = None,
+    expected_status: str = "VERIFIED",
+) -> dict[str, object]:
+    """Independently verify a transferred ZIP, sidecar, and every internal integrity layer."""
+    zip_path, sidecar, digest = _verify_zip_sidecar(zip_path, sidecar_path)
+    run_id, members, manifest_bytes = _read_zip_members(zip_path)
+    content_set = _verify_package_manifest(manifest_bytes, run_id, expected_status, members)
+    _verify_internal_checksums(members)
+    _verify_embedded_json_members(run_id, expected_status, members)
 
     return {
         "status": "VERIFIED",
