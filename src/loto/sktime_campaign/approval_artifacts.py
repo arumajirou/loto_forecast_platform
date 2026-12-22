@@ -238,20 +238,12 @@ def _verify_sha256sums(output_dir: Path) -> None:
         raise P7VerificationError("SHA256SUMS coverage mismatch")
 
 
-def verify_p7(
+def _verify_p7_static_artifacts(
     output_dir: Path,
     request: ApprovalAuthorizationRequest,
-    *,
-    issued_at_utc: str,
-    signature_verifier: SignatureVerifier,
-) -> dict[str, Any]:
-    expected = issue_registry_authorization(
-        request,
-        issued_at_utc=issued_at_utc,
-        signature_verifier=signature_verifier,
-    )
-    authorization = expected["authorization"]
-    verify_registry_authorization(authorization)
+    expected: dict[str, Any],
+    authorization: dict[str, Any],
+) -> None:
     if _load_json(output_dir / "REQUEST_METADATA.json") != _request_metadata(request):
         raise P7VerificationError("request metadata mismatch")
     if _load_json(output_dir / "P6_LINEAGE.json") != _p6_lineage(request):
@@ -269,6 +261,12 @@ def verify_p7(
     requirements = _transaction_requirements(authorization)
     if _load_json(output_dir / "REGISTRY_TRANSACTION_REQUIREMENTS.json") != (requirements):
         raise P7VerificationError("registry transaction requirements mismatch")
+
+
+def _verify_p7_response(
+    output_dir: Path,
+    authorization: dict[str, Any],
+) -> None:
     response = _load_json(output_dir / "response.json")
     if response.get("status") != "PASS":
         raise P7VerificationError("P7 response status mismatch")
@@ -284,8 +282,9 @@ def verify_p7(
         raise P7VerificationError("P7 enabled automatic retraining")
     if response.get("promotion_status") != "APPROVED_NOT_REGISTERED":
         raise P7VerificationError("P7 response promotion status mismatch")
-    _verify_manifest(output_dir)
-    _verify_sha256sums(output_dir)
+
+
+def _p7_certification_result(authorization: dict[str, Any]) -> dict[str, Any]:
     return {
         "schema_version": "1.0",
         "status": "PASS",
@@ -297,3 +296,24 @@ def verify_p7(
         "automatic_retraining": False,
         "promotion_status": "APPROVED_NOT_REGISTERED",
     }
+
+
+def verify_p7(
+    output_dir: Path,
+    request: ApprovalAuthorizationRequest,
+    *,
+    issued_at_utc: str,
+    signature_verifier: SignatureVerifier,
+) -> dict[str, Any]:
+    expected = issue_registry_authorization(
+        request,
+        issued_at_utc=issued_at_utc,
+        signature_verifier=signature_verifier,
+    )
+    authorization = expected["authorization"]
+    verify_registry_authorization(authorization)
+    _verify_p7_static_artifacts(output_dir, request, expected, authorization)
+    _verify_p7_response(output_dir, authorization)
+    _verify_manifest(output_dir)
+    _verify_sha256sums(output_dir)
+    return _p7_certification_result(authorization)

@@ -184,6 +184,55 @@ def _failure(
     return payload
 
 
+def _selected_instance_tags(tags: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        key: tags.get(key)
+        for key in (
+            "capability:missing_values",
+            "capability:pred_int",
+            "property:randomness",
+            "python_dependencies",
+            "requires-fh-in-fit",
+        )
+        if key in tags
+    }
+
+
+def _save_load_roundtrip(
+    forecaster: Any,
+    *,
+    model_id: SmokeModelId,
+    request: ProviderRequest,
+    output_dir: Path,
+    values_before: np.ndarray,
+    expected_index: list[int],
+) -> tuple[dict[str, Any], np.ndarray]:
+    model_base = output_dir / f"{model_id.value}_model"
+    archive_handle = forecaster.save(model_base)
+    close = getattr(archive_handle, "close", None)
+    if callable(close):
+        close()
+    model_archive = output_dir / f"{model_id.value}_model.zip"
+    if not model_archive.is_file() or model_archive.stat().st_size <= 0:
+        raise RuntimeError("save did not create a non-empty ZIP artifact")
+    loaded = type(forecaster).load_from_path(model_archive)
+    prediction_after = loaded.predict(fh=request.forecast_horizon)
+    values_after = _prediction_values(
+        prediction_after,
+        expected_index=expected_index,
+    )
+    if not np.array_equal(values_before, values_after):
+        raise RuntimeError("save/load/re-predict values changed")
+    save_load = {
+        "requested": True,
+        "status": "PASS",
+        "artifact": model_archive.name,
+        "artifact_sha256": _sha256(model_archive),
+        "exact_prediction_match": True,
+    }
+    return save_load, values_after
+
+
 def run_model_smoke(
     *,
     model_id: SmokeModelId,
@@ -302,30 +351,15 @@ def run_model_smoke(
     values_after = values_before.copy()
     if request.save_load:
         try:
-            model_base = output_dir / f"{model_id.value}_model"
-            archive_handle = forecaster.save(model_base)
-            close = getattr(archive_handle, "close", None)
-            if callable(close):
-                close()
-            model_archive = output_dir / f"{model_id.value}_model.zip"
-            if not model_archive.is_file() or model_archive.stat().st_size <= 0:
-                raise RuntimeError("save did not create a non-empty ZIP artifact")
-            loaded = type(forecaster).load_from_path(model_archive)
-            prediction_after = loaded.predict(fh=request.forecast_horizon)
-            values_after = _prediction_values(
-                prediction_after,
+            save_load, values_after = _save_load_roundtrip(
+                forecaster,
+                model_id=model_id,
+                request=request,
+                output_dir=output_dir,
+                values_before=values_before,
                 expected_index=expected_index,
             )
-            if not np.array_equal(values_before, values_after):
-                raise RuntimeError("save/load/re-predict values changed")
             phases["save_load_status"] = "PASS"
-            save_load = {
-                "requested": True,
-                "status": "PASS",
-                "artifact": model_archive.name,
-                "artifact_sha256": _sha256(model_archive),
-                "exact_prediction_match": True,
-            }
         except Exception as exc:
             phases["save_load_status"] = "FAILED"
             return _failure(
@@ -343,17 +377,7 @@ def run_model_smoke(
         phases["save_load_status"] = "NOT_REQUESTED"
 
     tags = forecaster.get_tags()
-    selected_tags = {
-        key: tags.get(key)
-        for key in (
-            "capability:missing_values",
-            "capability:pred_int",
-            "property:randomness",
-            "python_dependencies",
-            "requires-fh-in-fit",
-        )
-        if key in tags
-    }
+    selected_tags = _selected_instance_tags(tags)
 
     return {
         "model_id": model_id.value,

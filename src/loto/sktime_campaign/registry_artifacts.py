@@ -231,11 +231,9 @@ def _verify_sha(output_dir: Path) -> None:
         raise P8VerificationError("SHA256SUMS coverage mismatch")
 
 
-def verify_p8(
+def _load_p8_artifacts(
     output_dir: Path,
-    request: P8RegistryTransactionRequest,
-) -> dict[str, Any]:
-    output_dir = output_dir.resolve()
+) -> tuple[FileRegistryState, FileRegistryState, Any, Any, Any, Any, Any]:
     pre = FileRegistryState.model_validate(_load_json(output_dir / "PRE_REGISTRY_STATE.json"))
     post = FileRegistryState.model_validate(_load_json(output_dir / "POST_REGISTRY_STATE.json"))
     receipt = _load_json(output_dir / "TRANSACTION_RECEIPT.json")
@@ -243,6 +241,15 @@ def verify_p8(
     plan = _load_json(output_dir / "TRANSACTION_PLAN.json")
     consumption = _load_json(output_dir / "AUTHORIZATION_CONSUMPTION.json")
     rollback = _load_json(output_dir / "ROLLBACK_PLAN.json")
+    return pre, post, receipt, response, plan, consumption, rollback
+
+
+def _verify_p8_plan_and_pre_state(
+    plan: Any,
+    pre: FileRegistryState,
+    receipt: Any,
+    request: P8RegistryTransactionRequest,
+) -> None:
     if plan["expected_registry_state_sha256"] != request.transaction.expected_registry_state_sha256:
         raise P8VerificationError("transaction plan expected-state mismatch")
     if (
@@ -250,6 +257,13 @@ def verify_p8(
         and receipt["decision"] != "IDEMPOTENT_ALREADY_COMMITTED"
     ):
         raise P8VerificationError("pre-state does not match CAS expectation")
+
+
+def _verify_p8_post_state_and_history(
+    post: FileRegistryState,
+    receipt: Any,
+    request: P8RegistryTransactionRequest,
+) -> Any:
     if post.current_binding is None or post.current_binding.subject != request.transaction.subject:
         raise P8VerificationError("post-state binding differs from authorized subject")
     if request.transaction.authorization_id not in post.consumed_authorization_ids:
@@ -261,6 +275,16 @@ def verify_p8(
         raise P8VerificationError("transaction receipt/history mismatch")
     if receipt["post_state_sha256"] != post.state_sha256:
         raise P8VerificationError("receipt post-state mismatch")
+    return record
+
+
+def _verify_p8_response_and_rollback(
+    response: Any,
+    consumption: Any,
+    rollback: Any,
+    record: Any,
+    post: FileRegistryState,
+) -> None:
     if (
         response.get("automatic_deployment") is not False
         or response.get("deployment_status") != "NOT_DEPLOYED"
@@ -276,6 +300,17 @@ def verify_p8(
         raise P8VerificationError("automatic rollback was enabled")
     if rollback.get("rollback_expected_registry_state_sha256") != post.state_sha256:
         raise P8VerificationError("rollback expected-state mismatch")
+
+
+def verify_p8(
+    output_dir: Path,
+    request: P8RegistryTransactionRequest,
+) -> dict[str, Any]:
+    output_dir = output_dir.resolve()
+    pre, post, receipt, response, plan, consumption, rollback = _load_p8_artifacts(output_dir)
+    _verify_p8_plan_and_pre_state(plan, pre, receipt, request)
+    record = _verify_p8_post_state_and_history(post, receipt, request)
+    _verify_p8_response_and_rollback(response, consumption, rollback, record, post)
     _verify_manifest(output_dir)
     _verify_sha(output_dir)
     return {

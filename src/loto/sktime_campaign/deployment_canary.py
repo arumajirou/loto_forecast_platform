@@ -329,6 +329,160 @@ def _validate_probe_age(request: CanaryActivationRequest, now: datetime) -> None
         raise ValueError("runtime probe is outside the allowed age window")
 
 
+def _is_exact_retry(
+    pre_state: DeploymentState,
+    request: CanaryActivationRequest,
+    activation_id: str,
+) -> bool:
+    return (
+        activation_id in pre_state.consumed_activation_ids
+        and request.activation_nonce in pre_state.consumed_activation_nonces
+        and pre_state.canary_binding is not None
+        and pre_state.canary_binding.activation_id == activation_id
+        and pre_state.canary_binding.subject == request.p8.subject
+    )
+
+
+def _idempotent_activation_result(
+    pre_state: DeploymentState,
+    activation_id: str,
+) -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "status": "PASS",
+        "decision": "IDEMPOTENT_ALREADY_ACTIVATED",
+        "activation_id": activation_id,
+        "registry_write_executed": False,
+        "deployment_state_changed": False,
+        "primary_binding_unchanged": True,
+        "prediction_publication_allowed": False,
+        "promotion_status": "CANARY_ACTIVE_NOT_PRIMARY",
+        "pre_state": pre_state.model_dump(mode="json"),
+        "post_state": pre_state.model_dump(mode="json"),
+    }
+
+
+def _validate_pre_state_guards(
+    pre_state: DeploymentState,
+    request: CanaryActivationRequest,
+    activation_id: str,
+) -> None:
+    if pre_state.state_sha256 != request.expected_deployment_state_sha256:
+        raise ValueError("stale expected deployment-state SHA-256")
+    if activation_id in pre_state.consumed_activation_ids:
+        raise ValueError("activation authorization was already consumed")
+    if request.activation_nonce in pre_state.consumed_activation_nonces:
+        raise ValueError("activation nonce was already consumed")
+    if pre_state.canary_binding is not None:
+        raise ValueError("a different canary is already active")
+
+
+def _build_canary_binding(
+    request: CanaryActivationRequest,
+    committed_at_utc: str,
+    activation_id: str,
+) -> DeploymentBinding:
+    return DeploymentBinding(
+        subject=request.p8.subject,
+        activated_at_utc=committed_at_utc,
+        activation_id=activation_id,
+        source_p8_transaction_id=request.p8.transaction_id,
+        mode="shadow_canary",
+    )
+
+
+def _build_history_record(
+    pre_state: DeploymentState,
+    request: CanaryActivationRequest,
+    binding: DeploymentBinding,
+    activation_id: str,
+    committed_at_utc: str,
+) -> DeploymentHistoryRecord:
+    record_payload = {
+        "schema_version": "1.0",
+        "generation": pre_state.generation + 1,
+        "activation_id": activation_id,
+        "activation_nonce": request.activation_nonce,
+        "committed_at_utc": committed_at_utc,
+        "previous_primary": (
+            pre_state.primary_binding.model_dump(mode="json") if pre_state.primary_binding else None
+        ),
+        "previous_canary": None,
+        "new_canary": binding.model_dump(mode="json"),
+        "pre_state_sha256": pre_state.state_sha256,
+    }
+    return DeploymentHistoryRecord.model_validate(
+        {**record_payload, "record_sha256": canonical_sha256(record_payload)}
+    )
+
+
+def _build_post_state_payload(
+    pre_state: DeploymentState,
+    request: CanaryActivationRequest,
+    binding: DeploymentBinding,
+    record: DeploymentHistoryRecord,
+    activation_id: str,
+) -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "backend": pre_state.backend,
+        "deployment_target": pre_state.deployment_target,
+        "generation": pre_state.generation + 1,
+        "primary_binding": (
+            pre_state.primary_binding.model_dump(mode="json") if pre_state.primary_binding else None
+        ),
+        "canary_binding": binding.model_dump(mode="json"),
+        "consumed_activation_ids": [
+            *pre_state.consumed_activation_ids,
+            activation_id,
+        ],
+        "consumed_activation_nonces": [
+            *pre_state.consumed_activation_nonces,
+            request.activation_nonce,
+        ],
+        "history": [
+            *[item.model_dump(mode="json") for item in pre_state.history],
+            record.model_dump(mode="json"),
+        ],
+    }
+
+
+def _verify_post_state(
+    observed: DeploymentState,
+    post_state: DeploymentState,
+    pre_state: DeploymentState,
+) -> None:
+    if observed != post_state:
+        raise RuntimeError("post-write deployment state verification failed")
+    if observed.primary_binding != pre_state.primary_binding:
+        raise RuntimeError("primary binding changed during shadow activation")
+
+
+def _activated_result(
+    request: CanaryActivationRequest,
+    activation_id: str,
+    pre_state: DeploymentState,
+    post_state: DeploymentState,
+) -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "status": "PASS",
+        "decision": "SHADOW_CANARY_ACTIVATED",
+        "activation_id": activation_id,
+        "registry_write_executed": False,
+        "deployment_state_changed": True,
+        "primary_binding_unchanged": True,
+        "prediction_publication_allowed": False,
+        "automatic_primary_promotion": False,
+        "automatic_retraining": False,
+        "automatic_rollback": False,
+        "promotion_status": "CANARY_ACTIVE_NOT_PRIMARY",
+        "minimum_shadow_draws": request.policy.minimum_shadow_draws,
+        "pre_state": pre_state.model_dump(mode="json"),
+        "post_state": post_state.model_dump(mode="json"),
+    }
+
+
 def activate_shadow_canary(
     request: CanaryActivationRequest,
     *,
@@ -349,105 +503,14 @@ def activate_shadow_canary(
         if pre_state.deployment_target != request.deployment_target:
             raise ValueError("deployment target differs from state")
         activation_id = _activation_id(request)
-        exact_retry = (
-            activation_id in pre_state.consumed_activation_ids
-            and request.activation_nonce in pre_state.consumed_activation_nonces
-            and pre_state.canary_binding is not None
-            and pre_state.canary_binding.activation_id == activation_id
-            and pre_state.canary_binding.subject == request.p8.subject
-        )
-        if exact_retry:
-            return {
-                "schema_version": "1.0",
-                "status": "PASS",
-                "decision": "IDEMPOTENT_ALREADY_ACTIVATED",
-                "activation_id": activation_id,
-                "registry_write_executed": False,
-                "deployment_state_changed": False,
-                "primary_binding_unchanged": True,
-                "prediction_publication_allowed": False,
-                "promotion_status": "CANARY_ACTIVE_NOT_PRIMARY",
-                "pre_state": pre_state.model_dump(mode="json"),
-                "post_state": pre_state.model_dump(mode="json"),
-            }
-        if pre_state.state_sha256 != request.expected_deployment_state_sha256:
-            raise ValueError("stale expected deployment-state SHA-256")
-        if activation_id in pre_state.consumed_activation_ids:
-            raise ValueError("activation authorization was already consumed")
-        if request.activation_nonce in pre_state.consumed_activation_nonces:
-            raise ValueError("activation nonce was already consumed")
-        if pre_state.canary_binding is not None:
-            raise ValueError("a different canary is already active")
-        binding = DeploymentBinding(
-            subject=request.p8.subject,
-            activated_at_utc=committed_at_utc,
-            activation_id=activation_id,
-            source_p8_transaction_id=request.p8.transaction_id,
-            mode="shadow_canary",
-        )
-        record_payload = {
-            "schema_version": "1.0",
-            "generation": pre_state.generation + 1,
-            "activation_id": activation_id,
-            "activation_nonce": request.activation_nonce,
-            "committed_at_utc": committed_at_utc,
-            "previous_primary": (
-                pre_state.primary_binding.model_dump(mode="json")
-                if pre_state.primary_binding
-                else None
-            ),
-            "previous_canary": None,
-            "new_canary": binding.model_dump(mode="json"),
-            "pre_state_sha256": pre_state.state_sha256,
-        }
-        record = DeploymentHistoryRecord.model_validate(
-            {**record_payload, "record_sha256": canonical_sha256(record_payload)}
-        )
-        post_payload = {
-            "schema_version": "1.0",
-            "backend": pre_state.backend,
-            "deployment_target": pre_state.deployment_target,
-            "generation": pre_state.generation + 1,
-            "primary_binding": (
-                pre_state.primary_binding.model_dump(mode="json")
-                if pre_state.primary_binding
-                else None
-            ),
-            "canary_binding": binding.model_dump(mode="json"),
-            "consumed_activation_ids": [
-                *pre_state.consumed_activation_ids,
-                activation_id,
-            ],
-            "consumed_activation_nonces": [
-                *pre_state.consumed_activation_nonces,
-                request.activation_nonce,
-            ],
-            "history": [
-                *[item.model_dump(mode="json") for item in pre_state.history],
-                record.model_dump(mode="json"),
-            ],
-        }
+        if _is_exact_retry(pre_state, request, activation_id):
+            return _idempotent_activation_result(pre_state, activation_id)
+        _validate_pre_state_guards(pre_state, request, activation_id)
+        binding = _build_canary_binding(request, committed_at_utc, activation_id)
+        record = _build_history_record(pre_state, request, binding, activation_id, committed_at_utc)
+        post_payload = _build_post_state_payload(pre_state, request, binding, record, activation_id)
         post_state = _sealed_state(post_payload)
         _atomic_write_state(state_path, post_state)
         observed = _load_state(state_path)
-        if observed != post_state:
-            raise RuntimeError("post-write deployment state verification failed")
-        if observed.primary_binding != pre_state.primary_binding:
-            raise RuntimeError("primary binding changed during shadow activation")
-        return {
-            "schema_version": "1.0",
-            "status": "PASS",
-            "decision": "SHADOW_CANARY_ACTIVATED",
-            "activation_id": activation_id,
-            "registry_write_executed": False,
-            "deployment_state_changed": True,
-            "primary_binding_unchanged": True,
-            "prediction_publication_allowed": False,
-            "automatic_primary_promotion": False,
-            "automatic_retraining": False,
-            "automatic_rollback": False,
-            "promotion_status": "CANARY_ACTIVE_NOT_PRIMARY",
-            "minimum_shadow_draws": request.policy.minimum_shadow_draws,
-            "pre_state": pre_state.model_dump(mode="json"),
-            "post_state": post_state.model_dump(mode="json"),
-        }
+        _verify_post_state(observed, post_state, pre_state)
+        return _activated_result(request, activation_id, pre_state, post_state)

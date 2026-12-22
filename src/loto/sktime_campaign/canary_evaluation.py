@@ -111,62 +111,91 @@ class ShadowEvaluationWindow(BaseModel):
     actuals: list[list[int]] = Field(min_length=1)
     predictions: list[LockedCandidatePrediction] = Field(min_length=8)
 
-    @model_validator(mode="after")
-    def validate_window(self) -> ShadowEvaluationWindow:
+    @staticmethod
+    def _check_window_timing(window: ShadowEvaluationWindow) -> None:
         locked = _parse_utc(
-            self.prediction_locked_at_utc,
+            window.prediction_locked_at_utc,
             label="prediction_locked_at_utc",
         )
         revealed = _parse_utc(
-            self.actuals_revealed_at_utc,
+            window.actuals_revealed_at_utc,
             label="actuals_revealed_at_utc",
         )
         if revealed <= locked:
             raise ValueError("actual reveal must follow prediction lock")
-        if len(self.draw_ids) != len(set(self.draw_ids)):
+
+    @staticmethod
+    def _check_draw_ids_and_actuals(window: ShadowEvaluationWindow) -> None:
+        if len(window.draw_ids) != len(set(window.draw_ids)):
             raise ValueError("draw IDs must be unique within a window")
-        if len(self.actuals) != len(self.draw_ids):
+        if len(window.actuals) != len(window.draw_ids):
             raise ValueError("actual row count must match draw IDs")
-        width = len(self.position_ranges)
-        for row in self.actuals:
-            _validate_row(row, self.position_ranges, label="actual")
+        for row in window.actuals:
+            _validate_row(row, window.position_ranges, label="actual")
+
+    @staticmethod
+    def _check_prediction_rows(window: ShadowEvaluationWindow) -> list[tuple[str, int | None]]:
+        width = len(window.position_ranges)
         keys: list[tuple[str, int | None]] = []
-        for item in self.predictions:
+        for item in window.predictions:
             keys.append((item.candidate_id, item.seed))
-            if len(item.values) != len(self.draw_ids):
+            if len(item.values) != len(window.draw_ids):
                 raise ValueError("prediction row count must match draw IDs")
             for row in item.values:
                 if len(row) != width:
                     raise ValueError("prediction position count mismatch")
-                _validate_row(row, self.position_ranges, label="prediction")
+                _validate_row(row, window.position_ranges, label="prediction")
+        return keys
+
+    @staticmethod
+    def _check_candidate_seed_uniqueness(keys: list[tuple[str, int | None]]) -> None:
         if len(keys) != len(set(keys)):
             raise ValueError("candidate and seed pairs must be unique")
-        shadow_rows = [item for item in self.predictions if item.role == "shadow"]
+
+    @staticmethod
+    def _check_shadow_prediction(window: ShadowEvaluationWindow) -> None:
+        shadow_rows = [item for item in window.predictions if item.role == "shadow"]
         if len(shadow_rows) != 1:
             raise ValueError("exactly one shadow prediction is required")
-        if shadow_rows[0].candidate_id != self.shadow_candidate_id:
+        if shadow_rows[0].candidate_id != window.shadow_candidate_id:
             raise ValueError("shadow candidate ID mismatch")
         if shadow_rows[0].seed is not None:
             raise ValueError("deployed shadow prediction cannot select a seed")
-        baseline_ids = {item.candidate_id for item in self.predictions if item.role == "baseline"}
+
+    @staticmethod
+    def _check_baseline_inventory(window: ShadowEvaluationWindow) -> None:
+        baseline_ids = {item.candidate_id for item in window.predictions if item.role == "baseline"}
         if baseline_ids != REQUIRED_BASELINES:
             raise ValueError("required baseline inventory mismatch")
         random_seeds = sorted(
             item.seed
-            for item in self.predictions
+            for item in window.predictions
             if item.candidate_id == "random" and item.seed is not None
         )
         if random_seeds != [1, 2, 3]:
             raise ValueError("random baseline must contain seeds 1, 2, and 3")
-        for item in self.predictions:
+        for item in window.predictions:
             if item.candidate_id == "random":
                 if item.seed not in {1, 2, 3}:
                     raise ValueError("random baseline seed inventory mismatch")
             elif item.seed is not None:
                 raise ValueError("only the random baseline may carry a seed")
-        expected_lock = canonical_sha256(prediction_lock_payload(self))
-        if expected_lock != self.prediction_lock_sha256:
+
+    @staticmethod
+    def _check_prediction_lock(window: ShadowEvaluationWindow) -> None:
+        expected_lock = canonical_sha256(prediction_lock_payload(window))
+        if expected_lock != window.prediction_lock_sha256:
             raise ValueError("prediction lock SHA-256 mismatch")
+
+    @model_validator(mode="after")
+    def validate_window(self) -> ShadowEvaluationWindow:
+        self._check_window_timing(self)
+        self._check_draw_ids_and_actuals(self)
+        keys = self._check_prediction_rows(self)
+        self._check_candidate_seed_uniqueness(keys)
+        self._check_shadow_prediction(self)
+        self._check_baseline_inventory(self)
+        self._check_prediction_lock(self)
         return self
 
 
@@ -387,7 +416,9 @@ def _aggregate_metric_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return summary
 
 
-def evaluate_shadow_canary(request: CanaryEvaluationRequest) -> dict[str, Any]:
+def _collect_window_metrics(
+    request: CanaryEvaluationRequest,
+) -> tuple[list[dict[str, Any]], dict[tuple[str, int | None], list[dict[str, Any]]]]:
     window_metrics: list[dict[str, Any]] = []
     grouped: dict[tuple[str, int | None], list[dict[str, Any]]] = defaultdict(list)
     for window in request.windows:
@@ -402,8 +433,13 @@ def evaluate_shadow_canary(request: CanaryEvaluationRequest) -> dict[str, Any]:
             }
             window_metrics.append(record)
             grouped[(item.candidate_id, item.seed)].append(record)
+    return window_metrics, grouped
 
-    per_series = {
+
+def _per_series_metrics(
+    grouped: dict[tuple[str, int | None], list[dict[str, Any]]],
+) -> dict[str, Any]:
+    return {
         f"{candidate_id}::seed={seed}": {
             "candidate_id": candidate_id,
             "seed": seed,
@@ -415,63 +451,85 @@ def evaluate_shadow_canary(request: CanaryEvaluationRequest) -> dict[str, Any]:
         )
     }
 
+
+def _random_candidate_summary(
+    candidate_id: str,
+    seed_rows: list[dict[str, Any]],
+    window_count: int,
+    total_draws: int,
+) -> dict[str, Any]:
+    seed_count = len(seed_rows)
+    mean_metrics: dict[str, Any] = {}
+    variance_metrics: dict[str, Any] = {}
+    worst_metrics: dict[str, Any] = {}
+    for key in ["hit_at_1", "all_position_hit_at_1", "mae", "mse", "rmse"]:
+        values = [float(row["mean"][key]) for row in seed_rows]
+        mean_metrics[key] = sum(values) / seed_count
+        variance_metrics[key] = (
+            sum((value - mean_metrics[key]) ** 2 for value in values) / seed_count
+        )
+        worst_metrics[key] = min(values) if "hit" in key else max(values)
+    position_count = len(seed_rows[0]["mean"]["position_hit_at_1"])
+    mean_metrics["position_hit_at_1"] = [
+        sum(float(row["mean"]["position_hit_at_1"][index]) for row in seed_rows) / seed_count
+        for index in range(position_count)
+    ]
+    variance_metrics["position_hit_at_1"] = [
+        sum(
+            (
+                float(row["mean"]["position_hit_at_1"][index])
+                - mean_metrics["position_hit_at_1"][index]
+            )
+            ** 2
+            for row in seed_rows
+        )
+        / seed_count
+        for index in range(position_count)
+    ]
+    worst_metrics["position_hit_at_1"] = [
+        min(float(row["mean"]["position_hit_at_1"][index]) for row in seed_rows)
+        for index in range(position_count)
+    ]
+    return {
+        "candidate_id": candidate_id,
+        "seed_count": seed_count,
+        "seed_summaries": seed_rows,
+        "mean": mean_metrics,
+        "variance": variance_metrics,
+        "worst": worst_metrics,
+        "window_count": window_count,
+        "draw_count": total_draws,
+    }
+
+
+def _candidate_metrics(
+    per_series: dict[str, Any],
+    request: CanaryEvaluationRequest,
+) -> dict[str, Any]:
     candidate_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for payload in per_series.values():
         candidate_groups[str(payload["candidate_id"])].append(payload)
-
     candidate_metrics: dict[str, Any] = {}
     for candidate_id, seed_rows in sorted(candidate_groups.items()):
         if candidate_id == "random":
-            seed_count = len(seed_rows)
-            mean_metrics = {}
-            variance_metrics = {}
-            worst_metrics = {}
-            for key in ["hit_at_1", "all_position_hit_at_1", "mae", "mse", "rmse"]:
-                values = [float(row["mean"][key]) for row in seed_rows]
-                mean_metrics[key] = sum(values) / seed_count
-                variance_metrics[key] = (
-                    sum((value - mean_metrics[key]) ** 2 for value in values) / seed_count
-                )
-                worst_metrics[key] = min(values) if "hit" in key else max(values)
-            position_count = len(seed_rows[0]["mean"]["position_hit_at_1"])
-            mean_metrics["position_hit_at_1"] = [
-                sum(float(row["mean"]["position_hit_at_1"][index]) for row in seed_rows)
-                / seed_count
-                for index in range(position_count)
-            ]
-            variance_metrics["position_hit_at_1"] = [
-                sum(
-                    (
-                        float(row["mean"]["position_hit_at_1"][index])
-                        - mean_metrics["position_hit_at_1"][index]
-                    )
-                    ** 2
-                    for row in seed_rows
-                )
-                / seed_count
-                for index in range(position_count)
-            ]
-            worst_metrics["position_hit_at_1"] = [
-                min(float(row["mean"]["position_hit_at_1"][index]) for row in seed_rows)
-                for index in range(position_count)
-            ]
-            candidate_metrics[candidate_id] = {
-                "candidate_id": candidate_id,
-                "seed_count": seed_count,
-                "seed_summaries": seed_rows,
-                "mean": mean_metrics,
-                "variance": variance_metrics,
-                "worst": worst_metrics,
-                "window_count": len(request.windows),
-                "draw_count": sum(len(window.draw_ids) for window in request.windows),
-            }
+            candidate_metrics[candidate_id] = _random_candidate_summary(
+                candidate_id,
+                seed_rows,
+                len(request.windows),
+                sum(len(window.draw_ids) for window in request.windows),
+            )
         else:
             if len(seed_rows) != 1:
                 raise ValueError("non-random candidate unexpectedly has seed variants")
             candidate_metrics[candidate_id] = seed_rows[0]
+    return candidate_metrics
 
-    shadow = candidate_metrics[request.p9.subject.shadow_candidate_id]
-    comparisons = []
+
+def _baseline_comparisons(
+    shadow: dict[str, Any],
+    candidate_metrics: dict[str, Any],
+) -> list[dict[str, Any]]:
+    comparisons: list[dict[str, Any]] = []
     for baseline_id in sorted(REQUIRED_BASELINES):
         baseline = candidate_metrics[baseline_id]
         hit_delta = float(shadow["mean"]["hit_at_1"]) - float(baseline["mean"]["hit_at_1"])
@@ -489,8 +547,16 @@ def evaluate_shadow_canary(request: CanaryEvaluationRequest) -> dict[str, Any]:
                 "strictly_better": hit_delta > 0.0 or mae_delta > 0.0,
             }
         )
+    return comparisons
 
-    rules = [
+
+def _policy_rules(
+    request: CanaryEvaluationRequest,
+    shadow: dict[str, Any],
+    comparisons: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    total_draws = sum(len(item.draw_ids) for item in request.windows)
+    return [
         {
             "rule": "minimum_windows",
             "passed": len(request.windows) >= request.policy.minimum_windows,
@@ -499,9 +565,8 @@ def evaluate_shadow_canary(request: CanaryEvaluationRequest) -> dict[str, Any]:
         },
         {
             "rule": "minimum_total_draws",
-            "passed": sum(len(item.draw_ids) for item in request.windows)
-            >= request.policy.minimum_total_draws,
-            "observed": sum(len(item.draw_ids) for item in request.windows),
+            "passed": total_draws >= request.policy.minimum_total_draws,
+            "observed": total_draws,
             "required": request.policy.minimum_total_draws,
         },
         {
@@ -539,6 +604,8 @@ def evaluate_shadow_canary(request: CanaryEvaluationRequest) -> dict[str, Any]:
         },
     ]
 
+
+def _canary_decision(rules: list[dict[str, Any]]) -> str:
     ordered_decisions = [
         ("minimum_windows", "BLOCKED_INSUFFICIENT_WINDOWS"),
         ("minimum_total_draws", "BLOCKED_INSUFFICIENT_DRAWS"),
@@ -557,6 +624,20 @@ def evaluate_shadow_canary(request: CanaryEvaluationRequest) -> dict[str, Any]:
         if not by_name[rule_name]["passed"]:
             decision = failed_decision
             break
+    return decision
+
+
+def evaluate_shadow_canary(request: CanaryEvaluationRequest) -> dict[str, Any]:
+    window_metrics, grouped = _collect_window_metrics(request)
+    per_series = _per_series_metrics(grouped)
+
+    candidate_metrics = _candidate_metrics(per_series, request)
+
+    shadow = candidate_metrics[request.p9.subject.shadow_candidate_id]
+    comparisons = _baseline_comparisons(shadow, candidate_metrics)
+
+    rules = _policy_rules(request, shadow, comparisons)
+    decision = _canary_decision(rules)
 
     return {
         "schema_version": "1.0",
