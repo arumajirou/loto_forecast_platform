@@ -300,6 +300,46 @@ def _terminate_process_tree(proc: subprocess.Popen[bytes]) -> None:
     proc.wait(timeout=5)
 
 
+def _validate_monitor_args(timeout: float, poll_interval: float) -> None:
+    if timeout <= 0:
+        raise ValueError("timeout must be > 0")
+    if poll_interval <= 0:
+        raise ValueError("poll_interval must be > 0")
+
+
+def _merge_tree_sample(
+    nodes: list[ProcessTreeNode],
+    rss_mib: float | None,
+    observed_nodes: dict[int, ProcessTreeNode],
+    peak_rss_mib: float | None,
+) -> float | None:
+    """Record sampled tree nodes and return the updated peak RSS in MiB."""
+    for node in nodes:
+        observed_nodes[node.pid] = node
+    if rss_mib is None:
+        return peak_rss_mib
+    return rss_mib if peak_rss_mib is None else max(peak_rss_mib, rss_mib)
+
+
+def _merge_gpu_sample(
+    gpu_memory: dict[int, float],
+    gpu_peak_by_pid: dict[int, float],
+    peak_gpu_memory_mib: float | None,
+) -> float | None:
+    """Fold one GPU memory sample into per-PID peaks; return the updated total peak."""
+    if not gpu_memory:
+        return peak_gpu_memory_mib
+    total_gpu_memory = sum(gpu_memory.values())
+    new_peak = (
+        total_gpu_memory
+        if peak_gpu_memory_mib is None
+        else max(peak_gpu_memory_mib, total_gpu_memory)
+    )
+    for pid, memory in gpu_memory.items():
+        gpu_peak_by_pid[pid] = max(gpu_peak_by_pid.get(pid, 0.0), memory)
+    return new_peak
+
+
 def run_monitored_process(
     command: Sequence[str],
     *,
@@ -310,10 +350,7 @@ def run_monitored_process(
 ) -> MonitoredProcessResult:
     """Run a child process while retaining process/RSS/GPU attribution evidence."""
 
-    if timeout <= 0:
-        raise ValueError("timeout must be > 0")
-    if poll_interval <= 0:
-        raise ValueError("poll_interval must be > 0")
+    _validate_monitor_args(timeout, poll_interval)
 
     started_at = time.time()
     started_monotonic = time.monotonic()
@@ -346,10 +383,7 @@ def run_monitored_process(
         while True:
             nodes, rss_mib = _sample_process_tree(proc.pid)
             sample_count += 1
-            for node in nodes:
-                observed_nodes[node.pid] = node
-            if rss_mib is not None:
-                peak_rss_mib = rss_mib if peak_rss_mib is None else max(peak_rss_mib, rss_mib)
+            peak_rss_mib = _merge_tree_sample(nodes, rss_mib, observed_nodes, peak_rss_mib)
 
             process_pids = set(observed_nodes)
             gpu_available, matched_gpu_pids, gpu_memory = _query_gpu_process_memory(process_pids)
@@ -357,15 +391,9 @@ def run_monitored_process(
             if gpu_available:
                 gpu_sample_count += 1
             gpu_pids.update(matched_gpu_pids)
-            if gpu_memory:
-                total_gpu_memory = sum(gpu_memory.values())
-                peak_gpu_memory_mib = (
-                    total_gpu_memory
-                    if peak_gpu_memory_mib is None
-                    else max(peak_gpu_memory_mib, total_gpu_memory)
-                )
-                for pid, memory in gpu_memory.items():
-                    gpu_peak_by_pid[pid] = max(gpu_peak_by_pid.get(pid, 0.0), memory)
+            peak_gpu_memory_mib = _merge_gpu_sample(
+                gpu_memory, gpu_peak_by_pid, peak_gpu_memory_mib
+            )
 
             returncode = proc.poll()
             if returncode is not None:
