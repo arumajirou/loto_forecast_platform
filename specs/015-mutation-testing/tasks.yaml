@@ -13,9 +13,10 @@ tasks:
   - id: T-1501
     title: mutation scope file + scripts/sdd/run_mutation.py (GREEN for runner tests)
     owner: local-llm
-    status: PROPOSED
+    status: EXECUTED
     depends_on: [T-1500]
     card: tasks/T-1501.md
+    evidence: "GREEN by Muse 2026-12-22: 17 passed, 1 repair, test_hash ok; ledger run_id 20261222T131000Z-T1501-7a3f91; review 20261222T131100Z-T1501-7a3f92 PARTIALLY_VERIFIED (real mutmut run pending in T-1502)"
   - id: T-1502
     title: first real mutation run on chronos3.py with ledger line
     owner: claude
