@@ -1,0 +1,7 @@
+# Code owners: review requested automatically on PRs (single owner for now).
+* @arumajirou
+/specs/ @arumajirou
+/docs/ @arumajirou
+/src/ @arumajirou
+/scripts/ @arumajirou
+/.github/ @arumajirou
