@@ -136,6 +136,117 @@ def _runtime_report_path(runtime_run: Path) -> Path:
     return runtime_run if runtime_run.is_file() else runtime_run / "campaign_report.json"
 
 
+def _runtime_rows(report: dict[str, Any], failures: list[str]) -> list[Any]:
+    rows = report.get("reports") if report else None
+    if not isinstance(rows, list) or not rows:
+        failures.append("runtime campaign reports must be a non-empty list")
+        return []
+    return rows
+
+
+def _runtime_report_checks(
+    report: dict[str, Any], failures: list[str], expected_model_count: int
+) -> None:
+    if report.get("status") != "SUCCEEDED":
+        failures.append(f"runtime campaign status is not SUCCEEDED: {report.get('status')}")
+    if report.get("certification_status") != "RUNTIME_CERTIFIED":
+        failures.append(
+            "runtime certification_status must be RUNTIME_CERTIFIED: "
+            f"actual={report.get('certification_status')}"
+        )
+    for key, expected in (
+        ("started_model_count", expected_model_count),
+        ("succeeded_model_count", expected_model_count),
+        ("runtime_certified_model_count", expected_model_count),
+        ("failed_model_count", 0),
+    ):
+        if report.get(key) != expected:
+            failures.append(
+                f"runtime {key} mismatch: expected={expected}, actual={report.get(key)}"
+            )
+
+
+def _certification_snapshot_checks(
+    certification: Mapping[str, Any],
+) -> dict[str, bool]:
+    pre_runtime = certification.get("runtime_pre_save_inference")
+    reload_runtime = certification.get("runtime_reload_inference")
+    pre_gpu = certification.get("gpu_pre_save_inference")
+    reload_gpu = certification.get("gpu_reload_inference")
+    return {
+        "pre_save_device_cuda": (isinstance(pre_runtime, Mapping) and _cuda_device(pre_runtime)),
+        "reload_device_cuda": (
+            isinstance(reload_runtime, Mapping) and _cuda_device(reload_runtime)
+        ),
+        "pre_save_vram": (isinstance(pre_runtime, Mapping) and _vram_evidence(pre_runtime)),
+        "reload_vram": (isinstance(reload_runtime, Mapping) and _vram_evidence(reload_runtime)),
+        "pre_save_gpu_pid": (
+            isinstance(pre_gpu, Mapping) and pre_gpu.get("gpu_pid_verified") is True
+        ),
+        "reload_gpu_pid": (
+            isinstance(reload_gpu, Mapping) and reload_gpu.get("gpu_pid_verified") is True
+        ),
+    }
+
+
+def _certification_checks(certification: Mapping[str, Any]) -> dict[str, bool]:
+    checks: dict[str, bool] = {
+        "certification_status": certification.get("status") == "PASS",
+        "require_gpu": certification.get("require_gpu") is True,
+        "formal_training_cuda": (certification.get("formal_cuda_training_evidence") is True),
+        "pre_save_cuda": (certification.get("cuda_pre_save_inference_evidence") is True),
+        "reload_cuda": (certification.get("cuda_reload_inference_evidence") is True),
+        "combined_cuda": certification.get("cuda_execution_evidence") is True,
+        "no_cpu_fallback": certification.get("cpu_fallback") is False,
+        "loaded": certification.get("loaded") is True,
+        "predicted": certification.get("predicted") is True,
+        "shape_match": certification.get("shape_match") is True,
+        "key_match": certification.get("key_match") is True,
+        "finite": certification.get("finite") is True,
+        "prediction_match": certification.get("prediction_match") is True,
+        "state_before_finite": (certification.get("state_before_finite") is True),
+        "state_after_finite": certification.get("state_after_finite") is True,
+        "training_evidence_present": bool(certification.get("training_evidence")),
+    }
+    checks.update(_certification_snapshot_checks(certification))
+    return checks
+
+
+def _runtime_row_checks(raw: Mapping[str, Any]) -> tuple[str, dict[str, bool]]:
+    model_id = str(raw.get("model_id") or raw.get("class_name") or "").strip()
+    certification = raw.get("runtime_certification")
+    checks: dict[str, bool] = {
+        "model_status": raw.get("status") == "SUCCEEDED",
+        "model_certification_status": (raw.get("certification_status") == "RUNTIME_CERTIFIED"),
+        "certification_object": isinstance(certification, Mapping),
+    }
+    if isinstance(certification, Mapping):
+        checks.update(_certification_checks(certification))
+    return model_id, checks
+
+
+def _runtime_evidence(
+    runtime_run: Path,
+    report_path: Path,
+    report: dict[str, Any],
+    expected_model_count: int,
+    rows: list[Any],
+    failed_models: list[str],
+    failures: list[str],
+) -> dict[str, Any]:
+    return {
+        "run": str(runtime_run.resolve()),
+        "campaign_report_path": str(report_path.resolve()),
+        "campaign_report_sha256": sha256_file(report_path) if report_path.is_file() else None,
+        "campaign_status": report.get("status"),
+        "certification_status": report.get("certification_status"),
+        "expected_model_count": expected_model_count,
+        "observed_model_count": len(rows),
+        "failed_models": sorted(failed_models),
+        "status": "PASS" if not failures else "FAIL",
+    }
+
+
 def _runtime_decision(
     runtime_run: Path,
     *,
@@ -144,29 +255,10 @@ def _runtime_decision(
     failures: list[str] = []
     report_path = _runtime_report_path(runtime_run)
     report = _read_json_object(report_path, failures, "runtime campaign report")
-    rows = report.get("reports") if report else None
-    if not isinstance(rows, list) or not rows:
-        failures.append("runtime campaign reports must be a non-empty list")
-        rows = []
+    rows = _runtime_rows(report, failures)
 
     if report:
-        if report.get("status") != "SUCCEEDED":
-            failures.append(f"runtime campaign status is not SUCCEEDED: {report.get('status')}")
-        if report.get("certification_status") != "RUNTIME_CERTIFIED":
-            failures.append(
-                "runtime certification_status must be RUNTIME_CERTIFIED: "
-                f"actual={report.get('certification_status')}"
-            )
-        for key, expected in (
-            ("started_model_count", expected_model_count),
-            ("succeeded_model_count", expected_model_count),
-            ("runtime_certified_model_count", expected_model_count),
-            ("failed_model_count", 0),
-        ):
-            if report.get(key) != expected:
-                failures.append(
-                    f"runtime {key} mismatch: expected={expected}, actual={report.get(key)}"
-                )
+        _runtime_report_checks(report, failures, expected_model_count)
 
     model_ids: list[str] = []
     failed_models: list[str] = []
@@ -174,63 +266,9 @@ def _runtime_decision(
         if not isinstance(raw, Mapping):
             failures.append(f"runtime report row {index} is not an object")
             continue
-        model_id = str(raw.get("model_id") or raw.get("class_name") or "").strip()
+        model_id, checks = _runtime_row_checks(raw)
         model_ids.append(model_id)
         prefix = f"runtime model {model_id or index}"
-        certification = raw.get("runtime_certification")
-        checks = {
-            "model_status": raw.get("status") == "SUCCEEDED",
-            "model_certification_status": (raw.get("certification_status") == "RUNTIME_CERTIFIED"),
-            "certification_object": isinstance(certification, Mapping),
-        }
-        if isinstance(certification, Mapping):
-            pre_runtime = certification.get("runtime_pre_save_inference")
-            reload_runtime = certification.get("runtime_reload_inference")
-            pre_gpu = certification.get("gpu_pre_save_inference")
-            reload_gpu = certification.get("gpu_reload_inference")
-            checks.update(
-                {
-                    "certification_status": certification.get("status") == "PASS",
-                    "require_gpu": certification.get("require_gpu") is True,
-                    "formal_training_cuda": (
-                        certification.get("formal_cuda_training_evidence") is True
-                    ),
-                    "pre_save_cuda": (
-                        certification.get("cuda_pre_save_inference_evidence") is True
-                    ),
-                    "reload_cuda": (certification.get("cuda_reload_inference_evidence") is True),
-                    "combined_cuda": certification.get("cuda_execution_evidence") is True,
-                    "no_cpu_fallback": certification.get("cpu_fallback") is False,
-                    "loaded": certification.get("loaded") is True,
-                    "predicted": certification.get("predicted") is True,
-                    "shape_match": certification.get("shape_match") is True,
-                    "key_match": certification.get("key_match") is True,
-                    "finite": certification.get("finite") is True,
-                    "prediction_match": certification.get("prediction_match") is True,
-                    "state_before_finite": (certification.get("state_before_finite") is True),
-                    "state_after_finite": certification.get("state_after_finite") is True,
-                    "training_evidence_present": bool(certification.get("training_evidence")),
-                    "pre_save_device_cuda": (
-                        isinstance(pre_runtime, Mapping) and _cuda_device(pre_runtime)
-                    ),
-                    "reload_device_cuda": (
-                        isinstance(reload_runtime, Mapping) and _cuda_device(reload_runtime)
-                    ),
-                    "pre_save_vram": (
-                        isinstance(pre_runtime, Mapping) and _vram_evidence(pre_runtime)
-                    ),
-                    "reload_vram": (
-                        isinstance(reload_runtime, Mapping) and _vram_evidence(reload_runtime)
-                    ),
-                    "pre_save_gpu_pid": (
-                        isinstance(pre_gpu, Mapping) and pre_gpu.get("gpu_pid_verified") is True
-                    ),
-                    "reload_gpu_pid": (
-                        isinstance(reload_gpu, Mapping)
-                        and reload_gpu.get("gpu_pid_verified") is True
-                    ),
-                }
-            )
         missing = sorted(name for name, passed in checks.items() if not passed)
         if missing:
             failed_models.append(model_id or str(index))
@@ -244,17 +282,15 @@ def _runtime_decision(
     if len(set(model_ids)) != len(model_ids) or any(not model_id for model_id in model_ids):
         failures.append("runtime model IDs are empty or duplicated")
 
-    evidence = {
-        "run": str(runtime_run.resolve()),
-        "campaign_report_path": str(report_path.resolve()),
-        "campaign_report_sha256": sha256_file(report_path) if report_path.is_file() else None,
-        "campaign_status": report.get("status"),
-        "certification_status": report.get("certification_status"),
-        "expected_model_count": expected_model_count,
-        "observed_model_count": len(rows),
-        "failed_models": sorted(failed_models),
-        "status": "PASS" if not failures else "FAIL",
-    }
+    evidence = _runtime_evidence(
+        runtime_run,
+        report_path,
+        report,
+        expected_model_count,
+        rows,
+        failed_models,
+        failures,
+    )
     return evidence, failures
 
 

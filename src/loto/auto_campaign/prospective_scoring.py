@@ -46,6 +46,108 @@ from .prospective_scoring_support import (
 from .prospective_scoring_verification import verify_prospective_scoring
 
 
+def _validate_score_paths(
+    run_root: Path,
+    actuals_path: Path,
+    history_path: Path,
+    output: Path,
+) -> None:
+    _require_regular_file(actuals_path, "actuals input")
+    _require_regular_file(history_path, "history input")
+    if sha256_file(actuals_path) == sha256_file(history_path):
+        raise ValueError("actuals and history inputs must be distinct files")
+    if output.exists():
+        raise FileExistsError(output)
+    if output == run_root or run_root in output.parents:
+        raise ValueError("scoring output must not be inside the locked source run")
+
+
+def _check_history_sha(source_manifest: dict[str, Any], history_path: Path) -> None:
+    if sha256_file(history_path) != source_manifest.get("data_sha256"):
+        raise ValueError(
+            "history SHA-256 differs from the data used for prediction: "
+            f"expected={source_manifest.get('data_sha256')}, "
+            f"actual={sha256_file(history_path)}"
+        )
+
+
+def _load_contract_inputs(run_root: Path) -> tuple[Any, Any, list[str]]:
+    contract = json.loads((run_root / "data_contract.json").read_text(encoding="utf-8"))
+    campaign_config = json.loads((run_root / "campaign_config.json").read_text(encoding="utf-8"))
+    number_columns = [str(value) for value in contract.get("number_columns") or []]
+    if len(number_columns) != 5:
+        raise ValueError(f"Mini Loto scoring requires five positions: {number_columns}")
+    return contract, campaign_config, number_columns
+
+
+def _check_history_rows(history: pd.DataFrame, contract: Any) -> int:
+    if len(history) != contract.get("rows"):
+        raise ValueError(
+            f"history row count differs from data contract: "
+            f"expected={contract.get('rows')}, actual={len(history)}"
+        )
+    if int(history["draw_index"].iloc[-1]) != int(contract.get("last_draw_index")):
+        raise ValueError("history last draw_index differs from data contract")
+    return int(history["draw_index"].iloc[-1])
+
+
+def _check_prediction_horizon(expected_ds: list[int], history_last_index: int) -> None:
+    expected_sequence = list(
+        range(
+            history_last_index + 1,
+            history_last_index + 1 + len(expected_ds),
+        )
+    )
+    if expected_ds != expected_sequence:
+        raise ValueError(
+            f"prospective horizon is not immediately after history: "
+            f"expected={expected_sequence}, prediction={expected_ds}"
+        )
+
+
+def _check_actual_draws(
+    actuals: pd.DataFrame,
+    history: pd.DataFrame,
+    expected_ds: list[int],
+) -> None:
+    actual_ds = actuals["draw_index"].astype(int).tolist()
+    if actual_ds != expected_ds:
+        raise ValueError(
+            f"actual draw indices differ from locked prediction horizon: "
+            f"expected={expected_ds}, actual={actual_ds}"
+        )
+    if set(actuals["draw_id"]) & set(history["draw_id"]):
+        raise ValueError("actual draw IDs overlap prediction-time history")
+
+
+def _check_publication_times(
+    prediction_lock: dict[str, Any],
+    options: ScoringOptions,
+) -> datetime | None:
+    locked_at_failures: list[str] = []
+    prediction_locked_at = _parse_utc(
+        prediction_lock.get("locked_at"),
+        locked_at_failures,
+        "prediction locked_at",
+    )
+    published_at: datetime | None = None
+    if options.actual_published_at is not None:
+        published_at = _parse_utc(
+            options.actual_published_at,
+            locked_at_failures,
+            "actual published_at",
+        )
+        if (
+            prediction_locked_at is not None
+            and published_at is not None
+            and published_at < prediction_locked_at
+        ):
+            locked_at_failures.append("actual published_at precedes prediction lock")
+    if locked_at_failures:
+        raise ValueError("; ".join(locked_at_failures))
+    return published_at
+
+
 def score_locked_prospective_run(
     *,
     run_root: Path,
@@ -67,14 +169,7 @@ def score_locked_prospective_run(
     actuals_path = actuals_path.resolve()
     history_path = history_path.resolve()
     output = output.resolve()
-    _require_regular_file(actuals_path, "actuals input")
-    _require_regular_file(history_path, "history input")
-    if sha256_file(actuals_path) == sha256_file(history_path):
-        raise ValueError("actuals and history inputs must be distinct files")
-    if output.exists():
-        raise FileExistsError(output)
-    if output == run_root or run_root in output.parents:
-        raise ValueError("scoring output must not be inside the locked source run")
+    _validate_score_paths(run_root, actuals_path, history_path, output)
 
     source_manifest, prediction_lock = _source_verification(run_root)
     source_before = _source_fingerprint(run_root)
@@ -97,18 +192,9 @@ def score_locked_prospective_run(
         "actual_published_at": options.actual_published_at,
     }
     scoring_id = f"prospective-score-{_canonical_sha256(scoring_identity)[:20]}"
-    if sha256_file(history_path) != source_manifest.get("data_sha256"):
-        raise ValueError(
-            "history SHA-256 differs from the data used for prediction: "
-            f"expected={source_manifest.get('data_sha256')}, "
-            f"actual={sha256_file(history_path)}"
-        )
+    _check_history_sha(source_manifest, history_path)
 
-    contract = json.loads((run_root / "data_contract.json").read_text(encoding="utf-8"))
-    campaign_config = json.loads((run_root / "campaign_config.json").read_text(encoding="utf-8"))
-    number_columns = [str(value) for value in contract.get("number_columns") or []]
-    if len(number_columns) != 5:
-        raise ValueError(f"Mini Loto scoring requires five positions: {number_columns}")
+    contract, campaign_config, number_columns = _load_contract_inputs(run_root)
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="prospective-scoring-", dir=output.parent) as temp:
@@ -144,55 +230,10 @@ def score_locked_prospective_run(
             campaign_config=campaign_config,
             label="actuals",
         )
-        if len(history) != contract.get("rows"):
-            raise ValueError(
-                f"history row count differs from data contract: "
-                f"expected={contract.get('rows')}, actual={len(history)}"
-            )
-        if int(history["draw_index"].iloc[-1]) != int(contract.get("last_draw_index")):
-            raise ValueError("history last draw_index differs from data contract")
-        history_last_index = int(history["draw_index"].iloc[-1])
-        expected_sequence = list(
-            range(
-                history_last_index + 1,
-                history_last_index + 1 + len(expected_ds),
-            )
-        )
-        if expected_ds != expected_sequence:
-            raise ValueError(
-                f"prospective horizon is not immediately after history: "
-                f"expected={expected_sequence}, prediction={expected_ds}"
-            )
-        actual_ds = actuals["draw_index"].astype(int).tolist()
-        if actual_ds != expected_ds:
-            raise ValueError(
-                f"actual draw indices differ from locked prediction horizon: "
-                f"expected={expected_ds}, actual={actual_ds}"
-            )
-        if set(actuals["draw_id"]) & set(history["draw_id"]):
-            raise ValueError("actual draw IDs overlap prediction-time history")
-
-        locked_at_failures: list[str] = []
-        prediction_locked_at = _parse_utc(
-            prediction_lock.get("locked_at"),
-            locked_at_failures,
-            "prediction locked_at",
-        )
-        published_at = None
-        if options.actual_published_at is not None:
-            published_at = _parse_utc(
-                options.actual_published_at,
-                locked_at_failures,
-                "actual published_at",
-            )
-            if (
-                prediction_locked_at is not None
-                and published_at is not None
-                and published_at < prediction_locked_at
-            ):
-                locked_at_failures.append("actual published_at precedes prediction lock")
-        if locked_at_failures:
-            raise ValueError("; ".join(locked_at_failures))
+        history_last_index = _check_history_rows(history, contract)
+        _check_prediction_horizon(expected_ds, history_last_index)
+        _check_actual_draws(actuals, history, expected_ds)
+        published_at = _check_publication_times(prediction_lock, options)
 
         model_predictions = _add_combined_local_candidates(
             model_predictions,

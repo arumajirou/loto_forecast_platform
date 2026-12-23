@@ -152,92 +152,122 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _portable_failure(command: str, exc: Exception) -> dict[str, object]:
+    return {
+        "status": "FAIL",
+        "command": command,
+        "error_type": type(exc).__name__,
+        "error": str(exc),
+    }
+
+
+def _export_portable(args: argparse.Namespace, project: Path) -> dict[str, object]:
+    try:
+        return export_portable_bundle(
+            _resolve_path(args.run, project),
+            _resolve_path(args.output, project),
+        )
+    except (OSError, ValueError) as exc:
+        return _portable_failure(args.command, exc)
+
+
+def _verify_portable(args: argparse.Namespace, project: Path) -> dict[str, object]:
+    return verify_portable_bundle(_resolve_path(args.bundle, project))
+
+
+def _score_prospective(args: argparse.Namespace, project: Path) -> dict[str, object]:
+    try:
+        return score_locked_prospective_run(
+            run_root=_resolve_path(args.run, project),
+            actuals_path=_resolve_path(args.actuals, project),
+            history_path=_resolve_path(args.history, project),
+            output=_resolve_path(args.output, project),
+            random_seed=args.random_seed,
+            actual_source_label=args.actual_source_label,
+            actual_published_at=args.actual_published_at,
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        return _portable_failure(args.command, exc)
+
+
+def _verify_scoring(args: argparse.Namespace, project: Path) -> dict[str, object]:
+    return verify_prospective_scoring(_resolve_path(args.run, project))
+
+
+def _register_scoring(args: argparse.Namespace, project: Path) -> dict[str, object]:
+    try:
+        options = RegistryOptions(
+            registry_namespace=args.registry_namespace,
+            postgres_dsn_env=args.postgres_dsn_env,
+            mlflow_uri=args.mlflow_uri,
+            mlflow_uri_env=args.mlflow_uri_env,
+            mlflow_experiment=args.mlflow_experiment,
+            artifact_mode=args.artifact_mode,
+        )
+        return register_prospective_scoring(
+            scoring_root=_resolve_path(args.run, project),
+            output=_resolve_path(args.output, project),
+            options=options,
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        return _portable_failure(args.command, exc)
+
+
+def _verify_scoring_registry(
+    args: argparse.Namespace,
+    project: Path,
+) -> dict[str, object]:
+    return verify_prospective_registry(_resolve_path(args.run, project))
+
+
+def _reconcile_scoring_registry(
+    args: argparse.Namespace,
+    project: Path,
+) -> dict[str, object]:
+    try:
+        options = ReconciliationOptions(
+            postgres_dsn_env=args.postgres_dsn_env,
+            mlflow_uri=args.mlflow_uri,
+            mlflow_uri_env=args.mlflow_uri_env,
+            float_tolerance=args.float_tolerance,
+            require_remote_artifacts=(not args.skip_remote_artifact_check),
+        )
+        return reconcile_prospective_registry(
+            receipt_root=_resolve_path(args.run, project),
+            output=_resolve_path(args.output, project),
+            options=options,
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        return _portable_failure(args.command, exc)
+
+
+def _verify_registry_reconciliation(
+    args: argparse.Namespace,
+    project: Path,
+) -> dict[str, object]:
+    return verify_registry_reconciliation(_resolve_path(args.run, project))
+
+
 def _run_portable_command(
     args: argparse.Namespace,
     project: Path,
 ) -> dict[str, object] | None:
     if args.command == "export-portable":
-        try:
-            return export_portable_bundle(
-                _resolve_path(args.run, project),
-                _resolve_path(args.output, project),
-            )
-        except (OSError, ValueError) as exc:
-            return {
-                "status": "FAIL",
-                "command": args.command,
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-            }
+        return _export_portable(args, project)
     if args.command == "verify-portable":
-        return verify_portable_bundle(_resolve_path(args.bundle, project))
+        return _verify_portable(args, project)
     if args.command == "score-prospective":
-        try:
-            return score_locked_prospective_run(
-                run_root=_resolve_path(args.run, project),
-                actuals_path=_resolve_path(args.actuals, project),
-                history_path=_resolve_path(args.history, project),
-                output=_resolve_path(args.output, project),
-                random_seed=args.random_seed,
-                actual_source_label=args.actual_source_label,
-                actual_published_at=args.actual_published_at,
-            )
-        except (OSError, RuntimeError, ValueError) as exc:
-            return {
-                "status": "FAIL",
-                "command": args.command,
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-            }
+        return _score_prospective(args, project)
     if args.command == "verify-scoring":
-        return verify_prospective_scoring(_resolve_path(args.run, project))
+        return _verify_scoring(args, project)
     if args.command == "register-scoring":
-        try:
-            options = RegistryOptions(
-                registry_namespace=args.registry_namespace,
-                postgres_dsn_env=args.postgres_dsn_env,
-                mlflow_uri=args.mlflow_uri,
-                mlflow_uri_env=args.mlflow_uri_env,
-                mlflow_experiment=args.mlflow_experiment,
-                artifact_mode=args.artifact_mode,
-            )
-            return register_prospective_scoring(
-                scoring_root=_resolve_path(args.run, project),
-                output=_resolve_path(args.output, project),
-                options=options,
-            )
-        except (OSError, RuntimeError, ValueError) as exc:
-            return {
-                "status": "FAIL",
-                "command": args.command,
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-            }
+        return _register_scoring(args, project)
     if args.command == "verify-scoring-registry":
-        return verify_prospective_registry(_resolve_path(args.run, project))
+        return _verify_scoring_registry(args, project)
     if args.command == "reconcile-scoring-registry":
-        try:
-            options = ReconciliationOptions(
-                postgres_dsn_env=args.postgres_dsn_env,
-                mlflow_uri=args.mlflow_uri,
-                mlflow_uri_env=args.mlflow_uri_env,
-                float_tolerance=args.float_tolerance,
-                require_remote_artifacts=(not args.skip_remote_artifact_check),
-            )
-            return reconcile_prospective_registry(
-                receipt_root=_resolve_path(args.run, project),
-                output=_resolve_path(args.output, project),
-                options=options,
-            )
-        except (OSError, RuntimeError, ValueError) as exc:
-            return {
-                "status": "FAIL",
-                "command": args.command,
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-            }
+        return _reconcile_scoring_registry(args, project)
     if args.command == "verify-registry-reconciliation":
-        return verify_registry_reconciliation(_resolve_path(args.run, project))
+        return _verify_registry_reconciliation(args, project)
     return None
 
 
