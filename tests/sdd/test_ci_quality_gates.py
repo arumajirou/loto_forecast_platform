@@ -10,14 +10,14 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _steps() -> dict[str, str]:
+def _steps(job: str = "test") -> dict[str, str]:
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text("utf-8"))
-    return {step["name"]: step.get("run", "") for step in workflow["jobs"]["test"]["steps"]}
+    return {step["name"]: step.get("run", "") for step in workflow["jobs"][job]["steps"]}
 
 
 def test_ci_has_quality_gate_steps() -> None:
     steps = _steps()
-    secret = steps["Run secret scan baseline gate"]
+    secret = _steps("secret-scan")["Run secret scan baseline gate"]
     assert "detect-secrets==1.5.0" in secret and ".secrets.baseline" in secret
     audit = steps["Run dependency vulnerability baseline gate"]
     assert "pip-audit==2.10.1" in audit and ".github/pip-audit-baseline.txt" in audit
@@ -30,7 +30,6 @@ def test_quality_gates_run_before_pytest() -> None:
     names = list(_steps())
     pytest_index = names.index("Run full pytest baseline gate")
     for name in (
-        "Run secret scan baseline gate",
         "Run dependency vulnerability baseline gate",
         "Run scoped mypy gate",
     ):

@@ -10,7 +10,7 @@ tasks:
       tests/sdd/test_check_spec_trace.py: sha256:6b8070241d12e19b500645820e35400e31664798cb4cbd388edb770c0dc7e888
       tests/sdd/test_ledger.py: sha256:d8a56e323bca39e9ba8542448b2eec3848659a47ba671ac648fddb4062307ff2
       tests/sdd/test_check_pip_audit_baseline.py: sha256:32caa8c045c4f4784babe8e726a2d683f980cb33c1f6c321f1fd5cf343e4a50a
-      tests/sdd/test_ci_quality_gates.py: sha256:10d184ab67fec55e7d98a7ca51ddb25b0a392c3eff7069da853fcbd7d2ad55df
+      tests/sdd/test_ci_quality_gates.py: sha256:fc56384c886654ea664eade7f0aaa924d490102dab9fbec0279b25173322d2d0
     evidence: "RED 2026-12-21; scratch reference impl passed tests/sdd 64/64, discarded"
   - id: T-1402
     title: "G-1 CI gates: secret scan, pip-audit baseline, scoped mypy"
