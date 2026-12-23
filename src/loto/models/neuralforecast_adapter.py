@@ -10,6 +10,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from .neuralforecast_search_policy import SearchBackend, SearchPolicyDecision, SearchStrategy
+from .neuralforecast_search_space import (
+    SearchSpaceCompleteness,
+    SearchSpaceProfile,
+    profile_fixed_config,
+    profile_ray_config,
+    profile_runtime_model_config,
+    unavailable_search_space_profile,
+)
+
 SUPPORTED_BACKENDS = {"optuna", "ray"}
 MODELS_REQUIRING_N_SERIES = {
     "AutoTSMixer",
@@ -59,6 +69,8 @@ class AutoModelPlan:
     ray_options: dict[str, Any] | None = None
     optuna_options: dict[str, Any] | None = None
     default_config_overrides: dict[str, Any] = field(default_factory=dict)
+    search_policy: SearchPolicyDecision | None = None
+    search_space_profile: SearchSpaceProfile | None = None
 
 
 def choose_backend(*, gpus: int, cpus: int, requested: str | None, parallel_trials: int = 1) -> str:
@@ -116,6 +128,76 @@ def _build_search_algorithm(backend: str, strategy: str, *, seed: int, num_sampl
     except ImportError:
         return None, "library_default(ray_absent)"
     return OptunaSearch(seed=seed), "Ray OptunaSearch"
+
+
+def _describe_search_policy(
+    search_alg: Any,
+    search_name: str,
+    *,
+    backend: str,
+    strategy: str,
+    seed: int,
+    num_samples: int,
+    model_name: str,
+) -> SearchPolicyDecision | None:
+    """Record the search algorithm this adapter really built, without changing it.
+
+    The evidence is read from the instantiated object, so a request that was served by a
+    different algorithm (for example ``cmaes`` on Ray) is visible as a substitution.
+    """
+
+    if num_samples < 1:
+        return None
+    requested = SearchStrategy(strategy)
+    reasons = ["AUTO_STRATEGY" if requested is SearchStrategy.AUTO else "EXPLICIT_STRATEGY"]
+    if search_alg is None:
+        module = "optuna.samplers" if backend == "optuna" else "ray.tune.search"
+        return SearchPolicyDecision(
+            model_name=model_name,
+            backend=SearchBackend(backend),
+            requested_strategy=requested,
+            resolved_strategy=requested,
+            algorithm_name="library_default",
+            algorithm_module=module,
+            effective_algorithm_name="library_default",
+            search_seed=seed,
+            num_samples=num_samples,
+            reason_codes=tuple(reasons),
+            fallback_used=True,
+            fallback_reason=search_name,
+        )
+
+    algorithm_name = type(search_alg).__name__
+    resolved, module, kwargs = {
+        "RandomSampler": (SearchStrategy.RANDOM, "optuna.samplers", {"seed": seed}),
+        "CmaEsSampler": (SearchStrategy.CMAES, "optuna.samplers", {"seed": seed}),
+        "TPESampler": (
+            SearchStrategy.TPE,
+            "optuna.samplers",
+            {"seed": seed, "multivariate": True},
+        ),
+        "BasicVariantGenerator": (
+            SearchStrategy.RANDOM,
+            "ray.tune.search.basic_variant",
+            {"random_state": seed},
+        ),
+        "OptunaSearch": (SearchStrategy.TPE, "ray.tune.search.optuna", {"seed": seed}),
+    }[algorithm_name]
+    if requested is not SearchStrategy.AUTO and resolved is not requested:
+        reasons.append("REQUESTED_STRATEGY_SUBSTITUTED")
+    return SearchPolicyDecision(
+        model_name=model_name,
+        backend=SearchBackend(backend),
+        requested_strategy=requested,
+        resolved_strategy=resolved,
+        algorithm_name=algorithm_name,
+        algorithm_module=module,
+        algorithm_kwargs=kwargs,
+        effective_algorithm_name=algorithm_name,
+        search_seed=seed,
+        num_samples=num_samples,
+        reason_codes=tuple(reasons),
+    )
 
 
 def _merge_default_config_overrides(
@@ -221,6 +303,22 @@ def resolve_auto_model_plan(request: AutoModelRequest) -> AutoModelPlan:
         default_config_overrides = dict(config)
         adjustments.append("official_default_search_space_with_fixed_controls")
 
+    if not custom_config:
+        search_space_profile = unavailable_search_space_profile(
+            backend=backend,
+            model_name=request.model_name,
+            reason=(
+                "official default search space is delegated to the installed NeuralForecast runtime"
+            ),
+        )
+    elif backend == "ray":
+        # A Ray config may mix constants with tune domains, so inspect each value.
+        search_space_profile = profile_ray_config(config, model_name=request.model_name)
+    else:
+        search_space_profile = profile_fixed_config(
+            config, backend=backend, model_name=request.model_name
+        )
+
     if search_alg is not None:
         constructor_kwargs["search_alg"] = search_alg
     return AutoModelPlan(
@@ -236,6 +334,16 @@ def resolve_auto_model_plan(request: AutoModelRequest) -> AutoModelPlan:
         if backend == "optuna" and request.parallel_trials > 1
         else None,
         default_config_overrides=default_config_overrides,
+        search_policy=_describe_search_policy(
+            search_alg,
+            search_name,
+            backend=backend,
+            strategy=request.search_strategy,
+            seed=request.random_seed,
+            num_samples=request.num_samples,
+            model_name=request.model_name,
+        ),
+        search_space_profile=search_space_profile,
     )
 
 
@@ -272,4 +380,18 @@ def construct_auto_model(plan: AutoModelPlan):
         if optuna_options_cls is None:
             raise ValueError("NeuralForecast does not expose OptunaOptions")
         kwargs["optuna_options"] = optuna_options_cls(**plan.optuna_options)
-    return cls(**kwargs)
+    model = cls(**kwargs)
+
+    # Attach evidence only; neither attribute influences search or training.
+    if plan.search_policy is not None:
+        model.search_policy_decision = plan.search_policy.model_dump(mode="json")
+    profile = plan.search_space_profile
+    if profile is None or profile.completeness is SearchSpaceCompleteness.UNAVAILABLE:
+        profile = profile_runtime_model_config(
+            model,
+            backend=plan.backend,
+            model_name=plan.model_name,
+            fallback=profile,
+        )
+    model.search_space_profile = profile.model_dump(mode="json")
+    return model

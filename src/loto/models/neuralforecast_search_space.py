@@ -241,6 +241,13 @@ class _Trial:
             return high
         return math.sqrt(low * high) if log and low > 0 else (low + high) / 2
 
+    # NeuralForecast's official default search spaces still call the legacy Optuna names.
+    def suggest_loguniform(self, name: str, low: float, high: float) -> float:
+        return self.suggest_float(name, low, high, log=True)
+
+    def suggest_uniform(self, name: str, low: float, high: float) -> float:
+        return self.suggest_float(name, low, high)
+
 
 def profile_optuna_config(
     config: Callable[[Any], dict[str, Any]], *, model_name: str | None = None
