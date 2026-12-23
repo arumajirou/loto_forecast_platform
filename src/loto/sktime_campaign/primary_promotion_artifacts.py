@@ -252,11 +252,7 @@ def _verify_sha256sums(output_dir: Path) -> None:
         raise P11VerificationError("SHA256SUMS coverage mismatch")
 
 
-def verify_p11(
-    output_dir: Path,
-    request: PrimaryPromotionAuthorizationRequest,
-) -> dict[str, Any]:
-    response = _load_json(output_dir / "response.json")
+def _verify_p11_response(response: Any) -> None:
     if response.get("status") != "PASS":
         raise P11VerificationError("P11 response status mismatch")
     if response.get("decision") != ("AUTHORIZED_FOR_ONE_PRIMARY_PROMOTION_TRANSACTION"):
@@ -276,6 +272,12 @@ def verify_p11(
             raise P11VerificationError(f"P11 changed forbidden field: {field}")
     if response.get("promotion_status") != "APPROVED_NOT_PRIMARY":
         raise P11VerificationError("P11 promotion status mismatch")
+
+
+def _verify_p11_request_artifacts(
+    output_dir: Path,
+    request: PrimaryPromotionAuthorizationRequest,
+) -> Any:
     if _load_json(output_dir / "P10_LINEAGE.json") != request.p10.model_dump(mode="json"):
         raise P11VerificationError("P10 lineage mismatch")
     if _load_json(output_dir / "DEPLOYMENT_PRECONDITION.json") != (
@@ -289,9 +291,20 @@ def verify_p11(
     expected_approvals = [item.model_dump(mode="json") for item in request.approvals]
     if approvals != expected_approvals:
         raise P11VerificationError("approvals mismatch")
+    return intent
+
+
+def _verify_p11_signature_verification(output_dir: Path) -> None:
     verification = _load_json(output_dir / "SIGNATURE_VERIFICATION.json")
     if len(verification) != 3 or not all(item.get("verified") is True for item in verification):
         raise P11VerificationError("signature verification evidence mismatch")
+
+
+def _verify_p11_authorization(
+    output_dir: Path,
+    request: PrimaryPromotionAuthorizationRequest,
+    intent: Any,
+) -> Any:
     authorization = _load_json(output_dir / "PRIMARY_PROMOTION_AUTHORIZATION.json")
     try:
         verify_authorization_seal(authorization)
@@ -305,6 +318,10 @@ def verify_p11(
         raise P11VerificationError("authorization deployment state mismatch")
     if authorization.get("target_primary") != intent["target_primary"]:
         raise P11VerificationError("authorization target primary mismatch")
+    return authorization
+
+
+def _verify_p11_requirements_and_rollback(output_dir: Path, authorization: Any) -> None:
     requirements = _load_json(output_dir / "P12_TRANSACTION_REQUIREMENTS.json")
     if requirements.get("authorization_id") != authorization["authorization_id"]:
         raise P11VerificationError("P12 authorization ID mismatch")
@@ -315,6 +332,18 @@ def verify_p11(
         raise P11VerificationError("rollback target mismatch")
     if rollback.get("automatic_rollback") is not False:
         raise P11VerificationError("automatic rollback was enabled")
+
+
+def verify_p11(
+    output_dir: Path,
+    request: PrimaryPromotionAuthorizationRequest,
+) -> dict[str, Any]:
+    response = _load_json(output_dir / "response.json")
+    _verify_p11_response(response)
+    intent = _verify_p11_request_artifacts(output_dir, request)
+    _verify_p11_signature_verification(output_dir)
+    authorization = _verify_p11_authorization(output_dir, request, intent)
+    _verify_p11_requirements_and_rollback(output_dir, authorization)
     _verify_manifest(output_dir)
     _verify_sha256sums(output_dir)
     return {

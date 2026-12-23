@@ -434,16 +434,7 @@ def verify_authorization_seal(authorization: dict[str, Any]) -> None:
         raise ValueError("primary promotion authorization seal mismatch")
 
 
-def validate_primary_promotion_transaction(
-    authorization: dict[str, Any],
-    transaction: PrimaryPromotionTransactionRequest,
-    *,
-    consumed_authorization_ids: set[str],
-    consumed_transaction_nonces: set[str],
-    observed_deployment_state_sha256: str,
-    now_utc: str,
-) -> None:
-    verify_authorization_seal(authorization)
+def _check_authorization_flags(authorization: dict[str, Any]) -> None:
     if authorization.get("decision") != ("AUTHORIZED_FOR_ONE_PRIMARY_PROMOTION_TRANSACTION"):
         raise ValueError("authorization decision mismatch")
     if authorization.get("primary_promotion_authorized") is not True:
@@ -454,6 +445,9 @@ def validate_primary_promotion_transaction(
         raise ValueError("authorization is not one-time")
     if authorization.get("consumed") is not False:
         raise ValueError("authorization is already consumed")
+
+
+def _check_authorization_expiry(authorization: dict[str, Any], now_utc: str) -> None:
     now = _parse_utc(now_utc, label="now_utc")
     expires = _parse_utc(
         str(authorization["expires_at_utc"]),
@@ -461,6 +455,12 @@ def validate_primary_promotion_transaction(
     )
     if now > expires:
         raise ValueError("primary promotion authorization expired")
+
+
+def _check_transaction_exact_match(
+    authorization: dict[str, Any],
+    transaction: PrimaryPromotionTransactionRequest,
+) -> None:
     exact = {
         "authorization_id": authorization["authorization_id"],
         "authorization_seal_sha256": authorization["seal_sha256"],
@@ -475,9 +475,39 @@ def validate_primary_promotion_transaction(
     for label, expected in exact.items():
         if transaction_payload[label] != expected:
             raise ValueError(f"primary promotion transaction changed {label}")
+
+
+def _check_transaction_state_and_consumption(
+    transaction: PrimaryPromotionTransactionRequest,
+    *,
+    consumed_authorization_ids: set[str],
+    consumed_transaction_nonces: set[str],
+    observed_deployment_state_sha256: str,
+) -> None:
     if transaction.expected_deployment_state_sha256 != observed_deployment_state_sha256:
         raise ValueError("deployment state compare-and-swap precondition failed")
     if transaction.authorization_id in consumed_authorization_ids:
         raise ValueError("authorization ID already consumed")
     if transaction.transaction_nonce in consumed_transaction_nonces:
         raise ValueError("transaction nonce already consumed")
+
+
+def validate_primary_promotion_transaction(
+    authorization: dict[str, Any],
+    transaction: PrimaryPromotionTransactionRequest,
+    *,
+    consumed_authorization_ids: set[str],
+    consumed_transaction_nonces: set[str],
+    observed_deployment_state_sha256: str,
+    now_utc: str,
+) -> None:
+    verify_authorization_seal(authorization)
+    _check_authorization_flags(authorization)
+    _check_authorization_expiry(authorization, now_utc)
+    _check_transaction_exact_match(authorization, transaction)
+    _check_transaction_state_and_consumption(
+        transaction,
+        consumed_authorization_ids=consumed_authorization_ids,
+        consumed_transaction_nonces=consumed_transaction_nonces,
+        observed_deployment_state_sha256=observed_deployment_state_sha256,
+    )

@@ -330,83 +330,122 @@ def run_oof(
     return {"folds": fold_rows, "results": results}
 
 
+def _passed_rows(group: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [row for row in group if row.get("status") == "PASS"]
+
+
+def _aggregate_status(passed: list[dict[str, Any]], group: list[dict[str, Any]]) -> str:
+    if len(passed) == len(group):
+        return "PASS"
+    if passed:
+        return "PARTIAL"
+    if all(str(row.get("status")) == "UNAVAILABLE" for row in group):
+        return "UNAVAILABLE"
+    return "FAILED"
+
+
+def _metric_summary(values: np.ndarray, name: str) -> dict[str, float]:
+    return {
+        "mean": float(values.mean()),
+        "variance": float(values.var()),
+        "worst": float(values.min() if "hit" in name else values.max()),
+    }
+
+
+def _build_metrics(
+    passed: list[dict[str, Any]],
+    metric_names: tuple[str, ...],
+    extract: Callable[[dict[str, Any], str], float],
+) -> dict[str, Any]:
+    metrics: dict[str, Any] = {}
+    for name in metric_names:
+        values = np.asarray([extract(row, name) for row in passed], dtype=float)
+        metrics[name] = _metric_summary(values, name)
+    return metrics
+
+
+def _group_by_seed(
+    rows: list[dict[str, Any]],
+) -> dict[tuple[str, str, int], list[dict[str, Any]]]:
+    groups: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
+    for row in rows:
+        key = (str(row["candidate_kind"]), str(row["candidate_id"]), int(row["seed"]))
+        groups.setdefault(key, []).append(row)
+    return groups
+
+
+def _group_by_candidate(
+    rows: list[dict[str, Any]],
+) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in rows:
+        groups.setdefault((str(row["candidate_kind"]), str(row["candidate_id"])), []).append(row)
+    return groups
+
+
+def _seed_metric_item(
+    kind: str,
+    candidate_id: str,
+    seed: int,
+    group: list[dict[str, Any]],
+    metric_names: tuple[str, ...],
+) -> dict[str, Any]:
+    passed = _passed_rows(group)
+    item: dict[str, Any] = {
+        "candidate_kind": kind,
+        "candidate_id": candidate_id,
+        "seed": seed,
+        "fold_count": len(group),
+        "passed_fold_count": len(passed),
+        "status": _aggregate_status(passed, group),
+    }
+    if passed:
+        item["metrics"] = _build_metrics(
+            passed,
+            metric_names,
+            lambda row, name: row["metrics"][name],
+        )
+    return item
+
+
+def _candidate_aggregate_item(
+    kind: str,
+    candidate_id: str,
+    group: list[dict[str, Any]],
+    metric_names: tuple[str, ...],
+) -> dict[str, Any]:
+    passed = _passed_rows(group)
+    item: dict[str, Any] = {
+        "candidate_kind": kind,
+        "candidate_id": candidate_id,
+        "seed_count": len(group),
+        "passed_seed_count": len(passed),
+        "seeds": [row["seed"] for row in group],
+        "status": _aggregate_status(passed, group),
+    }
+    if passed:
+        item["metrics"] = _build_metrics(
+            passed,
+            metric_names,
+            lambda row, name: row["metrics"][name]["mean"],
+        )
+    return item
+
+
 def aggregate_oof_results(
     rows: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Aggregate folds per seed, then seeds per candidate; never select one best seed."""
 
     metric_names = ("hit_at_1", "all_position_hit_at_1", "mae", "mse", "rmse")
-    per_seed_groups: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
-    for row in rows:
-        key = (str(row["candidate_kind"]), str(row["candidate_id"]), int(row["seed"]))
-        per_seed_groups.setdefault(key, []).append(row)
-
-    seed_metrics: list[dict[str, Any]] = []
-    for (kind, candidate_id, seed), group in sorted(per_seed_groups.items()):
-        passed = [row for row in group if row.get("status") == "PASS"]
-        group_statuses = [str(row.get("status")) for row in group]
-        if len(passed) == len(group):
-            seed_status = "PASS"
-        elif passed:
-            seed_status = "PARTIAL"
-        elif all(status == "UNAVAILABLE" for status in group_statuses):
-            seed_status = "UNAVAILABLE"
-        else:
-            seed_status = "FAILED"
-        item: dict[str, Any] = {
-            "candidate_kind": kind,
-            "candidate_id": candidate_id,
-            "seed": seed,
-            "fold_count": len(group),
-            "passed_fold_count": len(passed),
-            "status": seed_status,
-        }
-        if passed:
-            item["metrics"] = {}
-            for name in metric_names:
-                values = np.asarray([row["metrics"][name] for row in passed], dtype=float)
-                item["metrics"][name] = {
-                    "mean": float(values.mean()),
-                    "variance": float(values.var()),
-                    "worst": float(values.min() if "hit" in name else values.max()),
-                }
-        seed_metrics.append(item)
-
-    candidate_groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for row in seed_metrics:
-        candidate_groups.setdefault(
-            (str(row["candidate_kind"]), str(row["candidate_id"])), []
-        ).append(row)
-    aggregates: list[dict[str, Any]] = []
-    for (kind, candidate_id), group in sorted(candidate_groups.items()):
-        passed = [row for row in group if row.get("status") == "PASS"]
-        group_statuses = [str(row.get("status")) for row in group]
-        if len(passed) == len(group):
-            candidate_status = "PASS"
-        elif passed:
-            candidate_status = "PARTIAL"
-        elif all(status == "UNAVAILABLE" for status in group_statuses):
-            candidate_status = "UNAVAILABLE"
-        else:
-            candidate_status = "FAILED"
-        item = {
-            "candidate_kind": kind,
-            "candidate_id": candidate_id,
-            "seed_count": len(group),
-            "passed_seed_count": len(passed),
-            "seeds": [row["seed"] for row in group],
-            "status": candidate_status,
-        }
-        if passed:
-            item["metrics"] = {}
-            for name in metric_names:
-                values = np.asarray([row["metrics"][name]["mean"] for row in passed], dtype=float)
-                item["metrics"][name] = {
-                    "mean": float(values.mean()),
-                    "variance": float(values.var()),
-                    "worst": float(values.min() if "hit" in name else values.max()),
-                }
-        aggregates.append(item)
+    seed_metrics = [
+        _seed_metric_item(kind, candidate_id, seed, group, metric_names)
+        for (kind, candidate_id, seed), group in sorted(_group_by_seed(rows).items())
+    ]
+    aggregates = [
+        _candidate_aggregate_item(kind, candidate_id, group, metric_names)
+        for (kind, candidate_id), group in sorted(_group_by_candidate(seed_metrics).items())
+    ]
     return seed_metrics, aggregates
 
 
