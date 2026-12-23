@@ -93,7 +93,7 @@ jobs:
             --quiet \
             --python "$python" \
             --index-url https://download.pytorch.org/whl/cpu \
-            "torch==2.9.1"
+            "torch==2.15.0"
           uv pip install \
             --quiet \
             --python "$python" \
