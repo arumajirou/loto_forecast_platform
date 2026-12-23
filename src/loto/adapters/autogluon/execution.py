@@ -172,7 +172,7 @@ def _validate_fit_mode(request: ProviderRequestV2) -> None:
         )
 
 
-def build_execution_plan(request: ProviderRequestV2) -> ExecutionPlan:
+def _check_deferred_execution_mode(request: ProviderRequestV2) -> None:
     if request.execution_mode in {
         ExecutionMode.ZERO_SHOT_FOUNDATION,
         ExecutionMode.FINE_TUNE_FOUNDATION,
@@ -183,16 +183,9 @@ def build_execution_plan(request: ProviderRequestV2) -> ExecutionPlan:
             f"{request.execution_mode.value} is deferred to the foundation-model phase",
         )
 
-    _validate_model_ids(request.model_ids)
-    _validate_fit_mode(request)
-    explicit_mode = request.execution_mode in {
-        ExecutionMode.EXPLICIT_SINGLE_MODEL,
-        ExecutionMode.EXPLICIT_MULTI_MODEL,
-        ExecutionMode.HPO_SINGLE_MODEL,
-    }
-    hpo_mode = request.execution_mode is ExecutionMode.HPO_SINGLE_MODEL
 
-    ledger: list[ArgumentLedgerEntry] = [
+def _initial_ledger(request: ProviderRequestV2) -> list[ArgumentLedgerEntry]:
+    return [
         _ledger(
             "execution_mode",
             request.execution_mode.value,
@@ -206,6 +199,11 @@ def build_execution_plan(request: ProviderRequestV2) -> ExecutionPlan:
             ArgumentStatus.ACCEPTED if request.model_ids else ArgumentStatus.NOT_APPLICABLE,
         ),
     ]
+
+
+def _predictor_kwargs(
+    request: ProviderRequestV2, ledger: list[ArgumentLedgerEntry]
+) -> dict[str, Any]:
     predictor = request.predictor
     predictor_kwargs: dict[str, Any] = {
         "target": predictor.target,
@@ -286,7 +284,10 @@ def build_execution_plan(request: ProviderRequestV2) -> ExecutionPlan:
                 ArgumentStatus.NOT_APPLICABLE,
             )
         )
+    return predictor_kwargs
 
+
+def _base_fit_kwargs(request: ProviderRequestV2) -> dict[str, Any]:
     fit = request.fit
     fit_kwargs: dict[str, Any] = {
         "num_val_windows": fit.num_val_windows,
@@ -303,115 +304,136 @@ def build_execution_plan(request: ProviderRequestV2) -> ExecutionPlan:
         fit_kwargs["refit_every_n_windows"] = fit.refit_every_n_windows
     if fit.ensemble_hyperparameters is not None:
         fit_kwargs["ensemble_hyperparameters"] = fit.ensemble_hyperparameters
+    return fit_kwargs
 
-    if explicit_mode:
-        hyperparameters = _explicit_hyperparameters(request)
-        fit_kwargs["hyperparameters"] = hyperparameters
+
+def _apply_explicit_fit(
+    request: ProviderRequestV2,
+    fit_kwargs: dict[str, Any],
+    ledger: list[ArgumentLedgerEntry],
+) -> None:
+    fit = request.fit
+    hyperparameters = _explicit_hyperparameters(request)
+    fit_kwargs["hyperparameters"] = hyperparameters
+    ledger.append(
+        _ledger(
+            "fit.hyperparameters",
+            fit.hyperparameters,
+            hyperparameters,
+            ArgumentStatus.TRANSFORMED,
+            "model_ids converted to AutoGluon hyperparameters model keys",
+        )
+    )
+    ledger.append(
+        _ledger(
+            "fit.presets",
+            fit.presets,
+            None,
+            ArgumentStatus.DROPPED_WITH_REASON
+            if fit.presets is not None
+            else ArgumentStatus.NOT_APPLICABLE,
+            "explicit modes disable presets to prevent hidden model injection"
+            if fit.presets is not None
+            else None,
+        )
+    )
+    if request.execution_mode in {
+        ExecutionMode.EXPLICIT_SINGLE_MODEL,
+        ExecutionMode.HPO_SINGLE_MODEL,
+    }:
+        requested_ensemble = fit_kwargs["enable_ensemble"]
+        fit_kwargs["enable_ensemble"] = False
         ledger.append(
             _ledger(
-                "fit.hyperparameters",
-                fit.hyperparameters,
-                hyperparameters,
+                "fit.enable_ensemble",
+                requested_ensemble,
+                False,
                 ArgumentStatus.TRANSFORMED,
-                "model_ids converted to AutoGluon hyperparameters model keys",
+                "single-model identity certification disables ensembles",
             )
         )
+    else:
         ledger.append(
+            _ledger(
+                "fit.enable_ensemble",
+                fit.enable_ensemble,
+                fit.enable_ensemble,
+                ArgumentStatus.ACCEPTED,
+            )
+        )
+    if request.execution_mode is ExecutionMode.HPO_SINGLE_MODEL:
+        fit_kwargs["hyperparameter_tune_kwargs"] = fit.hyperparameter_tune_kwargs
+        ledger.append(
+            _ledger(
+                "fit.hyperparameter_tune_kwargs",
+                fit.hyperparameter_tune_kwargs,
+                fit.hyperparameter_tune_kwargs,
+                ArgumentStatus.ACCEPTED,
+            )
+        )
+    else:
+        ledger.append(
+            _ledger(
+                "fit.hyperparameter_tune_kwargs",
+                None,
+                None,
+                ArgumentStatus.NOT_APPLICABLE,
+            )
+        )
+
+
+def _apply_preset_fit(
+    request: ProviderRequestV2,
+    fit_kwargs: dict[str, Any],
+    ledger: list[ArgumentLedgerEntry],
+) -> None:
+    fit = request.fit
+    if fit.presets is not None:
+        fit_kwargs["presets"] = fit.presets
+    if fit.hyperparameters is not None:
+        fit_kwargs["hyperparameters"] = fit.hyperparameters
+    if fit.excluded_model_types:
+        fit_kwargs["excluded_model_types"] = list(fit.excluded_model_types)
+    ledger.extend(
+        [
             _ledger(
                 "fit.presets",
                 fit.presets,
-                None,
-                ArgumentStatus.DROPPED_WITH_REASON
+                fit.presets,
+                ArgumentStatus.ACCEPTED
                 if fit.presets is not None
                 else ArgumentStatus.NOT_APPLICABLE,
-                "explicit modes disable presets to prevent hidden model injection"
-                if fit.presets is not None
-                else None,
-            )
-        )
-        if request.execution_mode in {
-            ExecutionMode.EXPLICIT_SINGLE_MODEL,
-            ExecutionMode.HPO_SINGLE_MODEL,
-        }:
-            requested_ensemble = fit_kwargs["enable_ensemble"]
-            fit_kwargs["enable_ensemble"] = False
-            ledger.append(
-                _ledger(
-                    "fit.enable_ensemble",
-                    requested_ensemble,
-                    False,
-                    ArgumentStatus.TRANSFORMED,
-                    "single-model identity certification disables ensembles",
-                )
-            )
-        else:
-            ledger.append(
-                _ledger(
-                    "fit.enable_ensemble",
-                    fit.enable_ensemble,
-                    fit.enable_ensemble,
-                    ArgumentStatus.ACCEPTED,
-                )
-            )
-        if hpo_mode:
-            fit_kwargs["hyperparameter_tune_kwargs"] = fit.hyperparameter_tune_kwargs
-            ledger.append(
-                _ledger(
-                    "fit.hyperparameter_tune_kwargs",
-                    fit.hyperparameter_tune_kwargs,
-                    fit.hyperparameter_tune_kwargs,
-                    ArgumentStatus.ACCEPTED,
-                )
-            )
-        else:
-            ledger.append(
-                _ledger(
-                    "fit.hyperparameter_tune_kwargs",
-                    None,
-                    None,
-                    ArgumentStatus.NOT_APPLICABLE,
-                )
-            )
-    else:
-        if fit.presets is not None:
-            fit_kwargs["presets"] = fit.presets
-        if fit.hyperparameters is not None:
-            fit_kwargs["hyperparameters"] = fit.hyperparameters
-        if fit.excluded_model_types:
-            fit_kwargs["excluded_model_types"] = list(fit.excluded_model_types)
-        ledger.extend(
-            [
-                _ledger(
-                    "fit.presets",
-                    fit.presets,
-                    fit.presets,
-                    ArgumentStatus.ACCEPTED
-                    if fit.presets is not None
-                    else ArgumentStatus.NOT_APPLICABLE,
-                ),
-                _ledger(
-                    "fit.hyperparameters",
-                    fit.hyperparameters,
-                    fit.hyperparameters,
-                    ArgumentStatus.ACCEPTED
-                    if fit.hyperparameters is not None
-                    else ArgumentStatus.NOT_APPLICABLE,
-                ),
-                _ledger(
-                    "fit.hyperparameter_tune_kwargs",
-                    None,
-                    None,
-                    ArgumentStatus.NOT_APPLICABLE,
-                ),
-                _ledger(
-                    "fit.enable_ensemble",
-                    fit.enable_ensemble,
-                    fit.enable_ensemble,
-                    ArgumentStatus.ACCEPTED,
-                ),
-            ]
-        )
+            ),
+            _ledger(
+                "fit.hyperparameters",
+                fit.hyperparameters,
+                fit.hyperparameters,
+                ArgumentStatus.ACCEPTED
+                if fit.hyperparameters is not None
+                else ArgumentStatus.NOT_APPLICABLE,
+            ),
+            _ledger(
+                "fit.hyperparameter_tune_kwargs",
+                None,
+                None,
+                ArgumentStatus.NOT_APPLICABLE,
+            ),
+            _ledger(
+                "fit.enable_ensemble",
+                fit.enable_ensemble,
+                fit.enable_ensemble,
+                ArgumentStatus.ACCEPTED,
+            ),
+        ]
+    )
 
+
+def _append_fit_common_ledger(
+    request: ProviderRequestV2,
+    fit_kwargs: dict[str, Any],
+    ledger: list[ArgumentLedgerEntry],
+) -> None:
+    fit = request.fit
     for name in (
         "time_limit_seconds",
         "num_val_windows",
@@ -458,6 +480,26 @@ def build_execution_plan(request: ProviderRequestV2) -> ExecutionPlan:
             ),
         ]
     )
+
+
+def build_execution_plan(request: ProviderRequestV2) -> ExecutionPlan:
+    _check_deferred_execution_mode(request)
+    _validate_model_ids(request.model_ids)
+    _validate_fit_mode(request)
+    explicit_mode = request.execution_mode in {
+        ExecutionMode.EXPLICIT_SINGLE_MODEL,
+        ExecutionMode.EXPLICIT_MULTI_MODEL,
+        ExecutionMode.HPO_SINGLE_MODEL,
+    }
+
+    ledger = _initial_ledger(request)
+    predictor_kwargs = _predictor_kwargs(request, ledger)
+    fit_kwargs = _base_fit_kwargs(request)
+    if explicit_mode:
+        _apply_explicit_fit(request, fit_kwargs, ledger)
+    else:
+        _apply_preset_fit(request, fit_kwargs, ledger)
+    _append_fit_common_ledger(request, fit_kwargs, ledger)
 
     payload_without_hash = {
         "execution_mode": request.execution_mode.value,
