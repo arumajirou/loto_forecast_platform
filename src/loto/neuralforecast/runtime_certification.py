@@ -110,6 +110,236 @@ def _initial_result(
     }
 
 
+def _pre_save_failures(
+    initial_values: np.ndarray,
+    state_before_finite: bool,
+    initial_duplicate: bool,
+) -> list[str]:
+    pre_failures: list[str] = []
+    if not np.isfinite(initial_values).all():
+        pre_failures.append("finite_predictions_before")
+    if not state_before_finite:
+        pre_failures.append("finite_state_dict_before")
+    if initial_duplicate:
+        pre_failures.append("unique_prediction_keys_before")
+    return pre_failures
+
+
+def _collect_before_predictions(
+    result: dict[str, Any],
+    *,
+    neuralforecast: Any,
+    alias: str,
+    verbose: bool,
+    require_gpu: bool,
+    model_path: Path,
+    policy: PredictionComparisonPolicy,
+    random_seed: int,
+    stochastic_samples: int,
+    before_frame: pd.DataFrame,
+    initial_values: np.ndarray,
+    initial_duplicate: bool,
+) -> tuple[np.ndarray, bool, pd.DataFrame]:
+    if policy == "stochastic":
+        (
+            before_samples,
+            before_point,
+            before_values,
+            before_duplicate,
+            before_keys_consistent,
+        ) = collect_prediction_samples(
+            neuralforecast,
+            alias=alias,
+            verbose=verbose,
+            random_seed=random_seed,
+            sample_count=stochastic_samples,
+        )
+        result["duplicate_keys_before"] = bool(initial_duplicate or before_duplicate)
+        pd.concat(before_samples, ignore_index=True).to_csv(
+            model_path.parent / "prediction_samples_before_save.csv",
+            index=False,
+        )
+        before_reference = before_samples[0].drop(columns=["sample_index", "seed"])
+        before_reference = before_reference.rename(columns={"prediction": before_point})
+    elif require_gpu:
+        seed_runtime(random_seed)
+        prediction_probe = neuralforecast.predict(verbose=verbose)
+        prediction_probe.to_csv(model_path.parent / "prediction_before_save.csv", index=False)
+        before_reference, before_point, before_vector, before_duplicate = prediction_frame(
+            prediction_probe,
+            alias,
+        )
+        before_values = before_vector.reshape(1, -1)
+        before_keys_consistent = True
+        result["duplicate_keys_before"] = bool(initial_duplicate or before_duplicate)
+        result["point_column_before"] = before_point
+    else:
+        before_values = initial_values.reshape(1, -1)
+        before_keys_consistent = True
+        before_reference = before_frame
+    return before_values, before_keys_consistent, before_reference
+
+
+def _record_pre_save_evidence(
+    result: dict[str, Any],
+    *,
+    fitted_model: Any,
+    require_gpu: bool,
+    pre_phase_baseline: dict[str, Any],
+    resolved_training: dict[str, Any] | None,
+) -> bool:
+    runtime_pre = torch_runtime_snapshot(fitted_model)
+    gpu_pre = _safe_gpu_process_snapshot()
+    pre_phase = cuda_phase_evidence(
+        runtime_pre,
+        gpu_pre,
+        pre_phase_baseline if require_gpu else None,
+    )
+    pre_cuda = bool(pre_phase["verified"])
+    result.update(
+        {
+            "runtime_pre_save_inference": runtime_pre,
+            "gpu_pre_save_inference": gpu_pre,
+            "cuda_pre_save_phase_evidence": pre_phase,
+            "cuda_pre_save_inference_evidence": pre_cuda,
+            "cuda_training_evidence": runtime_has_cuda(runtime_pre),
+            "formal_cuda_training_evidence": formal_training_cuda(resolved_training),
+        }
+    )
+    return pre_cuda
+
+
+def _collect_after_predictions(
+    result: dict[str, Any],
+    *,
+    loaded: Any,
+    alias: str,
+    verbose: bool,
+    random_seed: int,
+    stochastic_samples: int,
+    policy: PredictionComparisonPolicy,
+    model_path: Path,
+) -> tuple[np.ndarray, str, bool, pd.DataFrame]:
+    if policy == "stochastic":
+        (
+            after_samples,
+            after_point,
+            after_values,
+            after_duplicate,
+            after_keys_consistent,
+        ) = collect_prediction_samples(
+            loaded,
+            alias=alias,
+            verbose=verbose,
+            random_seed=random_seed,
+            sample_count=stochastic_samples,
+        )
+        first_after = after_samples[0].drop(columns=["sample_index", "seed"])
+        first_after = first_after.rename(columns={"prediction": after_point})
+        first_after.to_csv(model_path.parent / "prediction_after_load.csv", index=False)
+        pd.concat(after_samples, ignore_index=True).to_csv(
+            model_path.parent / "prediction_samples_after_load.csv",
+            index=False,
+        )
+        after_reference = first_after
+        result["duplicate_keys_after"] = after_duplicate
+    else:
+        seed_runtime(random_seed)
+        prediction_after = loaded.predict(verbose=verbose)
+        prediction_after.to_csv(model_path.parent / "prediction_after_load.csv", index=False)
+        after_reference, after_point, after_vector, after_duplicate = prediction_frame(
+            prediction_after,
+            alias,
+        )
+        after_values = after_vector.reshape(1, -1)
+        after_keys_consistent = True
+        result["duplicate_keys_after"] = after_duplicate
+    return after_values, after_point, after_keys_consistent, after_reference
+
+
+def _record_reload_evidence(
+    result: dict[str, Any],
+    *,
+    loaded_model: Any,
+    require_gpu: bool,
+    reload_phase_baseline: dict[str, Any],
+) -> bool:
+    runtime_reload = torch_runtime_snapshot(loaded_model)
+    gpu_reload = _safe_gpu_process_snapshot()
+    reload_phase = cuda_phase_evidence(
+        runtime_reload,
+        gpu_reload,
+        reload_phase_baseline if require_gpu else None,
+    )
+    reload_cuda = bool(reload_phase["verified"])
+    result["runtime_reload_inference"] = runtime_reload
+    result["gpu_reload_inference"] = gpu_reload
+    result["cuda_reload_phase_evidence"] = reload_phase
+    result["cuda_reload_inference_evidence"] = reload_cuda
+    return reload_cuda
+
+
+def _prediction_failures(
+    result: dict[str, Any],
+    *,
+    policy: PredictionComparisonPolicy,
+    shape_match: bool,
+    key_match: bool,
+    finite_before: bool,
+    finite_after: bool,
+    prediction_match: bool,
+) -> list[str]:
+    failed_checks: list[str] = []
+    if not shape_match:
+        failed_checks.append("prediction_shape_match")
+    if not key_match:
+        failed_checks.append("prediction_key_match")
+    if not finite_before:
+        failed_checks.append("finite_prediction_samples_before")
+    if not finite_after:
+        failed_checks.append("finite_predictions_after")
+    if not prediction_match:
+        failed_checks.append(
+            "prediction_distribution_match" if policy == "stochastic" else "prediction_value_match"
+        )
+    if not result["state_after_finite"]:
+        failed_checks.append("finite_state_dict_after")
+    if result["duplicate_keys_before"]:
+        failed_checks.append("unique_prediction_keys_before")
+    if result["duplicate_keys_after"]:
+        failed_checks.append("unique_prediction_keys_after")
+    return failed_checks
+
+
+def _gpu_failures(
+    *,
+    require_gpu: bool,
+    formal_training: bool,
+    pre_cuda: bool,
+    reload_cuda: bool,
+) -> list[str]:
+    failed_checks: list[str] = []
+    if require_gpu and not formal_training:
+        failed_checks.append("gpu_training_evidence")
+    if require_gpu and not pre_cuda:
+        failed_checks.append("gpu_pre_save_inference_evidence")
+    if require_gpu and not reload_cuda:
+        failed_checks.append("gpu_reload_inference_evidence")
+    return failed_checks
+
+
+def _record_exception(result: dict[str, Any], exc: Exception) -> None:
+    if not result["failed_checks"]:
+        result["failed_checks"] = [f"{result['failed_phase']}_exception"]
+    result.update(
+        {
+            "status": "FAIL",
+            "error_type": type(exc).__name__,
+            "error": str(exc),
+        }
+    )
+
+
 def certify_saved_runtime(
     *,
     neuralforecast: Any,
@@ -167,13 +397,11 @@ def certify_saved_runtime(
         fitted_model = fitted_inner_model(neuralforecast)
         result["state_before_finite"] = state_dict_finite(fitted_model)
 
-        pre_failures: list[str] = []
-        if not np.isfinite(initial_values).all():
-            pre_failures.append("finite_predictions_before")
-        if not result["state_before_finite"]:
-            pre_failures.append("finite_state_dict_before")
-        if initial_duplicate:
-            pre_failures.append("unique_prediction_keys_before")
+        pre_failures = _pre_save_failures(
+            initial_values,
+            result["state_before_finite"],
+            initial_duplicate,
+        )
         if pre_failures:
             result["failed_checks"] = pre_failures
             result["error"] = "pre-save runtime certification checks failed"
@@ -182,62 +410,26 @@ def certify_saved_runtime(
         pre_phase_baseline = cuda_phase_baseline() if require_gpu else {}
         result["cuda_pre_save_phase_baseline"] = pre_phase_baseline
 
-        if policy == "stochastic":
-            (
-                before_samples,
-                before_point,
-                before_values,
-                before_duplicate,
-                before_keys_consistent,
-            ) = collect_prediction_samples(
-                neuralforecast,
-                alias=alias,
-                verbose=verbose,
-                random_seed=random_seed,
-                sample_count=stochastic_samples,
-            )
-            result["duplicate_keys_before"] = bool(initial_duplicate or before_duplicate)
-            pd.concat(before_samples, ignore_index=True).to_csv(
-                model_path.parent / "prediction_samples_before_save.csv",
-                index=False,
-            )
-            before_reference = before_samples[0].drop(columns=["sample_index", "seed"])
-            before_reference = before_reference.rename(columns={"prediction": before_point})
-        elif require_gpu:
-            seed_runtime(random_seed)
-            prediction_probe = neuralforecast.predict(verbose=verbose)
-            prediction_probe.to_csv(model_path.parent / "prediction_before_save.csv", index=False)
-            before_frame, before_point, before_vector, before_duplicate = prediction_frame(
-                prediction_probe,
-                alias,
-            )
-            before_values = before_vector.reshape(1, -1)
-            before_keys_consistent = True
-            before_reference = before_frame
-            result["duplicate_keys_before"] = bool(initial_duplicate or before_duplicate)
-            result["point_column_before"] = before_point
-        else:
-            before_values = initial_values.reshape(1, -1)
-            before_keys_consistent = True
-            before_reference = before_frame
-
-        runtime_pre = torch_runtime_snapshot(fitted_model)
-        gpu_pre = _safe_gpu_process_snapshot()
-        pre_phase = cuda_phase_evidence(
-            runtime_pre,
-            gpu_pre,
-            pre_phase_baseline if require_gpu else None,
+        before_values, before_keys_consistent, before_reference = _collect_before_predictions(
+            result,
+            neuralforecast=neuralforecast,
+            alias=alias,
+            verbose=verbose,
+            require_gpu=require_gpu,
+            model_path=model_path,
+            policy=policy,
+            random_seed=random_seed,
+            stochastic_samples=stochastic_samples,
+            before_frame=before_frame,
+            initial_values=initial_values,
+            initial_duplicate=initial_duplicate,
         )
-        pre_cuda = bool(pre_phase["verified"])
-        result.update(
-            {
-                "runtime_pre_save_inference": runtime_pre,
-                "gpu_pre_save_inference": gpu_pre,
-                "cuda_pre_save_phase_evidence": pre_phase,
-                "cuda_pre_save_inference_evidence": pre_cuda,
-                "cuda_training_evidence": runtime_has_cuda(runtime_pre),
-                "formal_cuda_training_evidence": formal_training_cuda(resolved_training),
-            }
+        pre_cuda = _record_pre_save_evidence(
+            result,
+            fitted_model=fitted_model,
+            require_gpu=require_gpu,
+            pre_phase_baseline=pre_phase_baseline,
+            resolved_training=resolved_training,
         )
 
         result["failed_phase"] = "save"
@@ -250,57 +442,29 @@ def certify_saved_runtime(
         reload_phase_baseline = cuda_phase_baseline() if require_gpu else {}
         result["cuda_reload_phase_baseline"] = reload_phase_baseline
 
-        if policy == "stochastic":
-            (
-                after_samples,
-                after_point,
-                after_values,
-                after_duplicate,
-                after_keys_consistent,
-            ) = collect_prediction_samples(
-                loaded,
+        after_values, after_point, after_keys_consistent, after_reference = (
+            _collect_after_predictions(
+                result,
+                loaded=loaded,
                 alias=alias,
                 verbose=verbose,
                 random_seed=random_seed,
-                sample_count=stochastic_samples,
+                stochastic_samples=stochastic_samples,
+                policy=policy,
+                model_path=model_path,
             )
-            first_after = after_samples[0].drop(columns=["sample_index", "seed"])
-            first_after = first_after.rename(columns={"prediction": after_point})
-            first_after.to_csv(model_path.parent / "prediction_after_load.csv", index=False)
-            pd.concat(after_samples, ignore_index=True).to_csv(
-                model_path.parent / "prediction_samples_after_load.csv",
-                index=False,
-            )
-            after_reference = first_after
-            result["duplicate_keys_after"] = after_duplicate
-        else:
-            seed_runtime(random_seed)
-            prediction_after = loaded.predict(verbose=verbose)
-            prediction_after.to_csv(model_path.parent / "prediction_after_load.csv", index=False)
-            after_reference, after_point, after_vector, after_duplicate = prediction_frame(
-                prediction_after,
-                alias,
-            )
-            after_values = after_vector.reshape(1, -1)
-            after_keys_consistent = True
-            result["duplicate_keys_after"] = after_duplicate
+        )
 
         result["predicted"] = True
         result["point_column_after"] = after_point
         loaded_model = fitted_inner_model(loaded)
         result["state_after_finite"] = state_dict_finite(loaded_model)
-        runtime_reload = torch_runtime_snapshot(loaded_model)
-        gpu_reload = _safe_gpu_process_snapshot()
-        reload_phase = cuda_phase_evidence(
-            runtime_reload,
-            gpu_reload,
-            reload_phase_baseline if require_gpu else None,
+        reload_cuda = _record_reload_evidence(
+            result,
+            loaded_model=loaded_model,
+            require_gpu=require_gpu,
+            reload_phase_baseline=reload_phase_baseline,
         )
-        reload_cuda = bool(reload_phase["verified"])
-        result["runtime_reload_inference"] = runtime_reload
-        result["gpu_reload_inference"] = gpu_reload
-        result["cuda_reload_phase_evidence"] = reload_phase
-        result["cuda_reload_inference_evidence"] = reload_cuda
 
         shape_match = before_values.shape == after_values.shape
         key_match = bool(
@@ -321,33 +485,23 @@ def certify_saved_runtime(
         finite_after = bool(np.isfinite(after_values).all())
         formal_training = result["formal_cuda_training_evidence"]
 
-        failed_checks: list[str] = []
-        if not shape_match:
-            failed_checks.append("prediction_shape_match")
-        if not key_match:
-            failed_checks.append("prediction_key_match")
-        if not finite_before:
-            failed_checks.append("finite_prediction_samples_before")
-        if not finite_after:
-            failed_checks.append("finite_predictions_after")
-        if not prediction_match:
-            failed_checks.append(
-                "prediction_distribution_match"
-                if policy == "stochastic"
-                else "prediction_value_match"
-            )
-        if not result["state_after_finite"]:
-            failed_checks.append("finite_state_dict_after")
-        if result["duplicate_keys_before"]:
-            failed_checks.append("unique_prediction_keys_before")
-        if result["duplicate_keys_after"]:
-            failed_checks.append("unique_prediction_keys_after")
-        if require_gpu and not formal_training:
-            failed_checks.append("gpu_training_evidence")
-        if require_gpu and not pre_cuda:
-            failed_checks.append("gpu_pre_save_inference_evidence")
-        if require_gpu and not reload_cuda:
-            failed_checks.append("gpu_reload_inference_evidence")
+        failed_checks = [
+            *_prediction_failures(
+                result,
+                policy=policy,
+                shape_match=shape_match,
+                key_match=key_match,
+                finite_before=finite_before,
+                finite_after=finite_after,
+                prediction_match=prediction_match,
+            ),
+            *_gpu_failures(
+                require_gpu=require_gpu,
+                formal_training=formal_training,
+                pre_cuda=pre_cuda,
+                reload_cuda=reload_cuda,
+            ),
+        ]
 
         result.update(
             {
@@ -366,10 +520,10 @@ def certify_saved_runtime(
                 ),
                 "cpu_fallback": bool(require_gpu and not reload_cuda),
                 # Deprecated aliases retained for existing artifact consumers.
-                "runtime_before": runtime_pre,
-                "runtime_after": runtime_reload,
-                "gpu_before": gpu_pre,
-                "gpu_after": gpu_reload,
+                "runtime_before": result["runtime_pre_save_inference"],
+                "runtime_after": result["runtime_reload_inference"],
+                "gpu_before": result["gpu_pre_save_inference"],
+                "gpu_after": result["gpu_reload_inference"],
                 "failed_checks": failed_checks,
             }
         )
@@ -377,13 +531,5 @@ def certify_saved_runtime(
     except RuntimeCertificationFailure:
         raise
     except Exception as exc:
-        if not result["failed_checks"]:
-            result["failed_checks"] = [f"{result['failed_phase']}_exception"]
-        result.update(
-            {
-                "status": "FAIL",
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-            }
-        )
+        _record_exception(result, exc)
         return _finish_result(model_path, result)
