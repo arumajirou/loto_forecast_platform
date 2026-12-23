@@ -21,6 +21,10 @@ Append one filled copy to `docs/CURRENT_HANDOFF.md` every Monday (Q40). Numbers 
 | Model | Runtime cert | Peak VRAM | OOF Hit@±1 | Neg. controls | Judge |
 |---|---|---|---|---|---|
 
+### Mutation score
+| Module | Killed | Survived | Timeout | Score | >= 0.70 | Ledger run_id |
+|---|---|---|---|---|---|---|
+
 ### Blockers (owner action needed first)
 - ...
 

@@ -207,6 +207,11 @@ jobs:
           done
           "$CI_VENV/bin/python" -m mypy --follow-imports=silent "${scope[@]}"
 
+      - name: Run spec trace gate
+        run: |
+          set -Eeuo pipefail
+          "$CI_VENV/bin/python" scripts/sdd/check_spec_trace.py \
+            specs/006-chronos3-provider specs/014-quality-gates
       - name: Compile Python sources
         run: |
           set -Eeuo pipefail
