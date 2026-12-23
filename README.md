@@ -36,8 +36,8 @@
 | 6ゲーム geometry | **VERIFIED** | positions・値域・select/digits契約 | 全モデル×全ゲーム完走ではない |
 | Broad v1 | **VERIFIED / FROZEN** | **174 canonical identities** | upstream実モデル総数ではない |
 | Probabilistic v1 | **VERIFIED / PARTIALLY_VERIFIED** | effective catalog **76** | Broad plannerへ自動結合されない |
-| Combined accounting | **250 identities** | 174 + 76、6ゲーム換算1,500 cells | current単一campaignが1,500行を生成する意味ではない |
-| Broad campaign planner | **VERIFIED CONTRACT** | `174 × 6 = 1,044` units | probabilistic 76を含まない |
+| Combined accounting | **250 identities** | 174 + 76、6ゲーム換算1,500 cells | 現在の `loto3 campaign --plan-only` は 1,500 pairs を出力する |
+| Broad campaign planner | **VERIFIED** | `250 × 6 = 1,500` model-game pairs（174 Broad + 76 probabilistic） | 1,500 pairs全件の実行・検証を意味しない |
 | Expanded v2 | **SOURCE-BACKED / NOT FROZEN** | AutoGluon 37 + GluonTS 9 + skforecast 27を含むderived total **244**（skforecast Phase 4Aは #324 でmerge済み） | 244全件runtime-certified、最終inventory freezeではない |
 | scikit-learn dynamic | **VERIFIED / PARTIALLY_VERIFIED** | installed-version discovery / smoke / certify | 全estimator成功保証ではない |
 | StatsForecast | **VERIFIED / PARTIALLY_VERIFIED** | Broad 41 / shared 8 / development evidence | Holdout/Prospectiveではない |
@@ -113,7 +113,7 @@
 Broad v1                                      = 174
 Probabilistic effective v1                    = 76
 Combined Broad + Probabilistic accounting     = 250
-Current Broad campaign planner                = 174 × 6 = 1,044
+Current campaign planner (`--plan-only`)      = 250 × 6 = 1,500
 Combined accounting × six games               = 250 × 6 = 1,500
 Expanded v2 current main after GluonTS         = 218
 Expanded v2 with skforecast Phase 4A (merged #324)  = 244
@@ -289,7 +289,7 @@ uv run loto3 games
 uv run loto3 catalog --counts
 uv run loto models list   # `loto3 models` does not exist
 
-# Broad-only plan: 174 × 6 = 1,044 (documented contract; see note below)
+# Plan: 250 × 6 = 1,500 model-game pairs
 uv run loto3 campaign --output unused --plan-only
 
 # Expanded v2 must report 244
@@ -301,7 +301,7 @@ ROOT="$PWD" SKTIME_NO_PAUSE=1 bash scripts/run_sktime_p1_matrix_certification.sh
 
 ---
 
-> **既知の不一致（未解決）:** 現在の `loto3 campaign --plan-only` は `model_game_pairs` 1,500 を出力します（6ゲーム × 250）。上の 1,044 は Broad のみの契約値で、Probabilistic 76 を含まない必要があります。どちらが正しいかはコード側の判断が必要です。
+> **計画器の件数:** `loto3 campaign --plan-only` は `model_game_pairs` 1,500 を出力し、これは Broad 174 と Probabilistic 76 の合計 250 に 6 ゲームを掛けた値です。`docs/STATUS.md` は Broad のみの 1,044 と書いているため、そちらは未更新です。
 
 > **Darts overlay（未接続）:** `src/loto/models/expanded_inventory_v2.py`（PR #470）は Darts 0.46.1 の 55 source identities を重ねますが、`implementation_catalog.expanded_inventory_counts()` には接続していません。上の 244 にはこの overlay を含みません。
 
