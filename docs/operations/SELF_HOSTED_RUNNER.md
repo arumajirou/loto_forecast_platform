@@ -110,6 +110,18 @@ The workflow becomes dispatchable after it exists on the default branch.
 4. Review `preflight.json`, `postflight.json`, `nvidia-smi` data, PyTorch CUDA runtime, device name, finite matrix result, and uploaded logs.
 5. Only after smoke passes, run `suite=full`.
 
+Two optional inputs run a short check instead of the GPU suite. Leave both at their defaults for a normal GPU run.
+
+| Input | Runs | Needs a GPU |
+|---|---|---|
+| `actions_only=true` | checkout and Python setup compatibility only | no |
+| `dependency_profile=postgres` | locked install plus `psycopg` import | no |
+| `dependency_profile=ray-core` | one Ray Tune trial | no |
+| `dependency_profile=ray-optimization` | one trial through `loto.optimization.search.optimize_ray` | no |
+| `dependency_profile=routine` | GluonTS, MLflow, Uvicorn and Hypothesis checks | no |
+
+Use these after a dependency or Actions update. They do not replace the GPU acceptance evidence below.
+
 Acceptance evidence:
 
 ```text
