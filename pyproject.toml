@@ -101,3 +101,9 @@ dev = [
 [tool.mypy]
 python_version = "3.13"
 ignore_missing_imports = true
+
+[tool.uv]
+# torch (cu13) and xgboost (cu12) each pull an NCCL wheel, and both wheels install
+# nvidia/nccl/lib/libnccl.so.2. When cu12 lands last, `import torch` fails with
+# "undefined symbol: ncclCommResume". Keep only the cu13 wheel that torch needs.
+override-dependencies = ["nvidia-nccl-cu12 ; sys_platform == 'never'"]
