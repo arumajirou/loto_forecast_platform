@@ -75,6 +75,61 @@ def _read_manifest(source: str | Path | Mapping[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def _check_schema_version(payload: dict[str, Any]) -> None:
+    if payload.get("schema_version") != SCHEMA_VERSION:
+        raise RevisionPinError(
+            f"unsupported schema_version: {payload.get('schema_version')!r}; "
+            f"expected {SCHEMA_VERSION}"
+        )
+
+
+def _get_pins(payload: dict[str, Any]) -> list[Any]:
+    rows = payload.get("pins")
+    if not isinstance(rows, list):
+        raise RevisionPinError("pins must be an array")
+    return rows
+
+
+def _parse_pin_row(row: Any, index: int) -> tuple[str, str, str]:
+    if not isinstance(row, dict):
+        raise RevisionPinError(f"pins[{index}] must be an object")
+    model_id = str(row.get("model_id", "")).strip()
+    repo_id = str(row.get("repo_id", "")).strip()
+    revision_raw = str(row.get("revision", "")).strip()
+    if not model_id:
+        raise RevisionPinError(f"pins[{index}].model_id is required")
+    return model_id, repo_id, revision_raw
+
+
+def _validate_pin_against_catalog(
+    model_id: str,
+    repo_id: str,
+    revision_raw: str,
+    by_id: dict[str, ModelEntry],
+    result: dict[str, str],
+) -> str:
+    if model_id in result:
+        raise RevisionPinError(f"duplicate model_id in manifest: {model_id}")
+    entry = by_id.get(model_id)
+    if entry is None:
+        raise RevisionPinError(f"unknown catalog model_id: {model_id}")
+    if entry.repo_id is None:
+        raise RevisionPinError(f"model does not support repository revision pins: {model_id}")
+    if repo_id != entry.repo_id:
+        raise RevisionPinError(
+            f"repo_id mismatch for {model_id}: manifest={repo_id!r}, catalog={entry.repo_id!r}"
+        )
+    return validate_revision(revision_raw)
+
+
+def _check_complete_manifest(entries: Sequence[ModelEntry], result: dict[str, str]) -> None:
+    expected = {entry.model_id for entry in entries if entry.revision_status == "UNPINNED"}
+    missing = sorted(expected - result.keys())
+    extra = sorted(result.keys() - expected)
+    if missing or extra:
+        raise RevisionPinError(f"complete manifest mismatch: missing={missing}, unexpected={extra}")
+
+
 def validate_manifest(
     source: str | Path | Mapping[str, Any],
     entries: Sequence[ModelEntry],
@@ -88,46 +143,19 @@ def validate_manifest(
     additionally requires every currently unpinned catalog model to be present.
     """
     payload = _read_manifest(source)
-    if payload.get("schema_version") != SCHEMA_VERSION:
-        raise RevisionPinError(
-            f"unsupported schema_version: {payload.get('schema_version')!r}; "
-            f"expected {SCHEMA_VERSION}"
-        )
-    rows = payload.get("pins")
-    if not isinstance(rows, list):
-        raise RevisionPinError("pins must be an array")
+    _check_schema_version(payload)
+    rows = _get_pins(payload)
 
     by_id = {entry.model_id: entry for entry in entries}
     result: dict[str, str] = {}
     for index, row in enumerate(rows):
-        if not isinstance(row, dict):
-            raise RevisionPinError(f"pins[{index}] must be an object")
-        model_id = str(row.get("model_id", "")).strip()
-        repo_id = str(row.get("repo_id", "")).strip()
-        revision_raw = str(row.get("revision", "")).strip()
-        if not model_id:
-            raise RevisionPinError(f"pins[{index}].model_id is required")
-        if model_id in result:
-            raise RevisionPinError(f"duplicate model_id in manifest: {model_id}")
-        entry = by_id.get(model_id)
-        if entry is None:
-            raise RevisionPinError(f"unknown catalog model_id: {model_id}")
-        if entry.repo_id is None:
-            raise RevisionPinError(f"model does not support repository revision pins: {model_id}")
-        if repo_id != entry.repo_id:
-            raise RevisionPinError(
-                f"repo_id mismatch for {model_id}: manifest={repo_id!r}, catalog={entry.repo_id!r}"
-            )
-        result[model_id] = validate_revision(revision_raw)
+        model_id, repo_id, revision_raw = _parse_pin_row(row, index)
+        result[model_id] = _validate_pin_against_catalog(
+            model_id, repo_id, revision_raw, by_id, result
+        )
 
     if require_complete:
-        expected = {entry.model_id for entry in entries if entry.revision_status == "UNPINNED"}
-        missing = sorted(expected - result.keys())
-        extra = sorted(result.keys() - expected)
-        if missing or extra:
-            raise RevisionPinError(
-                f"complete manifest mismatch: missing={missing}, unexpected={extra}"
-            )
+        _check_complete_manifest(entries, result)
     return result
 
 

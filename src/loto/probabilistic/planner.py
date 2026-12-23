@@ -73,110 +73,135 @@ def _selected_specs(config: ProbabilisticRunConfig):
     return specs
 
 
+def _no_compatible_game_trial(spec: Any, config: ProbabilisticRunConfig) -> TrialPlan:
+    return TrialPlan(
+        trial_id=f"{spec.model_id}__no-compatible-game",
+        model_id=spec.model_id,
+        family=spec.family,
+        game="",
+        target_mode="",
+        backend="builtin",
+        inference_profile_id=None,
+        prior_profile_id=config.prior_profile,
+        resource_class=None,
+        allowed=False,
+        reason_code="TARGET_MODE_UNSUPPORTED",
+        details=(f"configured_games={','.join(config.games)}",),
+        seed=config.seeds[0],
+    )
+
+
+def _backends_for(config: ProbabilisticRunConfig, spec: Any) -> list[str]:
+    if config.backend_policy == "primary_native":
+        return [spec.primary_backend]
+    if config.backend_policy == "all_declared":
+        return list(spec.backends)
+    return config.backends or ["builtin"]
+
+
+def _profile_ids_for(config: ProbabilisticRunConfig, spec: Any) -> list[str | None]:
+    if config.backend_policy == "primary_native":
+        return [spec.primary_profile]
+    if config.profile != "exhaustive":
+        return [None]
+    profile_ids: list[str | None] = [None, *config.inference_profiles]
+    if not config.inference_profiles:
+        profile_ids.extend(profile.profile_id for profile in list_inference_profiles())
+    return profile_ids
+
+
+def _relevant_profiles_for(
+    config: ProbabilisticRunConfig, spec: Any, backend: str, profile_ids: list[str | None]
+) -> list[str | None]:
+    if backend in {"builtin", "arviz"}:
+        return [None]
+    if config.backend_policy == "primary_native":
+        return [spec.primary_profile]
+    return profile_ids
+
+
+def _profile_backend_mismatch(config: ProbabilisticRunConfig, profile: Any, backend: str) -> bool:
+    return config.profile == "exhaustive" and profile.backend not in {
+        backend,
+        "cmdstanpy" if backend == "stan" else backend,
+    }
+
+
+def _append_profile_trials(
+    trials: list[TrialPlan],
+    config: ProbabilisticRunConfig,
+    spec: Any,
+    game: str,
+    target_mode: str,
+    backend: str,
+    profile_id: str | None,
+) -> None:
+    if profile_id:
+        try:
+            profile = get_inference_profile(profile_id)
+        except KeyError:
+            trials.append(
+                TrialPlan(
+                    trial_id=f"{spec.model_id}__{backend}__{profile_id}",
+                    model_id=spec.model_id,
+                    family=spec.family,
+                    game=game,
+                    target_mode=target_mode,
+                    backend=backend,
+                    inference_profile_id=profile_id,
+                    prior_profile_id=config.prior_profile,
+                    resource_class=None,
+                    allowed=False,
+                    reason_code="UNKNOWN_INFERENCE_PROFILE",
+                    details=(),
+                    seed=config.seeds[0],
+                )
+            )
+            return
+        if _profile_backend_mismatch(config, profile, backend):
+            return
+    decision = decide_compatibility(
+        spec,
+        geometry=geometry_for(game),
+        backend=backend,
+        profile_id=profile_id,
+        include_experimental=config.include_experimental,
+        prior_profile_id=config.prior_profile,
+        exogenous_features_available=spec.supports_exogenous,
+        exogenous_feature_count=1 if spec.supports_exogenous else 0,
+    )
+    for seed in config.seeds:
+        trials.append(
+            TrialPlan(
+                trial_id=f"{spec.model_id}__{game}__{backend}__{profile_id or 'analytic'}__s{seed}",
+                model_id=spec.model_id,
+                family=spec.family,
+                game=game,
+                target_mode=target_mode,
+                backend=backend,
+                inference_profile_id=profile_id,
+                prior_profile_id=config.prior_profile,
+                resource_class=decision.required_resource_class,
+                allowed=decision.allowed,
+                reason_code=str(decision.reason_code),
+                details=decision.details,
+                seed=seed,
+            )
+        )
+
+
 def build_plan(config: ProbabilisticRunConfig) -> list[TrialPlan]:
     trials: list[TrialPlan] = []
     for spec in _selected_specs(config):
         choice = _choose_game(spec, config.games)
         if choice is None:
-            trials.append(
-                TrialPlan(
-                    trial_id=f"{spec.model_id}__no-compatible-game",
-                    model_id=spec.model_id,
-                    family=spec.family,
-                    game="",
-                    target_mode="",
-                    backend="builtin",
-                    inference_profile_id=None,
-                    prior_profile_id=config.prior_profile,
-                    resource_class=None,
-                    allowed=False,
-                    reason_code="TARGET_MODE_UNSUPPORTED",
-                    details=(f"configured_games={','.join(config.games)}",),
-                    seed=config.seeds[0],
-                )
-            )
+            trials.append(_no_compatible_game_trial(spec, config))
             continue
         game, target_mode = choice
-        if config.backend_policy == "primary_native":
-            backends = [spec.primary_backend]
-        elif config.backend_policy == "all_declared":
-            backends = list(spec.backends)
-        else:
-            backends = config.backends or ["builtin"]
-
-        if config.backend_policy == "primary_native":
-            profile_ids: list[str | None] = [spec.primary_profile]
-        elif config.profile != "exhaustive":
-            profile_ids = [None]
-        else:
-            profile_ids = [None, *config.inference_profiles]
-            if not config.inference_profiles:
-                profile_ids.extend(profile.profile_id for profile in list_inference_profiles())
-        for backend in dict.fromkeys(backends):
-            relevant_profiles = profile_ids
-            if backend in {"builtin", "arviz"}:
-                relevant_profiles = [None]
-            elif config.backend_policy == "primary_native":
-                relevant_profiles = [spec.primary_profile]
-            for profile_id in relevant_profiles:
-                if profile_id:
-                    try:
-                        profile = get_inference_profile(profile_id)
-                    except KeyError:
-                        trials.append(
-                            TrialPlan(
-                                trial_id=f"{spec.model_id}__{backend}__{profile_id}",
-                                model_id=spec.model_id,
-                                family=spec.family,
-                                game=game,
-                                target_mode=target_mode,
-                                backend=backend,
-                                inference_profile_id=profile_id,
-                                prior_profile_id=config.prior_profile,
-                                resource_class=None,
-                                allowed=False,
-                                reason_code="UNKNOWN_INFERENCE_PROFILE",
-                                details=(),
-                                seed=config.seeds[0],
-                            )
-                        )
-                        continue
-                    if config.profile == "exhaustive" and profile.backend not in {
-                        backend,
-                        "cmdstanpy" if backend == "stan" else backend,
-                    }:
-                        continue
-                decision = decide_compatibility(
-                    spec,
-                    geometry=geometry_for(game),
-                    backend=backend,
-                    profile_id=profile_id,
-                    include_experimental=config.include_experimental,
-                    prior_profile_id=config.prior_profile,
-                    exogenous_features_available=spec.supports_exogenous,
-                    exogenous_feature_count=1 if spec.supports_exogenous else 0,
-                )
-                for seed in config.seeds:
-                    trial_id = (
-                        f"{spec.model_id}__{game}__{backend}__{profile_id or 'analytic'}__s{seed}"
-                    )
-                    trials.append(
-                        TrialPlan(
-                            trial_id=trial_id,
-                            model_id=spec.model_id,
-                            family=spec.family,
-                            game=game,
-                            target_mode=target_mode,
-                            backend=backend,
-                            inference_profile_id=profile_id,
-                            prior_profile_id=config.prior_profile,
-                            resource_class=decision.required_resource_class,
-                            allowed=decision.allowed,
-                            reason_code=str(decision.reason_code),
-                            details=decision.details,
-                            seed=seed,
-                        )
-                    )
+        profile_ids = _profile_ids_for(config, spec)
+        for backend in dict.fromkeys(_backends_for(config, spec)):
+            for profile_id in _relevant_profiles_for(config, spec, backend, profile_ids):
+                _append_profile_trials(trials, config, spec, game, target_mode, backend, profile_id)
     return trials
 
 

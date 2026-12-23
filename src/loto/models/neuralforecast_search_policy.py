@@ -67,6 +67,83 @@ class SearchAlgorithmMaterialization:
     decision: SearchPolicyDecision
 
 
+def _parse_backend(backend: SearchBackend | str) -> SearchBackend:
+    try:
+        return SearchBackend(backend)
+    except ValueError as exc:
+        raise SearchPolicyError(f"unsupported search backend: {backend}") from exc
+
+
+def _parse_strategy(strategy: SearchStrategy | str) -> SearchStrategy:
+    try:
+        return SearchStrategy(strategy)
+    except ValueError as exc:
+        raise SearchPolicyError(f"unsupported search strategy: {strategy}") from exc
+
+
+def _validate_num_samples(num_samples: int) -> None:
+    if num_samples < 1:
+        raise SearchPolicyError("num_samples must be >= 1")
+
+
+def _validate_model_backend(model_name: str | None, resolved_backend: SearchBackend) -> None:
+    if model_name == "AutoHINT" and resolved_backend is SearchBackend.OPTUNA:
+        raise SearchPolicyError(
+            "AutoHINT supports only backend='ray' in the pinned NeuralForecast runtime"
+        )
+
+
+def _resolve_auto_strategy(
+    requested: SearchStrategy, num_samples: int
+) -> tuple[SearchStrategy, list[str]]:
+    if requested is not SearchStrategy.AUTO:
+        return requested, ["EXPLICIT_STRATEGY"]
+    resolved = SearchStrategy.RANDOM if num_samples < AUTO_TPE_MIN_SAMPLES else SearchStrategy.TPE
+    reasons = ["AUTO_STRATEGY"]
+    reasons.append(
+        "BUDGET_LT_AUTO_TPE_THRESHOLD"
+        if resolved is SearchStrategy.RANDOM
+        else "BUDGET_GE_AUTO_TPE_THRESHOLD"
+    )
+    return resolved, reasons
+
+
+def _resolve_ray_algorithm(
+    resolved: SearchStrategy, search_seed: int
+) -> tuple[str, str, dict[str, Any]]:
+    if resolved is SearchStrategy.CMAES:
+        raise SearchPolicyError("strategy='cmaes' is unsupported for backend='ray'")
+    if resolved is SearchStrategy.RANDOM:
+        return (
+            "BasicVariantGenerator",
+            "ray.tune.search.basic_variant",
+            {"random_state": search_seed},
+        )
+    return "OptunaSearch", "ray.tune.search.optuna", {"seed": search_seed}
+
+
+def _resolve_optuna_algorithm(
+    resolved: SearchStrategy, search_seed: int
+) -> tuple[str, str, dict[str, Any]]:
+    if resolved is SearchStrategy.RANDOM:
+        return "RandomSampler", "optuna.samplers", {"seed": search_seed}
+    if resolved is SearchStrategy.CMAES:
+        return "CmaEsSampler", "optuna.samplers", {"seed": search_seed}
+    return (
+        "TPESampler",
+        "optuna.samplers",
+        {"seed": search_seed, "multivariate": True, "group": True},
+    )
+
+
+def _resolve_algorithm(
+    resolved_backend: SearchBackend, resolved: SearchStrategy, search_seed: int
+) -> tuple[str, str, dict[str, Any]]:
+    if resolved_backend is SearchBackend.RAY:
+        return _resolve_ray_algorithm(resolved, search_seed)
+    return _resolve_optuna_algorithm(resolved, search_seed)
+
+
 def resolve_search_policy(
     *,
     backend: SearchBackend | str,
@@ -77,61 +154,14 @@ def resolve_search_policy(
 ) -> SearchPolicyDecision:
     """Resolve a search policy without importing Optuna, Ray, or NeuralForecast."""
 
-    try:
-        resolved_backend = SearchBackend(backend)
-    except ValueError as exc:
-        raise SearchPolicyError(f"unsupported search backend: {backend}") from exc
-    try:
-        requested = SearchStrategy(strategy)
-    except ValueError as exc:
-        raise SearchPolicyError(f"unsupported search strategy: {strategy}") from exc
-    if num_samples < 1:
-        raise SearchPolicyError("num_samples must be >= 1")
-    if model_name == "AutoHINT" and resolved_backend is SearchBackend.OPTUNA:
-        raise SearchPolicyError(
-            "AutoHINT supports only backend='ray' in the pinned NeuralForecast runtime"
-        )
-
-    reasons = ["EXPLICIT_STRATEGY"]
-    resolved = requested
-    if requested is SearchStrategy.AUTO:
-        reasons = ["AUTO_STRATEGY"]
-        resolved = (
-            SearchStrategy.RANDOM if num_samples < AUTO_TPE_MIN_SAMPLES else SearchStrategy.TPE
-        )
-        reasons.append(
-            "BUDGET_LT_AUTO_TPE_THRESHOLD"
-            if resolved is SearchStrategy.RANDOM
-            else "BUDGET_GE_AUTO_TPE_THRESHOLD"
-        )
-
-    if resolved_backend is SearchBackend.RAY:
-        if resolved is SearchStrategy.CMAES:
-            raise SearchPolicyError("strategy='cmaes' is unsupported for backend='ray'")
-        if resolved is SearchStrategy.RANDOM:
-            algorithm_name = "BasicVariantGenerator"
-            algorithm_module = "ray.tune.search.basic_variant"
-            algorithm_kwargs = {"random_state": search_seed}
-        else:
-            algorithm_name = "OptunaSearch"
-            algorithm_module = "ray.tune.search.optuna"
-            algorithm_kwargs = {"seed": search_seed}
-    elif resolved is SearchStrategy.RANDOM:
-        algorithm_name = "RandomSampler"
-        algorithm_module = "optuna.samplers"
-        algorithm_kwargs = {"seed": search_seed}
-    elif resolved is SearchStrategy.CMAES:
-        algorithm_name = "CmaEsSampler"
-        algorithm_module = "optuna.samplers"
-        algorithm_kwargs = {"seed": search_seed}
-    else:
-        algorithm_name = "TPESampler"
-        algorithm_module = "optuna.samplers"
-        algorithm_kwargs = {
-            "seed": search_seed,
-            "multivariate": True,
-            "group": True,
-        }
+    resolved_backend = _parse_backend(backend)
+    requested = _parse_strategy(strategy)
+    _validate_num_samples(num_samples)
+    _validate_model_backend(model_name, resolved_backend)
+    resolved, reasons = _resolve_auto_strategy(requested, num_samples)
+    algorithm_name, algorithm_module, algorithm_kwargs = _resolve_algorithm(
+        resolved_backend, resolved, search_seed
+    )
 
     return SearchPolicyDecision(
         model_name=model_name,

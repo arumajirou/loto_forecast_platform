@@ -283,23 +283,7 @@ class KpiLab:
             raise ValueError("history window too small after splitting")
         return arr[:hist_n], arr[hist_n : hist_n + cal_n], arr[hist_n + cal_n :]
 
-    # -- run ----------------------------------------------------------------------------
-
-    def run(self, draws: np.ndarray) -> LabReport:
-        """Execute the machine. Always returns a report; never loops indefinitely."""
-        kpi = self.config.kpi
-        budget = self.config.budget
-        self._enter("INIT", {"session_id": self.session_id, "kpi": kpi.to_dict()})
-
-        # ---- FEASIBILITY_GATE ---------------------------------------------------------
-        bound = feasibility_bound(
-            kpi.game, target_coverage=kpi.target_coverage, tolerance=kpi.tolerance
-        )
-        cost = self.config.cost_model.estimate(game=kpi.game, n_tickets=kpi.n_tickets)
-        self._enter(
-            "FEASIBILITY_GATE",
-            {"bound": bound.to_dict(), "cost": cost.to_dict()},
-        )
+    def _feasibility_gate(self, kpi: KpiDefinition, bound: Any, cost: Any) -> LabReport | None:
         if kpi.n_tickets < bound.lower_bound_tickets:
             return self._terminate(
                 "KPI_INFEASIBLE",
@@ -324,21 +308,24 @@ class KpiLab:
                 bound=bound,
                 cost=cost,
             )
+        return None
 
-        # ---- PROTOCOL_FREEZE ----------------------------------------------------------
+    def _freeze_protocol(self, draws: np.ndarray) -> tuple[np.ndarray, np.ndarray, _SealedWindow]:
         history, calibration, sealed_raw = self._split(draws)
         sealed = _SealedWindow(sealed_raw)
         frozen = {
-            "kpi_definition_hash": kpi.hash,
+            "kpi_definition_hash": self.config.kpi.hash,
             "n_history": int(history.shape[0]),
             "n_calibration": int(calibration.shape[0]),
             "n_sealed": sealed.n_rows,
             "split": "chronological, no shuffle",
         }
         self._enter("PROTOCOL_FREEZE", frozen)
+        return history, calibration, sealed
 
-        # ---- BASELINE_ARM_A -----------------------------------------------------------
-        # Arm A is built without the sealed window, then scored on it once.
+    def _build_reference_arm(
+        self, kpi: KpiDefinition, budget: SearchBudget, sealed: _SealedWindow
+    ) -> Any:
         reference = build_reference_arm(
             game=kpi.game,
             n_tickets=kpi.n_tickets,
@@ -349,8 +336,11 @@ class KpiLab:
             n_monte_carlo=budget.n_monte_carlo,
         )
         self._enter("BASELINE_ARM_A", {"reference": reference.to_dict()})
+        return reference
 
-        # ---- NEGATIVE_CONTROL_CALIB ---------------------------------------------------
+    def _run_negative_controls(
+        self, kpi: KpiDefinition, calibration: np.ndarray, reference: Any
+    ) -> Any:
         def model_pool_builder(
             target_draws: np.ndarray, n_tickets: int, seed: int
         ) -> Sequence[Sequence[int]]:
@@ -383,6 +373,202 @@ class KpiLab:
             seed=self.config.seed,
         )
         self._enter("NEGATIVE_CONTROL_CALIB", {"controls": controls.to_dict()})
+        return controls
+
+    def _make_proposer(self) -> tuple[GridProposer | LlmProposer, GridProposer]:
+        grid = GridProposer()
+        if self.config.llm_endpoint:
+            return (
+                LlmProposer(endpoint=self.config.llm_endpoint, model=self.config.llm_model),
+                grid,
+            )
+        return grid, grid
+
+    def _propose_with_fallback(
+        self,
+        proposer: GridProposer | LlmProposer,
+        grid: GridProposer,
+        index: int,
+        context: dict[str, Any],
+    ) -> tuple[GridProposer | LlmProposer, Any]:
+        result = proposer.propose(count=1, context=context)
+        self.ledger.append(
+            "proposal_batch",
+            {"index": index, "result": result.to_dict()},
+        )
+        if result.status == "UNAVAILABLE":
+            # Explicit, logged fallback. Never silent (constitution II).
+            self.ledger.append(
+                "proposer_fallback",
+                {
+                    "index": index,
+                    "from": "llm",
+                    "to": "grid",
+                    "status": "UNAVAILABLE",
+                    "error": result.error,
+                    "endpoint": result.endpoint,
+                },
+            )
+            proposer = grid
+            result = grid.propose(count=1)
+        return proposer, result
+
+    def _evaluate_proposal(
+        self,
+        kpi: KpiDefinition,
+        budget: SearchBudget,
+        history: np.ndarray,
+        calibration: np.ndarray,
+        proposal: Proposal,
+        reference: Any,
+        bound: Any,
+    ) -> tuple[Any | None, Any | None, float | None, float | None, str, str | None, bool]:
+        try:
+            # Search is scored on calibration. The sealed window stays closed.
+            model = build_model_arm(
+                game=kpi.game,
+                n_tickets=kpi.n_tickets,
+                history=history,
+                calibration_draws=calibration,
+                sealed_draws=calibration,
+                parameters=proposal.parameters,
+                tolerance=kpi.tolerance,
+                seed=self.config.seed,
+                n_monte_carlo=min(budget.n_monte_carlo, 2000),
+            )
+            comparison = compare_arms(reference, model, calibration, tolerance=kpi.tolerance)
+            delta = comparison.delta
+            efficiency = coverage_efficiency(
+                achieved_coverage=model.sealed_coverage,
+                n_tickets=model.n_tickets,
+                lower_bound_tickets_at_coverage=bound.lower_bound_for(model.sealed_coverage),
+            )
+            return model, comparison, delta, efficiency, "OK", None, True
+        except Exception as exc:  # noqa: BLE001 - recorded, never swallowed
+            return None, None, None, None, "FAILED", f"{type(exc).__name__}: {exc}", False
+
+    def _build_confirmation_model(
+        self,
+        kpi: KpiDefinition,
+        budget: SearchBudget,
+        history: np.ndarray,
+        calibration: np.ndarray,
+        sealed_draws: np.ndarray,
+        best_comparison: ArmComparison,
+    ) -> Any:
+        return build_model_arm(
+            game=kpi.game,
+            n_tickets=kpi.n_tickets,
+            history=np.vstack([history, calibration]),
+            calibration_draws=calibration,
+            sealed_draws=sealed_draws,
+            parameters=best_comparison.model.parameters,
+            tolerance=kpi.tolerance,
+            seed=self.config.seed,
+            n_monte_carlo=budget.n_monte_carlo,
+        )
+
+    def _build_measurement(
+        self,
+        kpi: KpiDefinition,
+        bound: Any,
+        confirm_model: Any,
+        confirmation: ArmComparison,
+        eproc: EProcess,
+    ) -> KpiMeasurement:
+        return KpiMeasurement(
+            kpi_definition_hash=kpi.hash,
+            game=kpi.game,
+            arm_id="B_model",
+            n_tickets=confirm_model.n_tickets,
+            tolerance=kpi.tolerance,
+            coverage=confirm_model.sealed_coverage,
+            coverage_ci=confirm_model.sealed_ci,
+            n_targets=confirm_model.n_sealed_draws,
+            coverage_source="empirical_sealed",
+            lower_bound_tickets=bound.lower_bound_for(confirm_model.sealed_coverage),
+            efficiency=coverage_efficiency(
+                achieved_coverage=confirm_model.sealed_coverage,
+                n_tickets=confirm_model.n_tickets,
+                lower_bound_tickets_at_coverage=bound.lower_bound_for(
+                    confirm_model.sealed_coverage
+                ),
+            ),
+            arm_delta=confirmation.delta,
+            e_value=eproc.state().e_value,
+        )
+
+    def _decide_terminal(
+        self,
+        kpi: KpiDefinition,
+        bound: Any,
+        confirm_model: Any,
+        confirmation: ArmComparison,
+        measurement: KpiMeasurement,
+        decision: Any,
+    ) -> tuple[TerminalState, str]:
+        target_met = confirm_model.sealed_coverage >= kpi.target_coverage
+        beat_reference = confirmation.delta > kpi.min_arm_delta and decision.rejected_null
+        if beat_reference:
+            return (
+                "KPI_MET_VERIFIED",
+                (
+                    f"model arm beat the reference arm by {confirmation.delta:+.4f} on "
+                    f"{confirmation.n_draws} sealed draws at equal ticket count "
+                    f"({confirm_model.n_tickets:,}); e-value {measurement.e_value:.3g} crossed "
+                    f"1/alpha = {1 / kpi.alpha:.0f}, and all controls behaved"
+                ),
+            )
+        if kpi.is_degenerate() and target_met:
+            return (
+                "KPI_MET_DEGENERATE",
+                (
+                    f"target coverage {confirm_model.sealed_coverage:.4f} reached, but the "
+                    f"budget {kpi.n_tickets:,} is at or above the packing bound "
+                    f"{bound.lower_bound_tickets:,}, so ticket count alone explains it"
+                ),
+            )
+        return (
+            "KPI_MET_NO_MODEL_VALUE",
+            (
+                f"model arm delta {confirmation.delta:+.4f} did not clear "
+                f"min_arm_delta={kpi.min_arm_delta} with e-value "
+                f"{measurement.e_value:.3g} < {1 / kpi.alpha:.0f}. The data-free covering "
+                "construction is what produced the coverage; the forecasting model added "
+                "nothing measurable"
+            ),
+        )
+
+    # -- run ----------------------------------------------------------------------------
+
+    def run(self, draws: np.ndarray) -> LabReport:
+        """Execute the machine. Always returns a report; never loops indefinitely."""
+        kpi = self.config.kpi
+        budget = self.config.budget
+        self._enter("INIT", {"session_id": self.session_id, "kpi": kpi.to_dict()})
+
+        # ---- FEASIBILITY_GATE ---------------------------------------------------------
+        bound = feasibility_bound(
+            kpi.game, target_coverage=kpi.target_coverage, tolerance=kpi.tolerance
+        )
+        cost = self.config.cost_model.estimate(game=kpi.game, n_tickets=kpi.n_tickets)
+        self._enter(
+            "FEASIBILITY_GATE",
+            {"bound": bound.to_dict(), "cost": cost.to_dict()},
+        )
+        early = self._feasibility_gate(kpi, bound, cost)
+        if early is not None:
+            return early
+
+        # ---- PROTOCOL_FREEZE ----------------------------------------------------------
+        history, calibration, sealed = self._freeze_protocol(draws)
+
+        # ---- BASELINE_ARM_A -----------------------------------------------------------
+        # Arm A is built without the sealed window, then scored on it once.
+        reference = self._build_reference_arm(kpi, budget, sealed)
+
+        # ---- NEGATIVE_CONTROL_CALIB ---------------------------------------------------
+        controls = self._run_negative_controls(kpi, calibration, reference)
         if controls.suspend:
             return self._terminate(
                 "LEAK_DETECTED_SUSPENDED",
@@ -394,12 +580,7 @@ class KpiLab:
             )
 
         # ---- SEARCH_LOOP --------------------------------------------------------------
-        proposer: GridProposer | LlmProposer
-        grid = GridProposer()
-        if self.config.llm_endpoint:
-            proposer = LlmProposer(endpoint=self.config.llm_endpoint, model=self.config.llm_model)
-        else:
-            proposer = grid
+        proposer, grid = self._make_proposer()
 
         eproc = EProcess(alpha=kpi.alpha, bet_rule="predictable_plugin")
         experiments: list[ExperimentRecord] = []
@@ -425,9 +606,11 @@ class KpiLab:
             if consecutive_failures >= budget.max_consecutive_failures:
                 break
 
-            result = proposer.propose(
-                count=1,
-                context={
+            proposer, result = self._propose_with_fallback(
+                proposer,
+                grid,
+                index,
+                {
                     "game": kpi.game,
                     "n_experiments_done": len(experiments),
                     "budget_remaining": budget.max_experiments - len(experiments),
@@ -437,63 +620,23 @@ class KpiLab:
                     "tolerance": kpi.tolerance,
                 },
             )
-            self.ledger.append(
-                "proposal_batch",
-                {"index": index, "result": result.to_dict()},
-            )
-            if result.status == "UNAVAILABLE":
-                # Explicit, logged fallback. Never silent (constitution II).
-                self.ledger.append(
-                    "proposer_fallback",
-                    {
-                        "index": index,
-                        "from": "llm",
-                        "to": "grid",
-                        "status": "UNAVAILABLE",
-                        "error": result.error,
-                        "endpoint": result.endpoint,
-                    },
-                )
-                proposer = grid
-                result = grid.propose(count=1)
             if not result.proposals:
                 consecutive_failures += 1
                 continue
 
             proposal: Proposal = result.proposals[0]
             t0 = time.monotonic()
-            try:
-                # Search is scored on calibration. The sealed window stays closed.
-                model = build_model_arm(
-                    game=kpi.game,
-                    n_tickets=kpi.n_tickets,
-                    history=history,
-                    calibration_draws=calibration,
-                    sealed_draws=calibration,
-                    parameters=proposal.parameters,
-                    tolerance=kpi.tolerance,
-                    seed=self.config.seed,
-                    n_monte_carlo=min(budget.n_monte_carlo, 2000),
+            model, comparison, delta, efficiency, status, error, succeeded = (
+                self._evaluate_proposal(
+                    kpi, budget, history, calibration, proposal, reference, bound
                 )
-                comparison = compare_arms(reference, model, calibration, tolerance=kpi.tolerance)
-                delta = comparison.delta
-                efficiency = coverage_efficiency(
-                    achieved_coverage=model.sealed_coverage,
-                    n_tickets=model.n_tickets,
-                    lower_bound_tickets_at_coverage=bound.lower_bound_for(model.sealed_coverage),
-                )
-                status = "OK"
-                error = None
+            )
+            if succeeded:
                 consecutive_failures = 0
-                if delta > best_delta:
+                if delta is not None and delta > best_delta:
                     best_delta = delta
                     best_comparison = comparison
-            except Exception as exc:  # noqa: BLE001 - recorded, never swallowed
-                delta = None
-                efficiency = None
-                model = None  # type: ignore[assignment]
-                status = "FAILED"
-                error = f"{type(exc).__name__}: {exc}"
+            else:
                 consecutive_failures += 1
 
             record = ExperimentRecord(
@@ -533,41 +676,13 @@ class KpiLab:
             )
 
         sealed_draws = sealed.open("confirmation of best model arm")
-        confirm_model = build_model_arm(
-            game=kpi.game,
-            n_tickets=kpi.n_tickets,
-            history=np.vstack([history, calibration]),
-            calibration_draws=calibration,
-            sealed_draws=sealed_draws,
-            parameters=best_comparison.model.parameters,
-            tolerance=kpi.tolerance,
-            seed=self.config.seed,
-            n_monte_carlo=budget.n_monte_carlo,
+        confirm_model = self._build_confirmation_model(
+            kpi, budget, history, calibration, sealed_draws, best_comparison
         )
         confirmation = compare_arms(reference, confirm_model, sealed_draws, tolerance=kpi.tolerance)
         eproc.update_paired(list(confirmation.model_hits), list(confirmation.reference_hits))
         decision = eproc.decide(min_observations=min(budget.min_confirmation_draws, sealed.n_rows))
-        measurement = KpiMeasurement(
-            kpi_definition_hash=kpi.hash,
-            game=kpi.game,
-            arm_id="B_model",
-            n_tickets=confirm_model.n_tickets,
-            tolerance=kpi.tolerance,
-            coverage=confirm_model.sealed_coverage,
-            coverage_ci=confirm_model.sealed_ci,
-            n_targets=confirm_model.n_sealed_draws,
-            coverage_source="empirical_sealed",
-            lower_bound_tickets=bound.lower_bound_for(confirm_model.sealed_coverage),
-            efficiency=coverage_efficiency(
-                achieved_coverage=confirm_model.sealed_coverage,
-                n_tickets=confirm_model.n_tickets,
-                lower_bound_tickets_at_coverage=bound.lower_bound_for(
-                    confirm_model.sealed_coverage
-                ),
-            ),
-            arm_delta=confirmation.delta,
-            e_value=eproc.state().e_value,
-        )
+        measurement = self._build_measurement(kpi, bound, confirm_model, confirmation, eproc)
         self._enter(
             "CONFIRMATION",
             {
@@ -577,32 +692,9 @@ class KpiLab:
             },
         )
 
-        target_met = confirm_model.sealed_coverage >= kpi.target_coverage
-        beat_reference = confirmation.delta > kpi.min_arm_delta and decision.rejected_null
-        if beat_reference:
-            reason = (
-                f"model arm beat the reference arm by {confirmation.delta:+.4f} on "
-                f"{confirmation.n_draws} sealed draws at equal ticket count "
-                f"({confirm_model.n_tickets:,}); e-value {measurement.e_value:.3g} crossed "
-                f"1/alpha = {1 / kpi.alpha:.0f}, and all controls behaved"
-            )
-            terminal: TerminalState = "KPI_MET_VERIFIED"
-        elif kpi.is_degenerate() and target_met:
-            reason = (
-                f"target coverage {confirm_model.sealed_coverage:.4f} reached, but the "
-                f"budget {kpi.n_tickets:,} is at or above the packing bound "
-                f"{bound.lower_bound_tickets:,}, so ticket count alone explains it"
-            )
-            terminal = "KPI_MET_DEGENERATE"
-        else:
-            reason = (
-                f"model arm delta {confirmation.delta:+.4f} did not clear "
-                f"min_arm_delta={kpi.min_arm_delta} with e-value "
-                f"{measurement.e_value:.3g} < {1 / kpi.alpha:.0f}. The data-free covering "
-                "construction is what produced the coverage; the forecasting model added "
-                "nothing measurable"
-            )
-            terminal = "KPI_MET_NO_MODEL_VALUE"
+        terminal, reason = self._decide_terminal(
+            kpi, bound, confirm_model, confirmation, measurement, decision
+        )
 
         return self._terminate(
             terminal,

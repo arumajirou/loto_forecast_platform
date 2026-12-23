@@ -239,21 +239,24 @@ def _write_final_artifacts(
     return report
 
 
-def run_probabilistic(config: ProbabilisticRunConfig) -> dict[str, Any]:
-    started_at = time.monotonic()
-    run_id = _run_id(config)
-    run_dir = Path(config.output).resolve() / run_id
-    store = ProbabilisticArtifactStore(run_dir)
-    plans = build_plan(config)
-    summary = plan_summary(config)
-    existing = _read_status_files(run_dir)
-
+def _check_resume_policy(
+    config: ProbabilisticRunConfig,
+    existing: dict[str, dict[str, Any]],
+    run_dir: Path,
+) -> None:
     if existing and config.resume_policy == "disabled":
         raise RuntimeError(
             f"run directory already contains {len(existing)} status files: {run_dir}; "
             "set resume_policy to skip_completed/skip_pass or choose a new run_id"
         )
 
+
+def _write_preamble(
+    store: ProbabilisticArtifactStore,
+    config: ProbabilisticRunConfig,
+    existing: dict[str, dict[str, Any]],
+    summary: dict[str, Any],
+) -> None:
     if existing:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         store.write_yaml(f"resume/run_config-{stamp}.yaml", config.model_dump(mode="json"))
@@ -263,11 +266,12 @@ def run_probabilistic(config: ProbabilisticRunConfig) -> dict[str, Any]:
     store.write_json("environment.json", environment_fingerprint())
     store.write_json("catalog_counts.json", catalog_counts())
 
-    if config.dry_run:
-        store.manifest(metadata={"status": "DRY_RUN", "run_id": run_id})
-        return {"status": "DRY_RUN", "run_id": run_id, "run_dir": str(run_dir), **summary}
 
-    bundles = _bundles(config)
+def _write_datasets(
+    store: ProbabilisticArtifactStore,
+    config: ProbabilisticRunConfig,
+    bundles: dict[str, DatasetBundle],
+) -> None:
     for game, bundle in bundles.items():
         store.write_json(
             f"datasets/{game}.json",
@@ -281,6 +285,245 @@ def run_probabilistic(config: ProbabilisticRunConfig) -> dict[str, Any]:
             },
         )
 
+
+def _resume_selection(
+    config: ProbabilisticRunConfig,
+    existing: dict[str, dict[str, Any]],
+) -> tuple[set[str], list[dict[str, Any]]]:
+    if config.resume_policy == "skip_completed":
+        return set(existing), list(existing.values())
+    if config.resume_policy == "skip_pass":
+        skip_ids = {trial_id for trial_id, row in existing.items() if row.get("status") == "PASS"}
+        return skip_ids, [existing[trial_id] for trial_id in sorted(skip_ids)]
+    return set(), []
+
+
+def _seed_retained_durations(
+    estimator: ProgressEstimator,
+    policy: ProbabilisticResourcePolicy,
+    plan_by_id: dict[str, Any],
+    retained_existing: list[dict[str, Any]],
+) -> None:
+    for row in retained_existing:
+        trial = plan_by_id.get(str(row.get("trial_id")))
+        resource = (
+            policy.effective_resource(trial)
+            if trial is not None
+            else str(row.get("resource_class") or "light_cpu")
+        )
+        elapsed = row.get("elapsed_seconds")
+        if elapsed is not None:
+            estimator.durations[resource].append(float(elapsed))
+
+
+def _make_executor(
+    legacy_scheduler: ProbabilisticResourceScheduler,
+    config: ProbabilisticRunConfig,
+    bundles: dict[str, DatasetBundle],
+    run_dir: Path,
+) -> Any:
+    def execute(trial: Any, resource: str) -> TrialResult:
+        if resource == "gpu" or config.scheduling_policy == "legacy":
+            with legacy_scheduler.lease(resource):
+                return run_trial(
+                    trial=trial,
+                    bundle=bundles[trial.game],
+                    config=config,
+                    output_dir=run_dir,
+                )
+        return run_trial(
+            trial=trial,
+            bundle=bundles[trial.game],
+            config=config,
+            output_dir=run_dir,
+        )
+
+    return execute
+
+
+def _submit_ready(
+    config: ProbabilisticRunConfig,
+    dispatcher: ResourceAwareDispatcher,
+    estimator: ProgressEstimator,
+    pool: ThreadPoolExecutor,
+    execute: Any,
+    future_map: dict[Future[TrialResult], tuple[Any, str]],
+) -> None:
+    while len(future_map) < config.outer_workers:
+        trial = dispatcher.pop_ready()
+        if trial is None:
+            break
+        resource = dispatcher.resource_for(trial)
+        estimator.start(trial.trial_id, resource)
+        future_map[pool.submit(execute, trial, resource)] = (trial, resource)
+
+
+def _maybe_write_progress(
+    current_progress: Any,
+    config: ProbabilisticRunConfig,
+    last_write: float,
+    now: float,
+) -> float:
+    if now - last_write >= config.progress_write_interval_seconds:
+        current_progress("RUNNING")
+        return now
+    return last_write
+
+
+def _is_stalled(
+    dispatcher: ResourceAwareDispatcher,
+    future_map: dict[Future[TrialResult], tuple[Any, str]],
+) -> bool:
+    if future_map:
+        return False
+    if dispatcher.pending_count():
+        raise RuntimeError(
+            "scheduler deadlock: pending trials exist but none can be submitted; "
+            f"pending={dispatcher.pending_by_resource()}"
+        )
+    return True
+
+
+def _maybe_notify_progress(
+    current_progress: Any,
+    config: ProbabilisticRunConfig,
+    notifier: NotificationManager,
+    allowed_total: int,
+    now: float,
+    last_notified: float,
+) -> float:
+    if now - last_notified < config.notify_progress_seconds:
+        return last_notified
+    progress = current_progress("RUNNING")
+    subject, body = progress_message(progress)
+    if config.email_on_progress:
+        notifier.email(subject, body)
+    eta_text = (progress.get("eta") or {}).get("estimated_remaining_text", "不明")
+    notifier.speak(
+        f"進捗は{progress['completed_allowed']}件中{allowed_total}件、"
+        f"{progress['progress_percent']}パーセントです。"
+        f"残り予測は{eta_text}です。"
+    )
+    return now
+
+
+def _collect_result(future: Future[TrialResult], trial: Any, resource: str) -> dict[str, Any]:
+    try:
+        result = future.result().to_dict()
+    except Exception as exc:
+        result = {
+            "status": "INFERENCE_FAILED",
+            "trial_id": trial.trial_id,
+            "model_id": trial.model_id,
+            "family": trial.family,
+            "game": trial.game,
+            "target_mode": trial.target_mode,
+            "backend": trial.backend,
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+    result["resource_class"] = resource
+    return result
+
+
+def _notify_completion(
+    config: ProbabilisticRunConfig,
+    notifier: NotificationManager,
+    progress: dict[str, Any],
+    result: dict[str, Any],
+    completed_allowed: int,
+    should_count_notify: bool,
+) -> None:
+    subject, body = progress_message(progress)
+    is_failure = result.get("status") != "PASS"
+    if is_failure:
+        subject = f"[LOTO PPL][{result.get('status')}] {result.get('model_id')}"
+        body = (
+            f"モデル: {result.get('model_id')}\n"
+            f"status: {result.get('status')}\n"
+            f"backend: {result.get('backend')}\n"
+            f"resource: {result.get('resource_class')}\n"
+            f"error: {result.get('error')}\n\n{body}"
+        )
+    if (is_failure and config.email_on_failure) or (
+        should_count_notify and config.email_on_progress
+    ):
+        notifier.email(subject, body)
+    eta_text = (progress.get("eta") or {}).get("estimated_remaining_text", "不明")
+    notifier.speak(
+        f"{completed_allowed}件完了しました。"
+        f"直近のモデルは{result.get('model_id')}、"
+        f"状態は{result.get('status')}です。"
+        f"残り予測は{eta_text}です。"
+    )
+
+
+def _announce_start(
+    config: ProbabilisticRunConfig,
+    notifier: NotificationManager,
+    progress: dict[str, Any],
+    allowed_total: int,
+    resumed_total: int,
+) -> None:
+    start_subject, start_body = progress_message(progress)
+    if config.email_on_start:
+        notifier.email(start_subject.replace("完了", "開始"), start_body)
+    notifier.speak(
+        f"確率モデル実行を開始します。対象は{allowed_total}件、再開済みは{resumed_total}件です。",
+        force=True,
+    )
+
+
+def _announce_finish(
+    config: ProbabilisticRunConfig,
+    notifier: NotificationManager,
+    progress: dict[str, Any],
+    report: dict[str, Any],
+) -> None:
+    subject, body = progress_message(progress)
+    subject = subject.replace("[LOTO PPL]", f"[LOTO PPL][{report['status']}]")
+    if config.email_on_completion:
+        notifier.email(subject, body)
+    notifier.speak(
+        f"確率モデル実行が終了しました。状態は{report['status']}、"
+        f"パスは{report['status_counts'].get('PASS', 0)}件です。",
+        force=True,
+    )
+
+
+def _announce_interrupt(
+    config: ProbabilisticRunConfig,
+    notifier: NotificationManager,
+    current_progress: Any,
+) -> None:
+    progress = current_progress("STOPPED_BY_USER")
+    _, body = progress_message(progress)
+    if config.email_on_failure:
+        notifier.email("[LOTO PPL] ユーザー操作により停止", body)
+    notifier.speak(
+        "確率モデル実行を停止しました。途中結果は保存されています。",
+        force=True,
+    )
+
+
+def run_probabilistic(config: ProbabilisticRunConfig) -> dict[str, Any]:
+    started_at = time.monotonic()
+    run_id = _run_id(config)
+    run_dir = Path(config.output).resolve() / run_id
+    store = ProbabilisticArtifactStore(run_dir)
+    plans = build_plan(config)
+    summary = plan_summary(config)
+    existing = _read_status_files(run_dir)
+
+    _check_resume_policy(config, existing, run_dir)
+    _write_preamble(store, config, existing, summary)
+
+    if config.dry_run:
+        store.manifest(metadata={"status": "DRY_RUN", "run_id": run_id})
+        return {"status": "DRY_RUN", "run_id": run_id, "run_dir": str(run_dir), **summary}
+
+    bundles = _bundles(config)
+    _write_datasets(store, config, bundles)
+
     policy = ProbabilisticResourcePolicy(
         outer_workers=config.outer_workers,
         max_heavy_cpu_jobs=config.max_heavy_cpu_jobs,
@@ -293,15 +536,7 @@ def run_probabilistic(config: ProbabilisticRunConfig) -> dict[str, Any]:
     blocked = [_blocked_result(trial, run_dir) for trial in plans if not trial.allowed]
     plan_by_id = {trial.trial_id: trial for trial in plans}
 
-    skip_ids: set[str] = set()
-    retained_existing: list[dict[str, Any]] = []
-    if config.resume_policy == "skip_completed":
-        skip_ids = set(existing)
-        retained_existing = list(existing.values())
-    elif config.resume_policy == "skip_pass":
-        skip_ids = {trial_id for trial_id, row in existing.items() if row.get("status") == "PASS"}
-        retained_existing = [existing[trial_id] for trial_id in sorted(skip_ids)]
-
+    skip_ids, retained_existing = _resume_selection(config, existing)
     results: list[dict[str, Any]] = [*blocked, *retained_existing]
     allowed_all = [trial for trial in plans if trial.allowed]
     allowed = [trial for trial in allowed_all if trial.trial_id not in skip_ids]
@@ -319,16 +554,7 @@ def run_probabilistic(config: ProbabilisticRunConfig) -> dict[str, Any]:
             "light_cpu": config.eta_default_light_cpu_seconds,
         },
     )
-    for row in retained_existing:
-        trial = plan_by_id.get(str(row.get("trial_id")))
-        resource = (
-            policy.effective_resource(trial)
-            if trial is not None
-            else str(row.get("resource_class") or "light_cpu")
-        )
-        elapsed = row.get("elapsed_seconds")
-        if elapsed is not None:
-            estimator.durations[resource].append(float(elapsed))
+    _seed_retained_durations(estimator, policy, plan_by_id, retained_existing)
 
     notifier = NotificationManager(
         NotificationSettings.from_config(config),
@@ -370,52 +596,19 @@ def run_probabilistic(config: ProbabilisticRunConfig) -> dict[str, Any]:
         return payload
 
     initial_progress = current_progress("RUNNING")
-    start_subject, start_body = progress_message(initial_progress)
-    if config.email_on_start:
-        notifier.email(start_subject.replace("完了", "開始"), start_body)
-    notifier.speak(
-        f"確率モデル実行を開始します。対象は{len(allowed_all)}件、"
-        f"再開済みは{len(retained_existing)}件です。",
-        force=True,
-    )
-
-    def execute(trial: Any, resource: str) -> TrialResult:
-        if resource == "gpu" or config.scheduling_policy == "legacy":
-            with legacy_scheduler.lease(resource):
-                return run_trial(
-                    trial=trial,
-                    bundle=bundles[trial.game],
-                    config=config,
-                    output_dir=run_dir,
-                )
-        return run_trial(
-            trial=trial,
-            bundle=bundles[trial.game],
-            config=config,
-            output_dir=run_dir,
-        )
+    _announce_start(config, notifier, initial_progress, len(allowed_all), len(retained_existing))
+    execute = _make_executor(legacy_scheduler, config, bundles, run_dir)
 
     try:
         while dispatcher.pending_count() or future_map:
-            while len(future_map) < config.outer_workers:
-                trial = dispatcher.pop_ready()
-                if trial is None:
-                    break
-                resource = dispatcher.resource_for(trial)
-                estimator.start(trial.trial_id, resource)
-                future_map[pool.submit(execute, trial, resource)] = (trial, resource)
+            _submit_ready(config, dispatcher, estimator, pool, execute, future_map)
 
             now = time.monotonic()
-            if now - last_progress_write >= config.progress_write_interval_seconds:
-                current_progress("RUNNING")
-                last_progress_write = now
+            last_progress_write = _maybe_write_progress(
+                current_progress, config, last_progress_write, now
+            )
 
-            if not future_map:
-                if dispatcher.pending_count():
-                    raise RuntimeError(
-                        "scheduler deadlock: pending trials exist but none can be submitted; "
-                        f"pending={dispatcher.pending_by_resource()}"
-                    )
+            if _is_stalled(dispatcher, future_map):
                 break
 
             done, _ = wait(
@@ -424,37 +617,20 @@ def run_probabilistic(config: ProbabilisticRunConfig) -> dict[str, Any]:
                 return_when=FIRST_COMPLETED,
             )
             if not done:
-                if now - last_time_notification >= config.notify_progress_seconds:
-                    progress = current_progress("RUNNING")
-                    subject, body = progress_message(progress)
-                    if config.email_on_progress:
-                        notifier.email(subject, body)
-                    eta_text = (progress.get("eta") or {}).get("estimated_remaining_text", "不明")
-                    notifier.speak(
-                        f"進捗は{progress['completed_allowed']}件中{len(allowed_all)}件、"
-                        f"{progress['progress_percent']}パーセントです。"
-                        f"残り予測は{eta_text}です。"
-                    )
-                    last_time_notification = now
+                last_time_notification = _maybe_notify_progress(
+                    current_progress,
+                    config,
+                    notifier,
+                    len(allowed_all),
+                    now,
+                    last_time_notification,
+                )
                 continue
 
             for future in done:
                 trial, resource = future_map.pop(future)
                 dispatcher.release(resource)
-                try:
-                    result = future.result().to_dict()
-                except Exception as exc:
-                    result = {
-                        "status": "INFERENCE_FAILED",
-                        "trial_id": trial.trial_id,
-                        "model_id": trial.model_id,
-                        "family": trial.family,
-                        "game": trial.game,
-                        "target_mode": trial.target_mode,
-                        "backend": trial.backend,
-                        "error": f"{type(exc).__name__}: {exc}",
-                    }
-                result["resource_class"] = resource
+                result = _collect_result(future, trial, resource)
                 estimator.finish(
                     trial.trial_id,
                     resource,
@@ -473,51 +649,22 @@ def run_probabilistic(config: ProbabilisticRunConfig) -> dict[str, Any]:
                 last_progress_write = time.monotonic()
 
                 if should_count_notify or is_failure:
-                    subject, body = progress_message(progress)
-                    if is_failure:
-                        subject = f"[LOTO PPL][{result.get('status')}] {result.get('model_id')}"
-                        body = (
-                            f"モデル: {result.get('model_id')}\n"
-                            f"status: {result.get('status')}\n"
-                            f"backend: {result.get('backend')}\n"
-                            f"resource: {resource}\n"
-                            f"error: {result.get('error')}\n\n{body}"
-                        )
-                    if (is_failure and config.email_on_failure) or (
-                        should_count_notify and config.email_on_progress
-                    ):
-                        notifier.email(subject, body)
-                    eta_text = (progress.get("eta") or {}).get("estimated_remaining_text", "不明")
-                    notifier.speak(
-                        f"{completed_allowed}件完了しました。"
-                        f"直近のモデルは{result.get('model_id')}、"
-                        f"状態は{result.get('status')}です。"
-                        f"残り予測は{eta_text}です。"
+                    _notify_completion(
+                        config,
+                        notifier,
+                        progress,
+                        result,
+                        completed_allowed,
+                        should_count_notify,
                     )
                     last_notified_completed = completed_allowed
                     last_time_notification = time.monotonic()
 
         report = _write_final_artifacts(store, run_dir, run_id, results)
-        final_progress = current_progress(report["status"])
-        subject, body = progress_message(final_progress)
-        subject = subject.replace("[LOTO PPL]", f"[LOTO PPL][{report['status']}]")
-        if config.email_on_completion:
-            notifier.email(subject, body)
-        notifier.speak(
-            f"確率モデル実行が終了しました。状態は{report['status']}、"
-            f"パスは{report['status_counts'].get('PASS', 0)}件です。",
-            force=True,
-        )
+        _announce_finish(config, notifier, current_progress(report["status"]), report)
         return report
     except KeyboardInterrupt:
-        progress = current_progress("STOPPED_BY_USER")
-        _, body = progress_message(progress)
-        if config.email_on_failure:
-            notifier.email("[LOTO PPL] ユーザー操作により停止", body)
-        notifier.speak(
-            "確率モデル実行を停止しました。途中結果は保存されています。",
-            force=True,
-        )
+        _announce_interrupt(config, notifier, current_progress)
         raise
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
