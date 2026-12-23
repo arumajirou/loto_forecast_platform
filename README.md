@@ -301,7 +301,7 @@ ROOT="$PWD" SKTIME_NO_PAUSE=1 bash scripts/run_sktime_p1_matrix_certification.sh
 
 ---
 
-> **計画器の件数:** `loto3 campaign --plan-only` は `model_game_pairs` 1,500 を出力し、これは Broad 174 と Probabilistic 76 の合計 250 に 6 ゲームを掛けた値です。`docs/STATUS.md` は Broad のみの 1,044 と書いているため、そちらは未更新です。
+> **計画器の件数:** `loto3 campaign --plan-only` は 1,500 pairs を出力します。内訳は Broad 1,044（174 × 6）と probabilistic 456（76 × 6）です。
 
 > **Darts overlay（未接続）:** `src/loto/models/expanded_inventory_v2.py`（PR #470）は Darts 0.46.1 の 55 source identities を重ねますが、`implementation_catalog.expanded_inventory_counts()` には接続していません。上の 244 にはこの overlay を含みません。
 
