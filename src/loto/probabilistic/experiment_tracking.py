@@ -350,6 +350,137 @@ def _run_record(
     }
 
 
+def _tracking_frames(
+    result: SubsetEvaluationResult, root: Path, run_id: str
+) -> dict[str, pd.DataFrame]:
+    return {
+        "metrics": _metric_frame(result, run_id),
+        "predictions": _prediction_frame(result, run_id),
+        "artifacts": _artifact_frame(root, run_id),
+    }
+
+
+def _mlflow_metrics(result: SubsetEvaluationResult) -> dict[str, float]:
+    summary = result.model_summary["metrics"]
+    return {key: float(summary[key]["mean"]) for key in _METRICS if key in summary}
+
+
+def _write_backend(
+    backend: str,
+    tracking: ExperimentTrackingConfig,
+    root: Path,
+    record: dict[str, Any],
+    frames: dict[str, pd.DataFrame],
+    result: SubsetEvaluationResult,
+) -> tuple[str, int]:
+    if backend == "parquet":
+        return write_parquet(root, record, frames)
+    if backend == "duckdb":
+        path = Path(tracking.duckdb_path or root / "tracking" / "experiments.duckdb")
+        return write_duckdb(path, record, frames)
+    if backend == "postgres":
+        dsn = tracking.postgres_dsn or os.getenv(tracking.postgres_dsn_env)
+        if not dsn:
+            raise ValueError(
+                f"PostgreSQL DSN is missing; set {tracking.postgres_dsn_env} or postgres_dsn"
+            )
+        return write_postgres(dsn, record, frames)
+    if backend == "mlflow":
+        if not tracking.mlflow_uri:
+            raise ValueError("mlflow_uri is required for MLflow tracking")
+        return write_mlflow(
+            tracking.mlflow_uri,
+            tracking.mlflow_experiment,
+            record,
+            _mlflow_metrics(result),
+            root,
+        )
+    raise KeyError(backend)
+
+
+def _collect_backend_outcomes(
+    tracking: ExperimentTrackingConfig,
+    root: Path,
+    record: dict[str, Any],
+    frames: dict[str, pd.DataFrame],
+    result: SubsetEvaluationResult,
+) -> list[TrackingBackendResult]:
+    outcomes: list[TrackingBackendResult] = []
+    configured = [*tracking.required_backends, *tracking.optional_backends]
+    for backend in configured:
+        required = backend in tracking.required_backends
+        try:
+            uri, count = _write_backend(backend, tracking, root, record, frames, result)
+            outcomes.append(TrackingBackendResult(backend, "PASS", required, uri, int(count)))
+        except Exception as exc:  # noqa: BLE001
+            outcomes.append(
+                TrackingBackendResult(
+                    backend,
+                    "BLOCKED",
+                    required,
+                    None,
+                    0,
+                    f"{type(exc).__name__}:{str(exc)[:500]}",
+                )
+            )
+    return outcomes
+
+
+def _tracking_status(outcomes: list[TrackingBackendResult]) -> tuple[str, bool]:
+    required_failed = any(item.required and item.status != "PASS" for item in outcomes)
+    optional_failed = any(not item.required and item.status != "PASS" for item in outcomes)
+    status = "BLOCKED" if required_failed else "PARTIAL" if optional_failed else "PASS"
+    return status, required_failed
+
+
+def _build_tracking_report(
+    record: dict[str, Any],
+    timestamp: str,
+    result: SubsetEvaluationResult,
+    tracking: ExperimentTrackingConfig,
+    status: str,
+    outcomes: list[TrackingBackendResult],
+) -> ExperimentTrackingReport:
+    return ExperimentTrackingReport(
+        run_id=record["run_id"],
+        status=status,
+        created_at=timestamp,
+        model_id=result.model_id,
+        model_revision=tracking.model_revision,
+        config_hash=record["config_hash"],
+        data_hash=record["data_hash"],
+        code_hash=record["code_hash"],
+        git_commit=record["git_commit"],
+        prediction_payload_sha256=record["prediction_payload_sha256"],
+        artifact_uri=record["artifact_uri"],
+        device=record["device"],
+        backends=tuple(outcomes),
+    )
+
+
+def _write_tracking_report(
+    store: ProbabilisticArtifactStore,
+    report: ExperimentTrackingReport,
+    result: SubsetEvaluationResult,
+    status: str,
+) -> None:
+    store.write_json("tracking/persistence_report.json", report.to_dict())
+    store.manifest(
+        metadata={
+            "model_id": result.model_id,
+            "game": result.game,
+            "status": result.status,
+            "tracking_status": status,
+            "run_id": report.run_id,
+            "prediction_payload_sha256": report.prediction_payload_sha256,
+            "config_hash": report.config_hash,
+            "data_hash": report.data_hash,
+            "code_hash": report.code_hash,
+            "git_commit": report.git_commit,
+        }
+    )
+
+
 def persist_experiment_tracking(
     result: SubsetEvaluationResult,
     bundle: DatasetBundle,
@@ -370,87 +501,11 @@ def persist_experiment_tracking(
     )
     store = ProbabilisticArtifactStore(root)
     store.write_json("tracking/run_record.json", record)
-    frames = {
-        "metrics": _metric_frame(result, record["run_id"]),
-        "predictions": _prediction_frame(result, record["run_id"]),
-        "artifacts": _artifact_frame(root, record["run_id"]),
-    }
-    outcomes: list[TrackingBackendResult] = []
-    configured = [*tracking.required_backends, *tracking.optional_backends]
-    for backend in configured:
-        required = backend in tracking.required_backends
-        try:
-            if backend == "parquet":
-                uri, count = write_parquet(root, record, frames)
-            elif backend == "duckdb":
-                path = Path(tracking.duckdb_path or root / "tracking" / "experiments.duckdb")
-                uri, count = write_duckdb(path, record, frames)
-            elif backend == "postgres":
-                dsn = tracking.postgres_dsn or os.getenv(tracking.postgres_dsn_env)
-                if not dsn:
-                    raise ValueError(
-                        f"PostgreSQL DSN is missing; set {tracking.postgres_dsn_env} or postgres_dsn"
-                    )
-                uri, count = write_postgres(dsn, record, frames)
-            elif backend == "mlflow":
-                if not tracking.mlflow_uri:
-                    raise ValueError("mlflow_uri is required for MLflow tracking")
-                summary = result.model_summary["metrics"]
-                metrics = {key: float(summary[key]["mean"]) for key in _METRICS if key in summary}
-                uri, count = write_mlflow(
-                    tracking.mlflow_uri,
-                    tracking.mlflow_experiment,
-                    record,
-                    metrics,
-                    root,
-                )
-            else:  # pragma: no cover
-                raise KeyError(backend)
-            outcomes.append(TrackingBackendResult(backend, "PASS", required, uri, int(count)))
-        except Exception as exc:  # noqa: BLE001
-            outcomes.append(
-                TrackingBackendResult(
-                    backend,
-                    "BLOCKED",
-                    required,
-                    None,
-                    0,
-                    f"{type(exc).__name__}:{str(exc)[:500]}",
-                )
-            )
-    required_failed = any(item.required and item.status != "PASS" for item in outcomes)
-    optional_failed = any(not item.required and item.status != "PASS" for item in outcomes)
-    status = "BLOCKED" if required_failed else "PARTIAL" if optional_failed else "PASS"
-    report = ExperimentTrackingReport(
-        run_id=record["run_id"],
-        status=status,
-        created_at=timestamp,
-        model_id=result.model_id,
-        model_revision=tracking.model_revision,
-        config_hash=record["config_hash"],
-        data_hash=record["data_hash"],
-        code_hash=record["code_hash"],
-        git_commit=record["git_commit"],
-        prediction_payload_sha256=record["prediction_payload_sha256"],
-        artifact_uri=record["artifact_uri"],
-        device=record["device"],
-        backends=tuple(outcomes),
-    )
-    store.write_json("tracking/persistence_report.json", report.to_dict())
-    store.manifest(
-        metadata={
-            "model_id": result.model_id,
-            "game": result.game,
-            "status": result.status,
-            "tracking_status": status,
-            "run_id": report.run_id,
-            "prediction_payload_sha256": report.prediction_payload_sha256,
-            "config_hash": report.config_hash,
-            "data_hash": report.data_hash,
-            "code_hash": report.code_hash,
-            "git_commit": report.git_commit,
-        }
-    )
+    frames = _tracking_frames(result, root, record["run_id"])
+    outcomes = _collect_backend_outcomes(tracking, root, record, frames, result)
+    status, required_failed = _tracking_status(outcomes)
+    report = _build_tracking_report(record, timestamp, result, tracking, status, outcomes)
+    _write_tracking_report(store, report, result, status)
     if required_failed and tracking.fail_closed:
         raise ExperimentPersistenceError(report)
     return report

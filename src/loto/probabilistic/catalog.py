@@ -158,7 +158,7 @@ def _safe_yaml(path: Path) -> dict[str, Any]:
     return payload
 
 
-def _strategy_for(model_id: str, family: str) -> str:
+def _strategy_for_model_id(model_id: str) -> str | None:
     if model_id == "pp-uniform-dirichlet":
         return "uniform"
     if "rolling-dirichlet" in model_id:
@@ -167,6 +167,10 @@ def _strategy_for(model_id: str, family: str) -> str:
         return "discounted_dirichlet"
     if "expanding" in model_id or "static-dirichlet" in model_id:
         return "dirichlet"
+    return None
+
+
+def _strategy_for_special_family(family: str) -> str | None:
     if family == "empirical_bayes":
         return "empirical_bayes"
     if family == "fixed_subset":
@@ -188,6 +192,10 @@ def _strategy_for(model_id: str, family: str) -> str:
         return "count_posterior"
     if family in {"mixture", "nonparametric"}:
         return "mixture_context"
+    return None
+
+
+def _strategy_for_remaining_family(family: str) -> str:
     if family == "deep_probabilistic":
         return "sequence_bootstrap"
     if family == "ensemble":
@@ -199,6 +207,81 @@ def _strategy_for(model_id: str, family: str) -> str:
     return "generic"
 
 
+def _strategy_for(model_id: str, family: str) -> str:
+    strategy = _strategy_for_model_id(model_id)
+    if strategy is not None:
+        return strategy
+    strategy = _strategy_for_special_family(family)
+    if strategy is not None:
+        return strategy
+    return _strategy_for_remaining_family(family)
+
+
+def _ensure_ppl02_rows(rows: list[Any]) -> list[Any]:
+    for ppl02_row in _PPL02_ROWS:
+        if not any(
+            isinstance(row, dict) and row.get("model_id") == ppl02_row["model_id"] for row in rows
+        ):
+            rows = [*rows, dict(ppl02_row)]
+    return rows
+
+
+def _parse_catalog_row(
+    source: Path, index: int, row: Any, seen: set[str]
+) -> tuple[str, str, str, str, tuple[str, ...], tuple[str, ...]]:
+    if not isinstance(row, dict):
+        raise ValueError(f"{source}: model row {index} must be a mapping")
+    model_id = str(row.get("model_id", "")).strip()
+    if not model_id or model_id in seen:
+        raise ValueError(f"{source}: duplicate or empty model_id {model_id!r}")
+    seen.add(model_id)
+    family = str(row.get("family", ""))
+    if family not in _ALLOWED_FAMILIES:
+        raise ValueError(f"{source}: unknown family {family!r} for {model_id}")
+    role = str(row.get("role", "candidate"))
+    if role not in _ALLOWED_ROLES:
+        raise ValueError(f"{source}: unknown role {role!r} for {model_id}")
+    priority = str(row.get("priority", "p1"))
+    if priority not in _ALLOWED_PRIORITIES:
+        raise ValueError(f"{source}: unknown priority {priority!r} for {model_id}")
+    backends = tuple(str(x) for x in row.get("backends", ()))
+    tasks = tuple(str(x) for x in row.get("tasks", ()))
+    if not backends or not tasks:
+        raise ValueError(f"{source}: {model_id} must declare backends and tasks")
+    return model_id, family, role, priority, backends, tasks
+
+
+def _build_probabilistic_spec(
+    row: dict[str, Any],
+    schema_version: str,
+    parsed: tuple[str, str, str, str, tuple[str, ...], tuple[str, ...]],
+    native: Any,
+) -> ProbabilisticModelSpec:
+    model_id, family, role, priority, backends, tasks = parsed
+    return ProbabilisticModelSpec(
+        schema_version=schema_version,
+        model_id=model_id,
+        family=family,
+        role=role,  # type: ignore[arg-type]
+        likelihood=str(row.get("likelihood", "")),
+        latent_structure=str(row.get("latent_structure", "")),
+        backends=backends,
+        tasks=tasks,
+        priority=priority,  # type: ignore[arg-type]
+        supports_exogenous=bool(row.get("supports_exogenous", False)),
+        hierarchical=bool(row.get("hierarchical", False)),
+        dynamic=bool(row.get("dynamic", False)),
+        experimental=bool(row.get("experimental", False)),
+        notes=str(row.get("notes", "")),
+        implementation_status="IMPLEMENTED",
+        reference_strategy=_strategy_for(model_id, family),
+        primary_backend=native.primary_backend,
+        primary_profile=native.primary_profile,
+        native_implementation_status="IMPLEMENTED",
+        native_graph_id=native.graph_id,
+    )
+
+
 def load_probabilistic_catalog(
     path: str | Path | None = None,
 ) -> tuple[ProbabilisticModelSpec, ...]:
@@ -208,60 +291,15 @@ def load_probabilistic_catalog(
     rows = payload.get("models")
     if not isinstance(rows, list):
         raise ValueError(f"{source}: models must be a list")
-    for ppl02_row in _PPL02_ROWS:
-        if not any(
-            isinstance(row, dict) and row.get("model_id") == ppl02_row["model_id"] for row in rows
-        ):
-            rows = [*rows, dict(ppl02_row)]
+    rows = _ensure_ppl02_rows(rows)
     from loto.probabilistic.native_registry import get_native_implementation
 
     specs: list[ProbabilisticModelSpec] = []
     seen: set[str] = set()
     for index, row in enumerate(rows):
-        if not isinstance(row, dict):
-            raise ValueError(f"{source}: model row {index} must be a mapping")
-        model_id = str(row.get("model_id", "")).strip()
-        if not model_id or model_id in seen:
-            raise ValueError(f"{source}: duplicate or empty model_id {model_id!r}")
-        seen.add(model_id)
-        family = str(row.get("family", ""))
-        if family not in _ALLOWED_FAMILIES:
-            raise ValueError(f"{source}: unknown family {family!r} for {model_id}")
-        role = str(row.get("role", "candidate"))
-        if role not in _ALLOWED_ROLES:
-            raise ValueError(f"{source}: unknown role {role!r} for {model_id}")
-        priority = str(row.get("priority", "p1"))
-        if priority not in _ALLOWED_PRIORITIES:
-            raise ValueError(f"{source}: unknown priority {priority!r} for {model_id}")
-        backends = tuple(str(x) for x in row.get("backends", ()))
-        tasks = tuple(str(x) for x in row.get("tasks", ()))
-        if not backends or not tasks:
-            raise ValueError(f"{source}: {model_id} must declare backends and tasks")
-        native = get_native_implementation(model_id)
-        specs.append(
-            ProbabilisticModelSpec(
-                schema_version=schema_version,
-                model_id=model_id,
-                family=family,
-                role=role,  # type: ignore[arg-type]
-                likelihood=str(row.get("likelihood", "")),
-                latent_structure=str(row.get("latent_structure", "")),
-                backends=backends,
-                tasks=tasks,
-                priority=priority,  # type: ignore[arg-type]
-                supports_exogenous=bool(row.get("supports_exogenous", False)),
-                hierarchical=bool(row.get("hierarchical", False)),
-                dynamic=bool(row.get("dynamic", False)),
-                experimental=bool(row.get("experimental", False)),
-                notes=str(row.get("notes", "")),
-                implementation_status="IMPLEMENTED",
-                reference_strategy=_strategy_for(model_id, family),
-                primary_backend=native.primary_backend,
-                primary_profile=native.primary_profile,
-                native_implementation_status="IMPLEMENTED",
-                native_graph_id=native.graph_id,
-            )
-        )
+        parsed = _parse_catalog_row(source, index, row, seen)
+        native = get_native_implementation(parsed[0])
+        specs.append(_build_probabilistic_spec(row, schema_version, parsed, native))
     return tuple(specs)
 
 

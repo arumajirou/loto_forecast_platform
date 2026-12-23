@@ -14,6 +14,7 @@ class DecodeObjective(StrEnum):
 
     MAP = "map"
     WITHIN_TAU = "within_tau"
+    DIRECT_UTILITY = "direct_within_tau_utility"
 
 
 def validate_positional_probabilities(
@@ -32,6 +33,28 @@ def validate_positional_probabilities(
         elif raw.shape == expected and np.any(raw[~mask] != 0):
             raise InvalidProbability("probability outside section")
     return validate_mass(raw, rank=2, classes=geometry.universe_size, positions=geometry.positions)
+
+
+def _validate_direct_utility_surface(scores: np.ndarray, geometry: GameGeometry) -> np.ndarray:
+    """Validate a direct within-tau utility surface ``q(c) = P(|Y-c|<=tau)``.
+
+    Unlike a positional PMF, each row of ``q`` is a set of independent per-candidate
+    probabilities and is not required (or expected) to sum to 1 across candidates, so this
+    validator never renormalises rows the way :func:`validate_positional_probabilities` does,
+    because doing so would silently relabel a per-candidate utility surface as a categorical
+    distribution it is not.
+    """
+    values = np.asarray(scores, dtype=float)
+    expected = (geometry.positions, geometry.universe_size)
+    if values.shape != expected:
+        raise ValueError(f"expected {expected}, got {values.shape}")
+    if not np.isfinite(values).all():
+        raise ValueError("utility scores must be finite")
+    if np.any(values < 0) or np.any(values > 1):
+        raise ValueError("utility scores must lie within [0, 1]")
+    if np.any(values.max(axis=1) <= 0):
+        raise ValueError("each positional utility row must have a positive usable score")
+    return values
 
 
 def build_within_tau_utility(
@@ -103,8 +126,14 @@ def decode_select_distribution(
 
     ``MAP`` preserves the existing maximum-log-probability constrained decode.
     ``WITHIN_TAU`` maximises expected positional Hit@±``tau`` while keeping the output legal.
+    ``DIRECT_UTILITY`` consumes a surface that is already ``q(c) = P(|Y-c|<=tau)`` per candidate
+    and scores it as-is, because convolving it again would apply the within-tau window twice.
+    Section games break ties by expected squared error under a PMF, which such a surface does not
+    provide, so they reject ``DIRECT_UTILITY``.
     """
     if geometry.family == "sections":
+        if DecodeObjective(objective) is DecodeObjective.DIRECT_UTILITY:
+            raise ValueError("direct utility decoding is not supported for sections geometry")
         probs = validate_positional_probabilities(probabilities, geometry)
         scores = (
             probs
@@ -127,6 +156,9 @@ def decode_select_distribution(
     if geometry.family != "select":
         raise ValueError("decode_select_distribution requires a select-family geometry")
     resolved = DecodeObjective(objective)
+    if resolved is DecodeObjective.DIRECT_UTILITY:
+        surface = _validate_direct_utility_surface(probabilities, geometry)
+        return _decode_increasing_additive(surface, geometry)
     probs = validate_positional_probabilities(probabilities, geometry)
     if resolved is DecodeObjective.MAP:
         with np.errstate(divide="ignore"):
@@ -143,16 +175,23 @@ def decode_digit_distribution(
     objective: DecodeObjective | str = DecodeObjective.MAP,
     tau: int = 1,
 ) -> list[int]:
-    """Decode digit-game positional marginals independently by slot."""
+    """Decode digit-game positional marginals independently by slot.
+
+    ``DIRECT_UTILITY`` treats ``probabilities`` as an already computed ``q(c) = P(|Y-c|<=tau)``
+    surface and takes its argmax directly, without convolving it again.
+    """
     if geometry.family != "digits":
         raise ValueError("decode_digit_distribution requires a digits-family geometry")
     resolved = DecodeObjective(objective)
-    probs = validate_positional_probabilities(probabilities, geometry)
-    scores = (
-        probs
-        if resolved is DecodeObjective.MAP
-        else build_within_tau_utility(probs, geometry, tau=tau)
-    )
+    if resolved is DecodeObjective.DIRECT_UTILITY:
+        scores = _validate_direct_utility_surface(probabilities, geometry)
+    else:
+        probs = validate_positional_probabilities(probabilities, geometry)
+        scores = (
+            probs
+            if resolved is DecodeObjective.MAP
+            else build_within_tau_utility(probs, geometry, tau=tau)
+        )
     indexes = np.argmax(scores, axis=1)
     values = [int(index + geometry.value_min) for index in indexes]
     geometry.validate_outcome(values)

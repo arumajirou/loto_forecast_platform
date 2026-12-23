@@ -10,8 +10,11 @@ from loto.probabilistic.decoder import (
     validate_positional_probabilities,
 )
 
+# DIRECT_UTILITY takes a utility surface instead of a mass and is rejected for sections.
+PMF_OBJECTIVES = [item for item in DecodeObjective if item is not DecodeObjective.DIRECT_UTILITY]
 
-@pytest.mark.parametrize("objective", list(DecodeObjective))
+
+@pytest.mark.parametrize("objective", PMF_OBJECTIVES)
 def test_local_and_dense_section_mass_agree(objective: DecodeObjective) -> None:
     geometry = geometry_for("bingo5")
     local = np.tile([0.0, 1.0, 2.0, 3.0, 0.0], (geometry.positions, 1))
