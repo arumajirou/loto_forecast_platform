@@ -89,21 +89,71 @@ def _strict_sequence(value: Any, expected: tuple[Any, ...], name: str) -> tuple[
     return normalized
 
 
-def expand_formal_matrix(manifest_path: Path, requests_root: Path) -> list[MatrixCase]:
-    manifest = load_json_object(manifest_path)
+def _validate_formal_matrix_header(manifest: dict[str, Any]) -> None:
     if manifest.get("schema_version") != 1:
         raise ValueError("matrix schema_version must be 1")
     if manifest.get("matrix_id") != "toto2-4m-formal-v1":
         raise ValueError("matrix_id must be toto2-4m-formal-v1")
-    games = _strict_sequence(manifest.get("games"), FORMAL_GAMES, "games")
-    contexts = _strict_sequence(manifest.get("contexts"), FORMAL_CONTEXTS, "contexts")
-    horizons = _strict_sequence(manifest.get("horizons"), FORMAL_HORIZONS, "horizons")
-    devices = _strict_sequence(manifest.get("devices"), FORMAL_DEVICES, "devices")
-    pattern = manifest.get("request_pattern")
+
+
+def _load_formal_matrix_sequences(
+    manifest: dict[str, Any],
+) -> tuple[tuple[Any, ...], tuple[Any, ...], tuple[Any, ...], tuple[Any, ...]]:
+    return (
+        _strict_sequence(manifest.get("games"), FORMAL_GAMES, "games"),
+        _strict_sequence(manifest.get("contexts"), FORMAL_CONTEXTS, "contexts"),
+        _strict_sequence(manifest.get("horizons"), FORMAL_HORIZONS, "horizons"),
+        _strict_sequence(manifest.get("devices"), FORMAL_DEVICES, "devices"),
+    )
+
+
+def _validate_request_pattern(pattern: Any) -> str:
     if not isinstance(pattern, str) or not pattern:
         raise ValueError("request_pattern must be a non-empty string")
     if Path(pattern).is_absolute() or ".." in Path(pattern).parts:
         raise ValueError("request_pattern must be a safe relative path")
+    return pattern
+
+
+def _make_matrix_case(
+    game: str,
+    context: int,
+    horizon: int,
+    device: str,
+    pattern: str,
+    requests_root: Path,
+    seen_paths: set[Path],
+) -> MatrixCase:
+    case_id = f"{game}-c{context}-h{horizon}-{device}"
+    relative = Path(
+        pattern.format(
+            game=game,
+            context=context,
+            horizon=horizon,
+            device=device,
+        )
+    )
+    if relative.is_absolute() or ".." in relative.parts:
+        raise ValueError(f"expanded request path is unsafe: {relative}")
+    request_path = requests_root / relative
+    if request_path in seen_paths:
+        raise ValueError(f"duplicate request path: {request_path}")
+    seen_paths.add(request_path)
+    return MatrixCase(
+        case_id=case_id,
+        game=game,
+        context=context,
+        horizon=horizon,
+        device=device,
+        request_path=request_path,
+    )
+
+
+def expand_formal_matrix(manifest_path: Path, requests_root: Path) -> list[MatrixCase]:
+    manifest = load_json_object(manifest_path)
+    _validate_formal_matrix_header(manifest)
+    games, contexts, horizons, devices = _load_formal_matrix_sequences(manifest)
+    pattern = _validate_request_pattern(manifest.get("request_pattern"))
 
     cases: list[MatrixCase] = []
     seen_paths: set[Path] = set()
@@ -111,29 +161,15 @@ def expand_formal_matrix(manifest_path: Path, requests_root: Path) -> list[Matri
         for context in contexts:
             for horizon in horizons:
                 for device in devices:
-                    case_id = f"{game}-c{context}-h{horizon}-{device}"
-                    relative = Path(
-                        pattern.format(
-                            game=game,
-                            context=context,
-                            horizon=horizon,
-                            device=device,
-                        )
-                    )
-                    if relative.is_absolute() or ".." in relative.parts:
-                        raise ValueError(f"expanded request path is unsafe: {relative}")
-                    request_path = requests_root / relative
-                    if request_path in seen_paths:
-                        raise ValueError(f"duplicate request path: {request_path}")
-                    seen_paths.add(request_path)
                     cases.append(
-                        MatrixCase(
-                            case_id=case_id,
-                            game=game,
-                            context=context,
-                            horizon=horizon,
-                            device=device,
-                            request_path=request_path,
+                        _make_matrix_case(
+                            game,
+                            context,
+                            horizon,
+                            device,
+                            pattern,
+                            requests_root,
+                            seen_paths,
                         )
                     )
     if len(cases) != 90:

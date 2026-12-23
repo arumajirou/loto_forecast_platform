@@ -315,19 +315,13 @@ def build_mlforecast_parity_payload(
     return payload
 
 
-def run_regression_matrix(
-    campaign: RegressionCampaignConfig,
+def _prepare_target_series(
     frame: pd.DataFrame,
     geometry: GameGeometry,
-    *,
-    models_module: Any | None = None,
-    timeseries_cls: Any | None = None,
-    estimator_factories: Mapping[str, Callable[[], Any]] | None = None,
-    past_covariates: pd.DataFrame | None = None,
-    future_covariates: pd.DataFrame | None = None,
-    static_covariates: pd.DataFrame | None = None,
-) -> list[RegressionModelResult]:
-    source_snapshot = frame.copy(deep=True)
+    campaign: RegressionCampaignConfig,
+    timeseries_cls: Any | None,
+    static_covariates: pd.DataFrame | None,
+) -> tuple[pd.DataFrame, list[Any], Any]:
     validated = validate_panel(frame, geometry)
     target_payload = build_position_local(validated, geometry)
     if timeseries_cls is None:
@@ -341,7 +335,14 @@ def run_regression_matrix(
         campaign,
         geometry,
     )
+    return validated, target_series, timeseries_cls
 
+
+def _prediction_bounds(
+    validated: pd.DataFrame,
+    geometry: GameGeometry,
+    campaign: RegressionCampaignConfig,
+) -> tuple[int, int]:
     target_start = int(validated[geometry.draw_no_col].iloc[0])
     target_end = int(validated[geometry.draw_no_col].iloc[-1])
     prediction_end = (
@@ -350,148 +351,286 @@ def run_regression_matrix(
         + campaign.lag_contract.output_chunk_shift
         + max((0, *campaign.lag_contract.lags_future_covariates))
     )
-    past_series = None
-    if campaign.past_covariate_columns:
-        if past_covariates is None:
-            raise ValueError("past_covariates frame is required")
-        payload = _validate_covariate_frame(
-            past_covariates,
-            draw_no_col=geometry.draw_no_col,
-            columns=campaign.past_covariate_columns,
-            forbidden_columns=geometry.position_columns,
-            required_start=target_start,
-            required_end=prediction_end,
+    return target_start, prediction_end
+
+
+def _load_past_covariate_series(
+    past_covariates: pd.DataFrame | None,
+    campaign: RegressionCampaignConfig,
+    geometry: GameGeometry,
+    required_start: int,
+    required_end: int,
+    timeseries_cls: Any,
+) -> Any | None:
+    if not campaign.past_covariate_columns:
+        return None
+    if past_covariates is None:
+        raise ValueError("past_covariates frame is required")
+    payload = _validate_covariate_frame(
+        past_covariates,
+        draw_no_col=geometry.draw_no_col,
+        columns=campaign.past_covariate_columns,
+        forbidden_columns=geometry.position_columns,
+        required_start=required_start,
+        required_end=required_end,
+    )
+    return _to_darts_covariates(payload, timeseries_cls)
+
+
+def _load_future_covariate_series(
+    future_covariates: pd.DataFrame | None,
+    campaign: RegressionCampaignConfig,
+    geometry: GameGeometry,
+    required_start: int,
+    required_end: int,
+    timeseries_cls: Any,
+) -> Any | None:
+    if not campaign.future_covariate_columns:
+        return None
+    if future_covariates is None:
+        raise ValueError("future_covariates frame is required")
+    payload = _validate_covariate_frame(
+        future_covariates,
+        draw_no_col=geometry.draw_no_col,
+        columns=campaign.future_covariate_columns,
+        forbidden_columns=geometry.position_columns,
+        required_start=required_start,
+        required_end=required_end,
+    )
+    return _to_darts_covariates(payload, timeseries_cls)
+
+
+def _fit_predict_position_local(
+    model_cls: type[Any],
+    constructor_args: dict[str, Any],
+    target_series: list[Any],
+    campaign: RegressionCampaignConfig,
+    past_series: Any | None,
+    future_series: Any | None,
+) -> list[tuple[float, ...]]:
+    predictions: list[tuple[float, ...]] = []
+    for series in target_series:
+        model = model_cls(**constructor_args)
+        fit_requested = dict(campaign.fit_args)
+        if past_series is not None:
+            fit_requested["past_covariates"] = past_series
+        if future_series is not None:
+            fit_requested["future_covariates"] = future_series
+        model.fit(series, **_method_kwargs(model.fit, fit_requested))
+        predict_requested = dict(campaign.predict_args)
+        if past_series is not None:
+            predict_requested["past_covariates"] = past_series
+        if future_series is not None:
+            predict_requested["future_covariates"] = future_series
+        prediction = model.predict(
+            campaign.horizon,
+            **_method_kwargs(model.predict, predict_requested),
         )
-        past_series = _to_darts_covariates(payload, timeseries_cls)
-    future_series = None
-    if campaign.future_covariate_columns:
-        if future_covariates is None:
-            raise ValueError("future_covariates frame is required")
-        payload = _validate_covariate_frame(
-            future_covariates,
-            draw_no_col=geometry.draw_no_col,
-            columns=campaign.future_covariate_columns,
-            forbidden_columns=geometry.position_columns,
-            required_start=target_start,
-            required_end=prediction_end,
+        values = _prediction_array(prediction)
+        if values.size != campaign.horizon:
+            raise ValueError("prediction shape does not match horizon")
+        predictions.append(tuple(values.tolist()))
+    return predictions
+
+
+def _fit_predict_global(
+    model_cls: type[Any],
+    constructor_args: dict[str, Any],
+    target_series: list[Any],
+    campaign: RegressionCampaignConfig,
+    geometry: GameGeometry,
+    past_series: Any | None,
+    future_series: Any | None,
+) -> list[tuple[float, ...]]:
+    model = model_cls(**constructor_args)
+    fit_requested = dict(campaign.fit_args)
+    if past_series is not None:
+        fit_requested["past_covariates"] = [past_series] * geometry.positions
+    if future_series is not None:
+        fit_requested["future_covariates"] = [future_series] * geometry.positions
+    model.fit(target_series, **_method_kwargs(model.fit, fit_requested))
+    predict_requested = {**campaign.predict_args, "series": target_series}
+    if past_series is not None:
+        predict_requested["past_covariates"] = [past_series] * geometry.positions
+    if future_series is not None:
+        predict_requested["future_covariates"] = [future_series] * geometry.positions
+    prediction_list = model.predict(
+        campaign.horizon,
+        **_method_kwargs(model.predict, predict_requested),
+    )
+    if not isinstance(prediction_list, Sequence):
+        raise ValueError("global regression prediction must return a sequence")
+    predictions: list[tuple[float, ...]] = []
+    for prediction in prediction_list:
+        values = _prediction_array(prediction)
+        if values.size != campaign.horizon:
+            raise ValueError("prediction shape does not match horizon")
+        predictions.append(tuple(values.tolist()))
+    return predictions
+
+
+def _succeeded_result(
+    model_config: RegressionModelConfig,
+    predictions: list[tuple[float, ...]],
+    ledger: list[dict[str, Any]],
+    campaign: RegressionCampaignConfig,
+    geometry: GameGeometry,
+) -> RegressionModelResult:
+    return RegressionModelResult(
+        model_name=model_config.public_name,
+        status="SUCCEEDED",
+        predictions=tuple(predictions),
+        failure_class=None,
+        message=None,
+        argument_ledger=tuple(ledger),
+        metadata={
+            "series_layout": campaign.series_layout,
+            "positions": geometry.positions,
+            "horizon": campaign.horizon,
+            "seed": campaign.seed,
+            "estimator_id": model_config.estimator_id,
+        },
+    )
+
+
+def _failed_result(
+    model_config: RegressionModelConfig,
+    ledger: list[dict[str, Any]],
+    campaign: RegressionCampaignConfig,
+    failure_class: str,
+    message: str,
+) -> RegressionModelResult:
+    return RegressionModelResult(
+        model_name=model_config.public_name,
+        status="FAILED",
+        predictions=None,
+        failure_class=failure_class,
+        message=message,
+        argument_ledger=tuple(ledger),
+        metadata={"seed": campaign.seed},
+    )
+
+
+def _run_one_model(
+    model_config: RegressionModelConfig,
+    module: Any,
+    factories: Mapping[str, Callable[[], Any]],
+    campaign: RegressionCampaignConfig,
+    target_series: list[Any],
+    geometry: GameGeometry,
+    past_series: Any | None,
+    future_series: Any | None,
+) -> RegressionModelResult:
+    ledger: list[dict[str, Any]] = []
+    try:
+        model_cls = _resolve_model_class(module, model_config.public_name)
+        constructor_args, ledger = _build_constructor_args(
+            model_config,
+            campaign,
+            model_cls,
+            factories,
         )
-        future_series = _to_darts_covariates(payload, timeseries_cls)
+        if campaign.series_layout == "position_local":
+            predictions = _fit_predict_position_local(
+                model_cls,
+                constructor_args,
+                target_series,
+                campaign,
+                past_series,
+                future_series,
+            )
+        else:
+            predictions = _fit_predict_global(
+                model_cls,
+                constructor_args,
+                target_series,
+                campaign,
+                geometry,
+                past_series,
+                future_series,
+            )
+        if len(predictions) != geometry.positions:
+            raise ValueError("prediction position count does not match geometry")
+        return _succeeded_result(model_config, predictions, ledger, campaign, geometry)
+    except (ImportError, ModuleNotFoundError) as exc:
+        return _failed_result(
+            model_config,
+            ledger,
+            campaign,
+            "DEPENDENCY_MISSING",
+            str(exc),
+        )
+    except ValueError as exc:
+        return _failed_result(
+            model_config,
+            ledger,
+            campaign,
+            "INVALID_REQUEST",
+            str(exc),
+        )
+    except Exception as exc:
+        return _failed_result(
+            model_config,
+            ledger,
+            campaign,
+            "RUNTIME_FAILED",
+            f"{type(exc).__name__}: {exc}",
+        )
+
+
+def run_regression_matrix(
+    campaign: RegressionCampaignConfig,
+    frame: pd.DataFrame,
+    geometry: GameGeometry,
+    *,
+    models_module: Any | None = None,
+    timeseries_cls: Any | None = None,
+    estimator_factories: Mapping[str, Callable[[], Any]] | None = None,
+    past_covariates: pd.DataFrame | None = None,
+    future_covariates: pd.DataFrame | None = None,
+    static_covariates: pd.DataFrame | None = None,
+) -> list[RegressionModelResult]:
+    source_snapshot = frame.copy(deep=True)
+    validated, target_series, timeseries_cls = _prepare_target_series(
+        frame,
+        geometry,
+        campaign,
+        timeseries_cls,
+        static_covariates,
+    )
+    target_start, prediction_end = _prediction_bounds(validated, geometry, campaign)
+    past_series = _load_past_covariate_series(
+        past_covariates,
+        campaign,
+        geometry,
+        target_start,
+        prediction_end,
+        timeseries_cls,
+    )
+    future_series = _load_future_covariate_series(
+        future_covariates,
+        campaign,
+        geometry,
+        target_start,
+        prediction_end,
+        timeseries_cls,
+    )
 
     module = models_module or importlib.import_module("darts.models")
     factories = estimator_factories or {}
-    results: list[RegressionModelResult] = []
-    for model_config in campaign.models:
-        ledger: list[dict[str, Any]] = []
-        try:
-            model_cls = _resolve_model_class(module, model_config.public_name)
-            constructor_args, ledger = _build_constructor_args(
-                model_config,
-                campaign,
-                model_cls,
-                factories,
-            )
-            predictions: list[tuple[float, ...]] = []
-            if campaign.series_layout == "position_local":
-                for series in target_series:
-                    model = model_cls(**constructor_args)
-                    fit_requested = dict(campaign.fit_args)
-                    if past_series is not None:
-                        fit_requested["past_covariates"] = past_series
-                    if future_series is not None:
-                        fit_requested["future_covariates"] = future_series
-                    model.fit(series, **_method_kwargs(model.fit, fit_requested))
-                    predict_requested = dict(campaign.predict_args)
-                    if past_series is not None:
-                        predict_requested["past_covariates"] = past_series
-                    if future_series is not None:
-                        predict_requested["future_covariates"] = future_series
-                    prediction = model.predict(
-                        campaign.horizon,
-                        **_method_kwargs(model.predict, predict_requested),
-                    )
-                    values = _prediction_array(prediction)
-                    if values.size != campaign.horizon:
-                        raise ValueError("prediction shape does not match horizon")
-                    predictions.append(tuple(values.tolist()))
-            else:
-                model = model_cls(**constructor_args)
-                fit_requested = dict(campaign.fit_args)
-                if past_series is not None:
-                    fit_requested["past_covariates"] = [past_series] * geometry.positions
-                if future_series is not None:
-                    fit_requested["future_covariates"] = [future_series] * geometry.positions
-                model.fit(target_series, **_method_kwargs(model.fit, fit_requested))
-                predict_requested = {**campaign.predict_args, "series": target_series}
-                if past_series is not None:
-                    predict_requested["past_covariates"] = [past_series] * geometry.positions
-                if future_series is not None:
-                    predict_requested["future_covariates"] = [future_series] * geometry.positions
-                prediction_list = model.predict(
-                    campaign.horizon,
-                    **_method_kwargs(model.predict, predict_requested),
-                )
-                if not isinstance(prediction_list, Sequence):
-                    raise ValueError("global regression prediction must return a sequence")
-                for prediction in prediction_list:
-                    values = _prediction_array(prediction)
-                    if values.size != campaign.horizon:
-                        raise ValueError("prediction shape does not match horizon")
-                    predictions.append(tuple(values.tolist()))
-            if len(predictions) != geometry.positions:
-                raise ValueError("prediction position count does not match geometry")
-            results.append(
-                RegressionModelResult(
-                    model_name=model_config.public_name,
-                    status="SUCCEEDED",
-                    predictions=tuple(predictions),
-                    failure_class=None,
-                    message=None,
-                    argument_ledger=tuple(ledger),
-                    metadata={
-                        "series_layout": campaign.series_layout,
-                        "positions": geometry.positions,
-                        "horizon": campaign.horizon,
-                        "seed": campaign.seed,
-                        "estimator_id": model_config.estimator_id,
-                    },
-                )
-            )
-        except (ImportError, ModuleNotFoundError) as exc:
-            results.append(
-                RegressionModelResult(
-                    model_name=model_config.public_name,
-                    status="FAILED",
-                    predictions=None,
-                    failure_class="DEPENDENCY_MISSING",
-                    message=str(exc),
-                    argument_ledger=tuple(ledger),
-                    metadata={"seed": campaign.seed},
-                )
-            )
-        except ValueError as exc:
-            results.append(
-                RegressionModelResult(
-                    model_name=model_config.public_name,
-                    status="FAILED",
-                    predictions=None,
-                    failure_class="INVALID_REQUEST",
-                    message=str(exc),
-                    argument_ledger=tuple(ledger),
-                    metadata={"seed": campaign.seed},
-                )
-            )
-        except Exception as exc:
-            results.append(
-                RegressionModelResult(
-                    model_name=model_config.public_name,
-                    status="FAILED",
-                    predictions=None,
-                    failure_class="RUNTIME_FAILED",
-                    message=f"{type(exc).__name__}: {exc}",
-                    argument_ledger=tuple(ledger),
-                    metadata={"seed": campaign.seed},
-                )
-            )
+    results = [
+        _run_one_model(
+            model_config,
+            module,
+            factories,
+            campaign,
+            target_series,
+            geometry,
+            past_series,
+            future_series,
+        )
+        for model_config in campaign.models
+    ]
     pd.testing.assert_frame_equal(frame, source_snapshot)
     return results
 

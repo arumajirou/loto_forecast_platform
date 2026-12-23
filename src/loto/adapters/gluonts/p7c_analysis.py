@@ -362,48 +362,77 @@ def _evidence_item(audit: dict[str, Any]) -> P7CRemediationItem:
     )
 
 
-def build_remediation_plan(root: Path) -> P7CRemediationPlan:
-    source, audit, matrix = verify_p7b_input(root)
-    evidence_state = str(audit.get("evidence_state", "INVALID"))
-    certification_status = str(audit.get("certification_status", "NOT_EVALUATED"))
+def _matrix_rows(matrix: dict[str, Any]) -> list[dict[str, Any]]:
     rows = matrix.get("rows")
     if not isinstance(rows, list):
         raise P7CInputError("P7 failure matrix rows are missing")
+    return rows
+
+
+def _validate_valid_rows(rows: list[dict[str, Any]]) -> None:
+    identities = [(str(row.get("lane")), str(row.get("model_class"))) for row in rows]
+    expected = {(lane, model) for lane in ("compat", "latest") for model in EXPECTED_MODELS}
+    if len(rows) != 18 or set(identities) != expected or len(set(identities)) != 18:
+        raise P7CInputError("valid P7 evidence requires exactly 18 unique model-lane rows")
+
+
+def _build_items(
+    audit: dict[str, Any], matrix: dict[str, Any], evidence_state: str
+) -> list[P7CRemediationItem]:
+    rows = _matrix_rows(matrix)
     items: list[P7CRemediationItem] = []
     if evidence_state != "VALID":
         items.append(_evidence_item(audit))
     else:
-        identities = [(str(row.get("lane")), str(row.get("model_class"))) for row in rows]
-        expected = {(lane, model) for lane in ("compat", "latest") for model in EXPECTED_MODELS}
-        if len(rows) != 18 or set(identities) != expected or len(set(identities)) != 18:
-            raise P7CInputError("valid P7 evidence requires exactly 18 unique model-lane rows")
+        _validate_valid_rows(rows)
         items.extend(_model_item(row) for row in rows)
-    verified = sum(
+    return items
+
+
+def _verified_count(items: list[P7CRemediationItem]) -> int:
+    return sum(
         item.remediation_class is P7CRemediationClass.VERIFIED
         for item in items
         if item.lane != "cross_lane"
     )
-    audit_verified = audit.get("verified_model_lifecycles")
-    if evidence_state == "VALID" and audit_verified != verified:
+
+
+def _validate_verified_counts(
+    evidence_state: str, audit: dict[str, Any], verified: int, certification_status: str
+) -> None:
+    if evidence_state == "VALID" and audit.get("verified_model_lifecycles") != verified:
         raise P7CInputError("P7 verified lifecycle count does not match the failure matrix")
     if certification_status == "VERIFIED" and verified != 18:
         raise P7CInputError("P7 VERIFIED certification requires 18 verified lifecycle rows")
-    counts = Counter(item.remediation_class.value for item in items)
+
+
+def _next_action(
+    evidence_state: str, verified: int, certification_status: str, counts: Counter[str]
+) -> str:
     if evidence_state != "VALID":
-        next_action = (
-            "Repair evidence production and create a new immutable P7B run before model triage."
-        )
-    elif verified == 18 and certification_status == "VERIFIED":
-        next_action = "All 18 lifecycles are verified; P8 chronological evaluation may begin."
-    elif counts[P7CRemediationClass.ENVIRONMENT_REPAIR.value]:
-        next_action = "Repair isolated runtime environments before changing model code."
-    elif counts[P7CRemediationClass.IMPLEMENTATION_REPAIR.value]:
-        next_action = "Fix P1 implementation failures, then create a new immutable P7B run."
-    elif counts[P7CRemediationClass.TRANSIENT_RETRY.value]:
-        next_action = "Inspect process and resource evidence, then retry in a new immutable run."
-    else:
-        next_action = "Complete manual classification; P8 remains blocked."
-    plan = P7CRemediationPlan(
+        return "Repair evidence production and create a new immutable P7B run before model triage."
+    if verified == 18 and certification_status == "VERIFIED":
+        return "All 18 lifecycles are verified; P8 chronological evaluation may begin."
+    if counts[P7CRemediationClass.ENVIRONMENT_REPAIR.value]:
+        return "Repair isolated runtime environments before changing model code."
+    if counts[P7CRemediationClass.IMPLEMENTATION_REPAIR.value]:
+        return "Fix P1 implementation failures, then create a new immutable P7B run."
+    if counts[P7CRemediationClass.TRANSIENT_RETRY.value]:
+        return "Inspect process and resource evidence, then retry in a new immutable run."
+    return "Complete manual classification; P8 remains blocked."
+
+
+def _build_plan(
+    source: P7CInputIdentity,
+    audit: dict[str, Any],
+    evidence_state: str,
+    certification_status: str,
+    verified: int,
+    counts: Counter[str],
+    items: list[P7CRemediationItem],
+    next_action: str,
+) -> P7CRemediationPlan:
+    return P7CRemediationPlan(
         source=source,
         evidence_state=evidence_state,
         certification_status=certification_status,
@@ -416,7 +445,27 @@ def build_remediation_plan(root: Path) -> P7CRemediationPlan:
         recommended_next_action=next_action,
         errors=[str(error) for error in audit.get("errors") or []],
     )
-    return plan
+
+
+def build_remediation_plan(root: Path) -> P7CRemediationPlan:
+    source, audit, matrix = verify_p7b_input(root)
+    evidence_state = str(audit.get("evidence_state", "INVALID"))
+    certification_status = str(audit.get("certification_status", "NOT_EVALUATED"))
+    items = _build_items(audit, matrix, evidence_state)
+    verified = _verified_count(items)
+    _validate_verified_counts(evidence_state, audit, verified, certification_status)
+    counts = Counter(item.remediation_class.value for item in items)
+    next_action = _next_action(evidence_state, verified, certification_status, counts)
+    return _build_plan(
+        source,
+        audit,
+        evidence_state,
+        certification_status,
+        verified,
+        counts,
+        items,
+        next_action,
+    )
 
 
 def _validate_output_location(input_root: Path, output_dir: Path) -> None:
