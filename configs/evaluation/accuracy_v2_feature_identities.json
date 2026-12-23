@@ -1,0 +1,33 @@
+{
+  "schema_version": "accuracy-v2-feature-identities-v1",
+  "source_of_truth": "loto.evaluation.feature_factory.feature_identities_payload",
+  "feature_groups": {
+    "G1_frequency": [
+      "freq_w3", "freq_w5", "freq_w10", "freq_w20", "freq_w50", "freq_w100", "freq_w250",
+      "freq_all", "ewma_freq_d900", "ewma_freq_d950", "ewma_freq_d990"
+    ],
+    "G2_gap": [
+      "gap_draws", "normalized_gap", "gap_vs_mean_gap", "recurrence_hazard"
+    ],
+    "G3_distance_within_tau": [
+      "distance_last1", "distance_last2", "distance_last3",
+      "min_distance_last5", "min_distance_last10", "min_distance_last20",
+      "within1_count_w5", "within1_rate_w5", "within1_count_w10", "within1_rate_w10",
+      "within1_count_w20", "within1_rate_w20"
+    ],
+    "G4_transition": [
+      "transition_prob_1step", "transition_prob_2step", "transition_prob_smoothed"
+    ],
+    "G5_cross_position": [
+      "prev_draw_other_position_match_rate", "prev_draw_other_position_min_distance"
+    ]
+  },
+  "structural_model_inputs": [
+    "slot_index", "slot_scaled", "candidate_scaled"
+  ],
+  "selection_policy": {
+    "current_feature_set": "FROZEN_ALL_GROUPS",
+    "outer_oof_feature_selection": "FORBIDDEN",
+    "subset_selection": "INNER_TRAIN_OOF_ONLY_IF_IMPLEMENTED"
+  }
+}
