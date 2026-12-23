@@ -9,8 +9,9 @@ chronological OOF, negative controls, calibration and the repository's promotion
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, Sequence
+from typing import Literal
 
 import numpy as np
 from scipy.optimize import minimize

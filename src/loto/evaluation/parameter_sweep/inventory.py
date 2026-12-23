@@ -270,7 +270,8 @@ def build_bingo5_inventory() -> list[ModelInventoryRow]:
     observed = len(broad) + len(routes)
     if observed != _EXPECTED_IDENTITIES:
         raise RuntimeError(
-            f"Bingo5 identity universe mismatch: expected={_EXPECTED_IDENTITIES} observed={observed}"
+            f"Bingo5 identity universe mismatch: expected={_EXPECTED_IDENTITIES} "
+            f"observed={observed}"
         )
 
     sf_defaults = deepcopy(STATSFORECAST_CERTIFICATION_DEFAULTS)

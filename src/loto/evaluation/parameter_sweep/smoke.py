@@ -162,9 +162,7 @@ def run_bingo5_smoke(
     )
     summary = run_resumable_unified_campaign({"bingo5": frame}, config, resume=resume)
     candidate_results = [
-        row
-        for row in summary["results"]
-        if row.get("source") in {"catalog", "probabilistic"}
+        row for row in summary["results"] if row.get("source") in {"catalog", "probabilistic"}
     ]
     if len(candidate_results) != _EXPECTED_IDENTITIES:
         raise AssertionError(

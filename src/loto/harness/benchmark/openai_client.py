@@ -190,9 +190,7 @@ class OpenAICompatibleAdapter:
         raw_prompt = usage.get("prompt_tokens")
         raw_completion = usage.get("completion_tokens")
         prompt_tokens = int(raw_prompt) if isinstance(raw_prompt, (int, float)) else 0
-        completion_tokens = (
-            int(raw_completion) if isinstance(raw_completion, (int, float)) else 0
-        )
+        completion_tokens = int(raw_completion) if isinstance(raw_completion, (int, float)) else 0
         return ModelReply(
             content="".join(content_parts),
             finish_reason=finish_reason,

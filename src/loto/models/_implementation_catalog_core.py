@@ -15,7 +15,11 @@ from typing import Any, Literal
 from loto.adapters.autogluon.inventory import SOURCE_ENSEMBLE_SPECS, SOURCE_MODEL_SPECS
 from loto.adapters.gluonts.p6_registry import (
     model_specs as gluonts_model_specs,
+)
+from loto.adapters.gluonts.p6_registry import (
     registry_payload as gluonts_registry_payload,
+)
+from loto.adapters.gluonts.p6_registry import (
     registry_sha256 as gluonts_registry_sha256,
 )
 from loto.models.catalog_full import ModelEntry, build_catalog
@@ -271,11 +275,7 @@ def expanded_implementation_catalog() -> tuple[ImplementationIdentity, ...]:
         GLUONTS_BROAD_V1_ID,
         SKFORECAST_BROAD_V1_ID,
     }
-    rows = [
-        _from_broad_v1(entry)
-        for entry in broad_v1
-        if entry.model_id not in replaced_broad_ids
-    ]
+    rows = [_from_broad_v1(entry) for entry in broad_v1 if entry.model_id not in replaced_broad_ids]
     rows.extend(autogluon_implementation_identities())
     rows.extend(gluonts_implementation_identities())
     rows.extend(skforecast_implementation_identities())

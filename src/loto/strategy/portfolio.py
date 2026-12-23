@@ -6,8 +6,8 @@ conservative co-winner-risk score supplied by a separately evaluated popularity 
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from typing import Sequence
 
 import numpy as np
 
@@ -158,7 +158,9 @@ def optimize_portfolio_greedy(
                 (_overlap_fraction(ticket, pool[other], geometry) for other in selected),
                 default=0.0,
             )
-            score = gain - popularity_weight * float(normalized_risk[index]) - overlap_weight * overlap
+            score = (
+                gain - popularity_weight * float(normalized_risk[index]) - overlap_weight * overlap
+            )
             candidate = (score, -index)
             if best is None or candidate > (best[0], -best[1]):
                 best = (score, index)
@@ -227,17 +229,23 @@ def optimize_portfolio_cpsat(
             model.Add(z[target_index] == 0)
 
     scale = 1_000_000
-    risk_penalties = [int(round(popularity_weight * float(value) * scale)) for value in normalized_risk]
+    risk_penalties = [
+        int(round(popularity_weight * float(value) * scale)) for value in normalized_risk
+    ]
     # One covered target is worth SCALE. Popularity risk is in the same configured normalized
     # unit per selected ticket; changing this scaling changes no relative objective coefficient.
-    model.Maximize(scale * sum(z) - sum(risk_penalties[index] * x[index] for index in range(len(pool))))
+    model.Maximize(
+        scale * sum(z) - sum(risk_penalties[index] * x[index] for index in range(len(pool)))
+    )
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = float(time_limit_seconds)
     solver.parameters.num_search_workers = int(workers)
     status = solver.Solve(model)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        raise SolverUnavailable("ortools.cp_sat", f"no feasible portfolio ({solver.StatusName(status)})")
+        raise SolverUnavailable(
+            "ortools.cp_sat", f"no feasible portfolio ({solver.StatusName(status)})"
+        )
     selected = [index for index in range(len(pool)) if solver.Value(x[index])]
     objective = float(solver.ObjectiveValue() / scale)
     gap = None

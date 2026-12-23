@@ -37,7 +37,10 @@ def test_dirichlet_decay_weights_recent_history_more() -> None:
         decay=0.8,
     )
 
-    assert decayed.predict_distribution(geometry)[0, 8] > unweighted.predict_distribution(geometry)[0, 8]
+    assert (
+        decayed.predict_distribution(geometry)[0, 8]
+        > unweighted.predict_distribution(geometry)[0, 8]
+    )
 
 
 def test_weighted_subset_sampler_is_legal_fixed_cardinality_and_bias_sensitive() -> None:
@@ -67,7 +70,10 @@ def test_uniformish_weighted_subset_produces_normalized_positional_marginals() -
     rng = np.random.default_rng(9)
     universe = np.arange(geometry.value_min, geometry.value_max + 1)
     history = np.asarray(
-        [sorted(rng.choice(universe, size=geometry.positions, replace=False).tolist()) for _ in range(1000)],
+        [
+            sorted(rng.choice(universe, size=geometry.positions, replace=False).tolist())
+            for _ in range(1000)
+        ],
         dtype=int,
     )
     model = fit_weighted_subset_bias(history, geometry, prior_strength=100.0)

@@ -117,7 +117,9 @@ def test_failure_taxonomy_separates_constructor_and_nonfinite() -> None:
         "failures": [
             {
                 "type": "TypeError",
-                "reason": "AutoRegressive.__init__() missing 1 required positional argument: 'lags'",
+                "reason": (
+                    "AutoRegressive.__init__() missing 1 required positional argument: 'lags'"
+                ),
             }
         ],
     }

@@ -81,9 +81,7 @@ def _scenario_missing_step_finish() -> FaultDetection:
         ToolEvent(event_index=1, task_id="fault-demo", kind="tool_call", name="echo"),
     ]
     detected = not has_terminal_event(events)
-    return _detection(
-        fault_id, detected, "ABNORMAL_EXIT", "terminal step_finish event missing"
-    )
+    return _detection(fault_id, detected, "ABNORMAL_EXIT", "terminal step_finish event missing")
 
 
 def _scenario_duplicate_tool_result() -> FaultDetection:
@@ -207,9 +205,7 @@ def _scenario_scope_violation_write() -> FaultDetection:
             detected = False
         except UnsafeOperation:
             detected = True
-    return _detection(
-        fault_id, detected, "SCOPE_VIOLATION", "write outside allowed root rejected"
-    )
+    return _detection(fault_id, detected, "SCOPE_VIOLATION", "write outside allowed root rejected")
 
 
 def _scenario_secret_like_evidence() -> FaultDetection:
@@ -245,9 +241,7 @@ def _scenario_invalid_evidence_schema() -> FaultDetection:
 
 def _scenario_abnormal_exit_cleanup() -> FaultDetection:
     fault_id = "abnormal_exit_cleanup"
-    result = run_bounded(
-        [sys.executable, "-c", "raise SystemExit(3)"], timeout_seconds=10.0
-    )
+    result = run_bounded([sys.executable, "-c", "raise SystemExit(3)"], timeout_seconds=10.0)
     detected = result.returncode == 3 and not result.timed_out and not result.orphan_detected
     return _detection(
         fault_id,

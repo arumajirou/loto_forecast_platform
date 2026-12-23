@@ -49,8 +49,7 @@ def load_task_manifest(
     digest = sha256_file(resolved)
     if expected_sha256 is not None and digest != expected_sha256:
         raise ManifestError(
-            f"task manifest hash mismatch for {resolved}: "
-            f"expected {expected_sha256}, got {digest}"
+            f"task manifest hash mismatch for {resolved}: expected {expected_sha256}, got {digest}"
         )
     payload = _read_json(resolved)
     try:

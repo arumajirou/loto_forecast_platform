@@ -409,12 +409,7 @@ class ModelScore(FrozenModel):
 
     @property
     def total(self) -> float:
-        return (
-            self.knowledge_work
-            + self.coding
-            + self.science_reasoning
-            + self.general_factuality
-        )
+        return self.knowledge_work + self.coding + self.science_reasoning + self.general_factuality
 
     def category_map(self) -> dict[ModelCategory, float]:
         return {

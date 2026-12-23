@@ -24,7 +24,9 @@ class DirichletCategoricalBiasModel:
         array = np.asarray(self.probabilities, dtype=float)
         expected = (geometry.positions, geometry.universe_size)
         if array.shape != expected:
-            raise ValueError(f"stored distribution shape mismatch: expected {expected}, got {array.shape}")
+            raise ValueError(
+                f"stored distribution shape mismatch: expected {expected}, got {array.shape}"
+            )
         return array.copy()
 
 

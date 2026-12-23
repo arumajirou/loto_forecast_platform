@@ -95,7 +95,9 @@ def _dimension(name: str, *, train_rows: int) -> SearchDimension | None:
         return SearchDimension(
             parameter=name,
             values=_bounded_ints(_TEST_SIZE_CANDIDATES, upper),
-            rationale="AutoMFLES internal validation size bounded by the available training history",
+            rationale=(
+                "AutoMFLES internal validation size bounded by the available training history"
+            ),
             provenance=(
                 "installed constructor signature",
                 "src/loto/statsforecast/certification_models.py",
@@ -194,9 +196,9 @@ def build_search_spaces(
             if (dimension := _dimension(descriptor.name, train_rows=train_rows)) is not None
         )
         resolved_dimensions = {dimension.parameter for dimension in dimensions}
-        unresolved_dimensions = {
-            descriptor.name for descriptor in tunable
-        }.difference(resolved_dimensions)
+        unresolved_dimensions = {descriptor.name for descriptor in tunable}.difference(
+            resolved_dimensions
+        )
         missing_anchors = {
             dimension.parameter for dimension in dimensions if dimension.parameter not in baseline
         }
@@ -207,7 +209,8 @@ def build_search_spaces(
                     row,
                     SearchSpaceStatus.UNRESOLVED_PARAMETER,
                     (
-                        "tunable parameters lack an approved bounded rule or explicit baseline anchor; "
+                        "tunable parameters lack an approved bounded rule or explicit "
+                        "baseline anchor; "
                         "upstream/source review is required before execution"
                     ),
                     unresolved=unresolved,

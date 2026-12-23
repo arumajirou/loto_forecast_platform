@@ -300,7 +300,10 @@ class Toto2ParameterAdapter:
         if spec.scope not in {ParameterScope.AUTO, ParameterScope.PREDICT}:
             return False, "Toto2 context_length is a predict/request parameter"
         if spec.expected_surface is not EffectSurface.HISTORY:
-            return False, "Toto2 context_length must be observed on the actual input history surface"
+            return (
+                False,
+                "Toto2 context_length must be observed on the actual input history surface",
+            )
         return True, None
 
     @staticmethod

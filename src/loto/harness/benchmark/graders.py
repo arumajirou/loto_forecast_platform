@@ -116,13 +116,9 @@ def grade_exact(task: BenchmarkTask, response: str, grader: GraderExact) -> Grad
                 failure_class=FailureClass.MODEL_ABSTAINED_UNEXPECTEDLY,
                 detail="model abstained but the task expects a substantive answer",
             )
-    normalized = _normalize(
-        response, grader.case_sensitive, grader.normalize_whitespace
-    )
+    normalized = _normalize(response, grader.case_sensitive, grader.normalize_whitespace)
     for accepted in grader.accepted_answers:
-        candidate = _normalize(
-            accepted, grader.case_sensitive, grader.normalize_whitespace
-        )
+        candidate = _normalize(accepted, grader.case_sensitive, grader.normalize_whitespace)
         if normalized == candidate or candidate in normalized:
             return GradeOutcome(outcome="pass", detail="exact match")
     return GradeOutcome(

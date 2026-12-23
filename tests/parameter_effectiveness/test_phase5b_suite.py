@@ -4,7 +4,6 @@ from pathlib import Path
 
 from loto.parameter_effectiveness.contracts import ParameterSuiteSpec
 
-
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = ROOT / "examples/parameter_effectiveness/phase5b_runtime_family_smoke.json"
 

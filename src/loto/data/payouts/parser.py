@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from datetime import datetime
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
@@ -75,7 +74,9 @@ def normalize_payout_dataframe(
     missing = [name for name in required if name not in frame.columns]
     if missing:
         raise ValueError(f"missing required payout columns: {missing}")
-    configured_missing = [name for name in optional if name is not None and name not in frame.columns]
+    configured_missing = [
+        name for name in optional if name is not None and name not in frame.columns
+    ]
     if configured_missing:
         raise ValueError(f"configured payout columns are missing: {configured_missing}")
 

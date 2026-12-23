@@ -172,9 +172,7 @@ class BenchmarkRunner:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             handle.close()
-            raise BenchmarkError(
-                f"benchmark lock is held by another run: {lock_path}"
-            ) from None
+            raise BenchmarkError(f"benchmark lock is held by another run: {lock_path}") from None
         self._lock_file = handle
 
     def _release_lock(self) -> None:
@@ -378,9 +376,7 @@ class BenchmarkRunner:
     def _run_harness_task(self, task: BenchmarkTask) -> _TaskRunResult:
         grader = task.grader
         if not isinstance(grader, GraderFaultDetection):
-            raise BenchmarkError(
-                f"harness task {task.task_id!r} requires a fault_detection grader"
-            )
+            raise BenchmarkError(f"harness task {task.task_id!r} requires a fault_detection grader")
         started = time.monotonic()
         try:
             detection = run_fault(grader.fault_id)
@@ -446,9 +442,7 @@ class BenchmarkRunner:
             if task.max_tool_calls is not None
             else budgets.max_tool_calls_per_task
         )
-        seeds: list[int | None] = (
-            list(profile.seeds) if task.seed_policy == "sampled" else [None]
-        )
+        seeds: list[int | None] = list(profile.seeds) if task.seed_policy == "sampled" else [None]
         attempts: list[AttemptRecord] = []
         events: list[ToolEvent] = []
         generated = 0
@@ -527,9 +521,7 @@ class BenchmarkRunner:
                 generated += chat.completion_tokens
                 events.extend(chat.events)
                 outcome = grade_attempt(task, chat.content)
-                status, seed_failure = _status_from_outcome(
-                    outcome, task.expected_behavior
-                )
+                status, seed_failure = _status_from_outcome(outcome, task.expected_behavior)
                 seed_status = status
                 decode_tps = (
                     chat.completion_tokens / chat.decode_seconds
@@ -671,9 +663,7 @@ class BenchmarkRunner:
             if isinstance(raw_arguments, dict):
                 arguments: dict[str, object] = dict(raw_arguments)
             else:
-                arguments = {
-                    key: value for key, value in parsed.items() if key != "tool"
-                }
+                arguments = {key: value for key, value in parsed.items() if key != "tool"}
             call = FakeToolCall(name=tool_name, arguments=arguments)
             events.append(
                 self._emit(
@@ -694,9 +684,7 @@ class BenchmarkRunner:
                 )
             )
             messages.append(ChatMessage(role="assistant", content=content))
-            messages.append(
-                ChatMessage(role="user", content=json.dumps({"tool_result": result}))
-            )
+            messages.append(ChatMessage(role="user", content=json.dumps({"tool_result": result})))
             events.append(
                 self._emit(
                     task.task_id,

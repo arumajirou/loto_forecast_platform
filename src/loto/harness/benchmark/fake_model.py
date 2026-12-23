@@ -33,9 +33,7 @@ def estimate_completion_tokens(content: str) -> int:
 
 class FakeModelAdapter:
     def __init__(self, scripts: Mapping[str, Sequence[str]]) -> None:
-        self._scripts: dict[str, list[str]] = {
-            key: list(values) for key, values in scripts.items()
-        }
+        self._scripts: dict[str, list[str]] = {key: list(values) for key, values in scripts.items()}
         self._cursors: dict[str, int] = {}
         self.requests: list[FakeRequest] = []
 

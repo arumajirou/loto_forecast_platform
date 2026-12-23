@@ -38,9 +38,7 @@ def build_ofat_trials(space: ModelSearchSpace) -> list[dict[str, Any]]:
         return []
     baseline = dict(space.baseline_params)
     missing = [
-        dimension.parameter
-        for dimension in space.dimensions
-        if dimension.parameter not in baseline
+        dimension.parameter for dimension in space.dimensions if dimension.parameter not in baseline
     ]
     if missing:
         raise ValueError(

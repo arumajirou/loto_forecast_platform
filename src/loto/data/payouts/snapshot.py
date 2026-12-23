@@ -46,7 +46,9 @@ def materialize_raw_payout_snapshot(
         raw_bytes=len(raw_bytes),
     )
     metadata_path = root / "snapshot.json"
-    metadata = json.dumps(record.model_dump(mode="json"), ensure_ascii=False, sort_keys=True, indent=2)
+    metadata = json.dumps(
+        record.model_dump(mode="json"), ensure_ascii=False, sort_keys=True, indent=2
+    )
     with metadata_path.open("x", encoding="utf-8") as handle:
         handle.write(metadata + "\n")
         handle.flush()

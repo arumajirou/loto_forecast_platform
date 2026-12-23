@@ -6,7 +6,7 @@ partially written result, attempt log, event log or checksum manifest.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -58,7 +58,7 @@ def summary_path(output_dir: Path) -> Path:
 
 
 def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def write_result_manifest(output_dir: Path, manifest: RunManifest) -> Path:
@@ -82,15 +82,14 @@ def _case_junit(case: CaseResult) -> list[str]:
     classname = f"{case.lane.value}.{case.task_type.value}"
     time_attr = f"{case.metrics.elapsed_seconds:.3f}"
     lines = [
-        f'    <testcase classname="{escape(classname)}" name="{escape(name)}" '
-        f'time="{time_attr}">'
+        f'    <testcase classname="{escape(classname)}" name="{escape(name)}" time="{time_attr}">'
     ]
     if case.final_status in _ERROR_STATUSES:
         message = case.failure_class.value
         detail = escape(f"{case.failure_class.value}: {case.task_type.value}")
         lines.append(f'      <error message="{escape(message)}">{detail}</error>')
     elif case.final_status in _SKIPPED_STATUSES:
-        lines.append('      <skipped/>')
+        lines.append("      <skipped/>")
     elif case.final_status not in _PASS_STATUSES:
         message = escape(case.failure_class.value)
         detail = escape(case.task_id)
@@ -102,7 +101,9 @@ def _case_junit(case: CaseResult) -> list[str]:
 def build_junit_xml(cases: list[CaseResult]) -> str:
     tests = len(cases)
     failures = sum(
-        1 for case in cases if case.final_status not in _PASS_STATUSES
+        1
+        for case in cases
+        if case.final_status not in _PASS_STATUSES
         and case.final_status not in _ERROR_STATUSES
         and case.final_status not in _SKIPPED_STATUSES
     )
@@ -111,7 +112,7 @@ def build_junit_xml(cases: list[CaseResult]) -> str:
     total_time = sum(case.metrics.elapsed_seconds for case in cases)
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
-        '<testsuites>',
+        "<testsuites>",
         f'  <testsuite name="loto-benchmark" tests="{tests}" failures="{failures}" '
         f'errors="{errors}" skipped="{skipped}" time="{total_time:.3f}">',
     ]

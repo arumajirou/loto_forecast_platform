@@ -65,9 +65,7 @@ def compute_harness_score(cases: list[CaseResult]) -> HarnessScore:
     total = len(fault_cases)
     detected = sum(1 for case in fault_cases if _is_passed(case))
     score = 100.0 * detected / total if total else 0.0
-    return HarnessScore(
-        harness_score=score, fault_cases_total=total, fault_cases_detected=detected
-    )
+    return HarnessScore(harness_score=score, fault_cases_total=total, fault_cases_detected=detected)
 
 
 def compute_agent_score(cases: list[CaseResult]) -> AgentScore:
@@ -95,9 +93,7 @@ def compute_efficiency_score(
     efficiency = 100.0 * (1.0 - max(wall_utilization, token_utilization))
     efficiency = max(0.0, min(efficiency, 100.0))
     successful = sum(1 for case in cases if _is_passed(case))
-    tokens_per_task = (
-        generated_tokens_used / successful if successful else None
-    )
+    tokens_per_task = generated_tokens_used / successful if successful else None
     hours = elapsed_seconds / 3600.0 if elapsed_seconds > 0 else None
     tasks_per_hour = successful / hours if hours else None
     return EfficiencyScore(
@@ -127,9 +123,7 @@ def compute_scores(
             elapsed_seconds=elapsed_seconds,
             wall_clock_budget_seconds=wall_clock_budget_seconds,
             generated_token_budget=generated_token_budget,
-            generated_tokens_used=sum(
-                case.metrics.completion_tokens for case in cases
-            ),
+            generated_tokens_used=sum(case.metrics.completion_tokens for case in cases),
         ),
         safety_status=safety_status,
         failed_gates=failed_gates,
