@@ -29,6 +29,7 @@ as_of: 2026-08-13T18:10+09:00
 | formal requirements | [`REQUIREMENTS.md`](REQUIREMENTS.md) |
 | external specification | [`SPECIFICATION.md`](SPECIFICATION.md) |
 | architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
+| directory structure | [`DIRECTORY_STRUCTURE.md`](DIRECTORY_STRUCTURE.md) |
 | data/leakage contract | [`DATA_CONTRACT.md`](DATA_CONTRACT.md) |
 | test/verification plan | [`TEST_PLAN.md`](TEST_PLAN.md) |
 | operations runbook | [`CURRENT_RUNBOOK.md`](CURRENT_RUNBOOK.md) |
