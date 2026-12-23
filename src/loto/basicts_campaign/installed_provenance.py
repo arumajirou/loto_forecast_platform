@@ -189,21 +189,27 @@ def _provider_distributions() -> list[str]:
     return providers
 
 
-def _verify_import_origin(
-    distribution: importlib.metadata.Distribution,
-) -> dict[str, Any]:
-    package_init, package_entry, record = _distribution_package_init(distribution)
-    providers = _provider_distributions()
+def _find_import_spec() -> importlib.machinery.ModuleSpec:
     try:
         spec = importlib.util.find_spec(EXPECTED_IMPORT_NAME)
     except (ImportError, AttributeError, ValueError) as exc:
         raise InstalledProvenanceError("cannot resolve BasicTS import spec") from exc
-    if spec is None or not isinstance(spec.origin, str) or not spec.origin:
+    if spec is None:
         raise InstalledProvenanceError("BasicTS import spec origin is missing")
-    if spec.origin in {"built-in", "frozen"}:
-        raise InstalledProvenanceError("BasicTS import spec is not a filesystem package")
+    return spec
 
-    import_origin = Path(spec.origin)
+
+def _spec_origin(spec: importlib.machinery.ModuleSpec) -> str:
+    origin = spec.origin
+    if not isinstance(origin, str) or not origin:
+        raise InstalledProvenanceError("BasicTS import spec origin is missing")
+    if origin in {"built-in", "frozen"}:
+        raise InstalledProvenanceError("BasicTS import spec is not a filesystem package")
+    return origin
+
+
+def _resolve_import_origin(origin: str, package_init: Path) -> Path:
+    import_origin = Path(origin)
     if import_origin.is_symlink() or import_origin.parent.is_symlink():
         raise InstalledProvenanceError("BasicTS import origin is a symbolic link")
     if not import_origin.is_file():
@@ -213,36 +219,61 @@ def _verify_import_origin(
         raise InstalledProvenanceError(
             f"BasicTS import origin is shadowed: expected {package_init}, got {resolved_origin}"
         )
+    return resolved_origin
 
+
+def _resolve_search_location(location: str) -> Path:
+    if not isinstance(location, str) or not location:
+        raise InstalledProvenanceError("BasicTS package search location is invalid")
+    path = Path(location)
+    if path.is_symlink():
+        raise InstalledProvenanceError("BasicTS package search location is a symbolic link")
+    if not path.is_dir():
+        raise InstalledProvenanceError("BasicTS package search location is missing")
+    return path.resolve(strict=True)
+
+
+def _resolve_search_locations(
+    spec: importlib.machinery.ModuleSpec,
+    package_init: Path,
+) -> list[Path]:
     locations = spec.submodule_search_locations
     if locations is None:
         raise InstalledProvenanceError("BasicTS import spec is not a package")
     resolved_locations: list[Path] = []
     for location in locations:
-        if not isinstance(location, str) or not location:
-            raise InstalledProvenanceError("BasicTS package search location is invalid")
-        path = Path(location)
-        if path.is_symlink():
-            raise InstalledProvenanceError("BasicTS package search location is a symbolic link")
-        if not path.is_dir():
-            raise InstalledProvenanceError("BasicTS package search location is missing")
-        resolved_locations.append(path.resolve(strict=True))
+        resolved_locations.append(_resolve_search_location(location))
     if resolved_locations != [package_init.parent]:
         raise InstalledProvenanceError(
             "BasicTS package search locations differ from the installed distribution"
         )
+    return resolved_locations
 
+
+def _verify_loaded_module(package_init: Path) -> bool:
     loaded = sys.modules.get(EXPECTED_IMPORT_NAME)
-    if loaded is not None:
-        loaded_file = getattr(loaded, "__file__", None)
-        if not isinstance(loaded_file, str) or not loaded_file:
-            raise InstalledProvenanceError("loaded BasicTS module file is missing")
-        loaded_path = Path(loaded_file)
-        if loaded_path.is_symlink() or not loaded_path.is_file():
-            raise InstalledProvenanceError("loaded BasicTS module file is unsafe")
-        if loaded_path.resolve(strict=True) != package_init:
-            raise InstalledProvenanceError("loaded BasicTS module is shadowed")
+    if loaded is None:
+        return False
+    loaded_file = getattr(loaded, "__file__", None)
+    if not isinstance(loaded_file, str) or not loaded_file:
+        raise InstalledProvenanceError("loaded BasicTS module file is missing")
+    loaded_path = Path(loaded_file)
+    if loaded_path.is_symlink() or not loaded_path.is_file():
+        raise InstalledProvenanceError("loaded BasicTS module file is unsafe")
+    if loaded_path.resolve(strict=True) != package_init:
+        raise InstalledProvenanceError("loaded BasicTS module is shadowed")
+    return True
 
+
+def _verify_import_origin(
+    distribution: importlib.metadata.Distribution,
+) -> dict[str, Any]:
+    package_init, package_entry, record = _distribution_package_init(distribution)
+    providers = _provider_distributions()
+    spec = _find_import_spec()
+    resolved_origin = _resolve_import_origin(_spec_origin(spec), package_init)
+    resolved_locations = _resolve_search_locations(spec, package_init)
+    module_already_loaded = _verify_loaded_module(package_init)
     return {
         "import_origin_status": "PASS",
         "import_name": EXPECTED_IMPORT_NAME,
@@ -252,19 +283,14 @@ def _verify_import_origin(
         "import_spec_origin": str(resolved_origin),
         "import_submodule_search_locations": [str(location) for location in resolved_locations],
         "import_origin_sha256": _sha256(package_init),
-        "module_already_loaded": loaded is not None,
+        "module_already_loaded": module_already_loaded,
         **record,
     }
 
 
-def verify_installed_basicts_provenance() -> dict[str, Any]:
-    """Verify installed BasicTS Git provenance, RECORD integrity, and import origin."""
-
-    try:
-        distribution = importlib.metadata.distribution(EXPECTED_DISTRIBUTION_NAME)
-    except importlib.metadata.PackageNotFoundError as exc:
-        raise InstalledProvenanceError("BasicTS is not installed") from exc
-
+def _distribution_identity(
+    distribution: importlib.metadata.Distribution,
+) -> tuple[str, str]:
     distribution_name = distribution.metadata.get("Name")
     if distribution_name != EXPECTED_DISTRIBUTION_NAME:
         raise InstalledProvenanceError(
@@ -276,8 +302,10 @@ def verify_installed_basicts_provenance() -> dict[str, Any]:
             "BasicTS distribution version mismatch: "
             f"expected {EXPECTED_DISTRIBUTION_VERSION}, got {distribution.version!r}"
         )
+    return distribution_name, distribution.version
 
-    payload, raw = _load_direct_url(distribution)
+
+def _verify_vcs_provenance(payload: dict[str, Any]) -> tuple[str, str, str, Any]:
     if "dir_info" in payload or "archive_info" in payload:
         raise InstalledProvenanceError("BasicTS provenance is not a non-editable VCS install")
     if payload.get("subdirectory") is not None:
@@ -306,6 +334,16 @@ def verify_installed_basicts_provenance() -> dict[str, Any]:
             f"expected {EXPECTED_UPSTREAM_REVISION}, got {requested_revision!r}"
         )
 
+    return repository, vcs, commit_id, requested_revision
+
+
+def _build_installed_provenance_result(
+    distribution: importlib.metadata.Distribution,
+    distribution_name: str,
+    vcs_provenance: tuple[str, str, str, Any],
+    raw: str,
+) -> dict[str, Any]:
+    repository, vcs, commit_id, requested_revision = vcs_provenance
     return {
         "installed_provenance_status": "PASS",
         "installed_record_integrity_status": "PASS",
@@ -319,3 +357,17 @@ def verify_installed_basicts_provenance() -> dict[str, Any]:
         **_distribution_direct_url(distribution, raw),
         **_verify_import_origin(distribution),
     }
+
+
+def verify_installed_basicts_provenance() -> dict[str, Any]:
+    """Verify installed BasicTS Git provenance, RECORD integrity, and import origin."""
+
+    try:
+        distribution = importlib.metadata.distribution(EXPECTED_DISTRIBUTION_NAME)
+    except importlib.metadata.PackageNotFoundError as exc:
+        raise InstalledProvenanceError("BasicTS is not installed") from exc
+
+    distribution_name, _distribution_version = _distribution_identity(distribution)
+    payload, raw = _load_direct_url(distribution)
+    vcs_provenance = _verify_vcs_provenance(payload)
+    return _build_installed_provenance_result(distribution, distribution_name, vcs_provenance, raw)

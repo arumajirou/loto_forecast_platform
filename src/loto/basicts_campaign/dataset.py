@@ -159,14 +159,7 @@ def split_chronologically(payload: DatasetPayload) -> ChronologicalSplit:
     )
 
 
-def compile_wide_rows(
-    rows: list[dict[str, Any]],
-    geometry: GameGeometry,
-) -> tuple[np.ndarray, tuple[dict[str, Any], ...]]:
-    """Compile already-ordered draw rows while preserving legacy sample identity."""
-
-    if not rows:
-        raise ValueError("rows must be non-empty")
+def _validate_wide_draw_numbers(rows: list[dict[str, Any]]) -> list[Any]:
     draw_numbers = [row.get("draw_no") for row in rows]
     if not all(isinstance(value, int) and not isinstance(value, bool) for value in draw_numbers):
         raise ValueError("draw_no must contain integers")
@@ -176,29 +169,47 @@ def compile_wide_rows(
         raise ValueError("rows must already be ordered by draw_no")
     if any(right - left != 1 for left, right in zip(draw_numbers, draw_numbers[1:], strict=False)):
         raise ValueError("draw_no must be gap-free")
+    return draw_numbers
+
+
+def _wide_position_value(row: dict[str, Any], position: str, geometry: GameGeometry) -> float:
+    if position not in row:
+        raise ValueError(f"missing position column: {position}")
+    value = float(row[position])
+    if not np.isfinite(value):
+        raise ValueError(f"non-finite value in position column: {position}")
+    if not geometry.minimum <= value <= geometry.maximum:
+        raise ValueError(f"out-of-range value in position column: {position}")
+    return value
+
+
+def _wide_row_identity(row: dict[str, Any], geometry: GameGeometry) -> dict[str, Any]:
+    return {
+        "game_id": geometry.game,
+        "draw_no": row["draw_no"],
+        "draw_date": row.get("draw_date"),
+        "position_columns": list(geometry.position_columns),
+    }
+
+
+def compile_wide_rows(
+    rows: list[dict[str, Any]],
+    geometry: GameGeometry,
+) -> tuple[np.ndarray, tuple[dict[str, Any], ...]]:
+    """Compile already-ordered draw rows while preserving legacy sample identity."""
+
+    if not rows:
+        raise ValueError("rows must be non-empty")
+    _validate_wide_draw_numbers(rows)
 
     values: list[list[float]] = []
     identity: list[dict[str, Any]] = []
     for row in rows:
         current: list[float] = []
         for position in geometry.position_columns:
-            if position not in row:
-                raise ValueError(f"missing position column: {position}")
-            value = float(row[position])
-            if not np.isfinite(value):
-                raise ValueError(f"non-finite value in position column: {position}")
-            if not geometry.minimum <= value <= geometry.maximum:
-                raise ValueError(f"out-of-range value in position column: {position}")
-            current.append(value)
+            current.append(_wide_position_value(row, position, geometry))
         values.append(current)
-        identity.append(
-            {
-                "game_id": geometry.game,
-                "draw_no": row["draw_no"],
-                "draw_date": row.get("draw_date"),
-                "position_columns": list(geometry.position_columns),
-            }
-        )
+        identity.append(_wide_row_identity(row, geometry))
     return np.asarray(values, dtype=np.float32), tuple(identity)
 
 
