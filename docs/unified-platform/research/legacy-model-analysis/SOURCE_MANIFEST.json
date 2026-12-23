@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "document_date": "2026-12-08",
+  "task": "U05-LEGACY",
+  "issue": 417,
+  "draft_pr": 437,
+  "status": "LEGACY_UNVERIFIED",
+  "source_kind": "historical_chat_analysis_report_transcription",
+  "source_files_retrieved_in_this_delivery": false,
+  "raw_metrics_recomputed_in_this_delivery": false,
+  "independent_evaluation": "NOT_RUN",
+  "public_raw_data_included": false,
+  "reported_prediction_rows": 564235,
+  "reported_aggregate_rows": 49636,
+  "reported_delta_rows": 43169,
+  "reported_models": 28,
+  "reported_series": 33,
+  "source_files": [
+    {"name": "01_all_result_latest_2025-09-01.csv", "reported_size_mb": 233.74, "sha256": null},
+    {"name": "02_agg_df_集約結果.csv", "reported_size_mb": 21.39, "sha256": null},
+    {"name": "05_agg_df_v25_minus_v24_差分.csv", "reported_size_mb": 24.98, "sha256": null},
+    {"name": "03_包括モデル比較レポート.html", "reported_size_mb": 6.60, "sha256": null},
+    {"name": "04_モデル最適化レポート.html", "reported_size_mb": 0.84, "sha256": null}
+  ],
+  "csv_empty_value_semantics": "unknown_in_historical_report_not_zero",
+  "rank_semantics": "historically_reported_order_not_fair_certified_comparison",
+  "privacy": "no_private_links_raw_records_model_weights_or_credentials",
+  "verification_required": ["source_sha256", "dataset_and_protocol", "draw_and_fold_identity", "model_revision_and_seed", "metric_recalculation", "leakage_negative_controls", "independent_holdout"]
+}
