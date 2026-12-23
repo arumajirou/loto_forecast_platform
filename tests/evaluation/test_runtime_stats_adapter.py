@@ -3,6 +3,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+# Import submodules in importorskip: tests/statsforecast and tests/mlforecast can
+# shadow the top-level names as namespace packages when tests/ is on sys.path.
 from loto.evaluation.protocol_v2 import IdentityRef
 from loto.evaluation.runtime_lifecycle import execute_series
 from loto.evaluation.runtime_manifest import RuntimeManifest
@@ -41,7 +43,7 @@ def request(adapter, **changes):
 
 @pytest.mark.parametrize("model_id", sorted(SUPPORTED))
 def test_catalog_model_forecasts(model_id, monkeypatch):
-    pytest.importorskip("statsforecast")
+    pytest.importorskip("statsforecast.models")
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
     adapter = StatsSeriesRuntime(model_id, "a" * 40)
     history = 10 + np.sin(np.arange(60) / 3) + np.arange(60) / 20
@@ -54,7 +56,7 @@ def test_catalog_model_forecasts(model_id, monkeypatch):
 
 @pytest.mark.parametrize("case", ["gap", "gpu_visible", "parameter_hash"])
 def test_reject_invalid_conditions(case, monkeypatch):
-    pytest.importorskip("statsforecast")
+    pytest.importorskip("statsforecast.models")
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0" if case == "gpu_visible" else "")
     adapter = StatsSeriesRuntime("stats-naive", "a" * 40)
     changes = {"test_start": 61} if case == "gap" else {}

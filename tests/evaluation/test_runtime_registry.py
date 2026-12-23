@@ -25,7 +25,7 @@ def test_unsupported_runtime():
 
 @pytest.mark.parametrize("model_id", ["mlforecast-ridge", "mlforecast-lightgbm"])
 def test_mlforecast_series(model_id, monkeypatch):
-    pytest.importorskip("mlforecast")
+    pytest.importorskip("mlforecast.forecast")
     if model_id == "mlforecast-lightgbm":
         pytest.importorskip("lightgbm")
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
