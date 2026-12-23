@@ -38,7 +38,7 @@ def _parse_sha256sums(data: bytes) -> dict[str, str]:
     return result
 
 
-def verify_bootstrap_evidence_zip(path: Path) -> dict[str, Any]:
+def _load_zip_payloads(path: Path) -> dict[str, bytes]:
     with zipfile.ZipFile(path) as archive:
         infos = archive.infolist()
         names = [safe_archive_name(info.filename) for info in infos]
@@ -48,15 +48,20 @@ def verify_bootstrap_evidence_zip(path: Path) -> dict[str, Any]:
             mode = (info.external_attr >> 16) & 0o170000
             if mode == 0o120000:
                 raise ValueError("ZIP contains a symbolic link")
-        payloads = {name: archive.read(name) for name in names}
+        return {name: archive.read(name) for name in names}
 
+
+def _load_manifest(payloads: dict[str, bytes]) -> dict[str, Any]:
     if MANIFEST_NAME not in payloads or SHA256SUMS_NAME not in payloads:
         raise ValueError("ZIP is missing manifest or SHA256SUMS")
     manifest = validate_json_mapping(payloads[MANIFEST_NAME], label=MANIFEST_NAME)
     if manifest.get("schema_version") != EVIDENCE_SCHEMA:
         raise ValueError("unsupported evidence schema")
     _validate_hash_bound_payload(manifest, hash_field="manifest_sha256")
+    return manifest
 
+
+def _validate_manifest_records(manifest: dict[str, Any], payloads: dict[str, bytes]) -> set[str]:
     records = manifest.get("files")
     if not isinstance(records, list):
         raise ValueError("manifest files are invalid")
@@ -77,9 +82,10 @@ def verify_bootstrap_evidence_zip(path: Path) -> dict[str, Any]:
             raise ValueError(f"manifest size mismatch: {name}")
         if sha256_bytes(data) != record.get("sha256"):
             raise ValueError(f"manifest SHA-256 mismatch: {name}")
-    if set(payloads) != expected_names:
-        raise ValueError("ZIP contains unlisted or missing files")
+    return expected_names
 
+
+def _validate_sha256sums(payloads: dict[str, bytes], expected_names: set[str]) -> None:
     sums = _parse_sha256sums(payloads[SHA256SUMS_NAME])
     expected_sums = expected_names - {SHA256SUMS_NAME}
     if set(sums) != expected_sums:
@@ -88,6 +94,8 @@ def verify_bootstrap_evidence_zip(path: Path) -> dict[str, Any]:
         if sha256_bytes(payloads[name]) != sums[name]:
             raise ValueError(f"SHA256SUMS mismatch: {name}")
 
+
+def _validate_run_status(manifest: dict[str, Any], payloads: dict[str, bytes]) -> tuple[str, str]:
     exit_code = manifest.get("exit_code")
     run_id = manifest.get("run_id")
     if not isinstance(exit_code, int):
@@ -97,7 +105,16 @@ def verify_bootstrap_evidence_zip(path: Path) -> dict[str, Any]:
     status = validate_run_evidence(payloads, exit_code=exit_code, run_id=run_id)
     if status != manifest.get("status"):
         raise ValueError("manifest status does not match embedded evidence")
+    return run_id, status
 
+
+def _build_report(
+    path: Path,
+    manifest: dict[str, Any],
+    payloads: dict[str, bytes],
+    run_id: str,
+    status: str,
+) -> dict[str, Any]:
     report: dict[str, Any] = {
         "schema_version": VERIFY_SCHEMA,
         "status": "PASS",
@@ -109,3 +126,14 @@ def verify_bootstrap_evidence_zip(path: Path) -> dict[str, Any]:
     }
     report["report_sha256"] = _canonical_sha256(report)
     return report
+
+
+def verify_bootstrap_evidence_zip(path: Path) -> dict[str, Any]:
+    payloads = _load_zip_payloads(path)
+    manifest = _load_manifest(payloads)
+    expected_names = _validate_manifest_records(manifest, payloads)
+    if set(payloads) != expected_names:
+        raise ValueError("ZIP contains unlisted or missing files")
+    _validate_sha256sums(payloads, expected_names)
+    run_id, status = _validate_run_status(manifest, payloads)
+    return _build_report(path, manifest, payloads, run_id, status)

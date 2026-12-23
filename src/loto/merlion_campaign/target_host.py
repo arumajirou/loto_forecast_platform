@@ -280,19 +280,18 @@ def _parse_sums(path: Path) -> dict[str, str]:
     return entries
 
 
-def verify_target_host_run(run_dir: Path) -> dict[str, Any]:
-    run_dir = run_dir.resolve()
-    if not run_dir.is_dir():
-        raise TargetHostError(f"run directory does not exist: {run_dir}")
+def _reject_symlinks(run_dir: Path) -> None:
     for path in run_dir.rglob("*"):
         if path.is_symlink():
             raise TargetHostError(f"symbolic link is not allowed: {path}")
-    sums_path = run_dir / "SHA256SUMS"
-    manifest_path = run_dir / "ARTIFACT_MANIFEST.json"
-    report_path = run_dir / "VERIFICATION_REPORT.json"
+
+
+def _require_evidence_files(sums_path: Path, manifest_path: Path, report_path: Path) -> None:
     if not sums_path.is_file() or not manifest_path.is_file() or not report_path.is_file():
         raise TargetHostError("required evidence file is missing")
-    sums = _parse_sums(sums_path)
+
+
+def _verify_sums_inventory(run_dir: Path, sums: dict[str, str]) -> set[str]:
     actual_files = {
         path.relative_to(run_dir).as_posix()
         for path in run_dir.rglob("*")
@@ -303,7 +302,10 @@ def verify_target_host_run(run_dir: Path) -> dict[str, Any]:
     for relative, expected in sums.items():
         if _sha256_file(run_dir / relative) != expected:
             raise TargetHostError(f"SHA-256 mismatch: {relative}")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    return actual_files
+
+
+def _verify_manifest_self_hash(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     manifest_copy = dict(manifest)
     manifest_sha = manifest_copy.pop("manifest_sha256", None)
     if manifest_sha != _canonical_sha256(manifest_copy):
@@ -311,11 +313,16 @@ def verify_target_host_run(run_dir: Path) -> dict[str, Any]:
     rows = manifest.get("files", [])
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise TargetHostError("artifact manifest rows are invalid")
+    return rows
+
+
+def _verify_manifest_rows(
+    run_dir: Path, rows: list[dict[str, Any]], actual_files: set[str]
+) -> None:
     listed = {row.get("path") for row in rows}
     if len(listed) != len(rows):
         raise TargetHostError("artifact manifest contains duplicate paths")
-    expected_listed = actual_files - {"ARTIFACT_MANIFEST.json"}
-    if listed != expected_listed:
+    if listed != actual_files - {"ARTIFACT_MANIFEST.json"}:
         raise TargetHostError("artifact manifest inventory mismatch")
     for row in rows:
         relative = row["path"]
@@ -324,26 +331,41 @@ def verify_target_host_run(run_dir: Path) -> dict[str, Any]:
             raise TargetHostError(f"artifact size mismatch: {relative}")
         if row.get("sha256") != _sha256_file(path):
             raise TargetHostError(f"artifact manifest SHA-256 mismatch: {relative}")
-    report = json.loads(report_path.read_text(encoding="utf-8"))
+
+
+def _verify_report_self_hash(report: dict[str, Any]) -> None:
     report_copy = dict(report)
     report_sha = report_copy.pop("report_sha256", None)
     if report_sha != _canonical_sha256(report_copy):
         raise TargetHostError("verification report self-hash mismatch")
+
+
+def _verify_certified_matrix(run_dir: Path) -> None:
+    matrix_path = run_dir / "MODEL_RUNTIME_MATRIX.json"
+    if not matrix_path.is_file() or (run_dir / "FAILURE.json").exists():
+        raise TargetHostError("certified run has invalid success evidence set")
+    matrix = json.loads(matrix_path.read_text(encoding="utf-8"))
+    names = [row.get("model_name") for row in matrix if isinstance(row, dict)]
+    statuses = [row.get("status") for row in matrix if isinstance(row, dict)]
+    if names != list(CORE_MODELS) or statuses != ["RUNTIME_VERIFIED"] * len(CORE_MODELS):
+        raise TargetHostError("certified model matrix is incomplete or out of order")
+
+
+def _verify_source_status(run_dir: Path, report: dict[str, Any]) -> str:
     source_status = report.get("status")
     if source_status == "RUNTIME_CERTIFIED":
-        matrix_path = run_dir / "MODEL_RUNTIME_MATRIX.json"
-        if not matrix_path.is_file() or (run_dir / "FAILURE.json").exists():
-            raise TargetHostError("certified run has invalid success evidence set")
-        matrix = json.loads(matrix_path.read_text(encoding="utf-8"))
-        names = [row.get("model_name") for row in matrix if isinstance(row, dict)]
-        statuses = [row.get("status") for row in matrix if isinstance(row, dict)]
-        if names != list(CORE_MODELS) or statuses != ["RUNTIME_VERIFIED"] * len(CORE_MODELS):
-            raise TargetHostError("certified model matrix is incomplete or out of order")
+        _verify_certified_matrix(run_dir)
     elif source_status == "BLOCKED":
         if not (run_dir / "FAILURE.json").is_file():
             raise TargetHostError("blocked run is missing FAILURE.json")
     else:
         raise TargetHostError(f"unsupported source status: {source_status!r}")
+    return source_status
+
+
+def _verified_result(
+    report: dict[str, Any], source_status: str, actual_files: set[str], sums: dict[str, str]
+) -> dict[str, Any]:
     return {
         "status": "VERIFIED",
         "source_status": source_status,
@@ -352,6 +374,26 @@ def verify_target_host_run(run_dir: Path) -> dict[str, Any]:
         "git_sha": report.get("git_sha"),
         "lock_sha256": report.get("lock_sha256"),
     }
+
+
+def verify_target_host_run(run_dir: Path) -> dict[str, Any]:
+    run_dir = run_dir.resolve()
+    if not run_dir.is_dir():
+        raise TargetHostError(f"run directory does not exist: {run_dir}")
+    _reject_symlinks(run_dir)
+    sums_path = run_dir / "SHA256SUMS"
+    manifest_path = run_dir / "ARTIFACT_MANIFEST.json"
+    report_path = run_dir / "VERIFICATION_REPORT.json"
+    _require_evidence_files(sums_path, manifest_path, report_path)
+    sums = _parse_sums(sums_path)
+    actual_files = _verify_sums_inventory(run_dir, sums)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    rows = _verify_manifest_self_hash(manifest)
+    _verify_manifest_rows(run_dir, rows, actual_files)
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    _verify_report_self_hash(report)
+    source_status = _verify_source_status(run_dir, report)
+    return _verified_result(report, source_status, actual_files, sums)
 
 
 def _parser() -> argparse.ArgumentParser:

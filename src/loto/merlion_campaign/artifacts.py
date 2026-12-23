@@ -68,11 +68,14 @@ def build_model_manifest(
     return manifest, manifest_sha
 
 
-def verify_model_manifest(model_dir: Path, expected_sha256: str) -> dict[str, Any]:
+def _load_manifest(model_dir: Path) -> dict[str, Any]:
     manifest_path = model_dir / MANIFEST_NAME
     if not manifest_path.is_file() or manifest_path.is_symlink():
         raise ValueError("trusted model manifest is missing or unsafe")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    return json.loads(manifest_path.read_text(encoding="utf-8"))
+
+
+def _verify_manifest_hash(manifest: dict[str, Any], expected_sha256: str) -> str:
     claimed = manifest.pop("manifest_sha256", None)
     canonical = json.dumps(
         manifest,
@@ -83,27 +86,49 @@ def verify_model_manifest(model_dir: Path, expected_sha256: str) -> dict[str, An
     actual_manifest_sha = hashlib.sha256(canonical).hexdigest()
     if claimed != actual_manifest_sha or expected_sha256 != actual_manifest_sha:
         raise ValueError("model manifest hash mismatch")
+    return actual_manifest_sha
+
+
+def _check_manifest_versions(manifest: dict[str, Any]) -> None:
     if manifest.get("package_version") != PACKAGE_VERSION:
         raise ValueError("model artifact package version mismatch")
     if manifest.get("upstream_revision") != UPSTREAM_REVISION:
         raise ValueError("model artifact upstream revision mismatch")
-    records = manifest.get("files", [])
-    listed = {record["path"] for record in records}
-    actual = set()
+
+
+def _collect_actual_files(model_dir: Path) -> set[str]:
+    actual: set[str] = set()
     for path in model_dir.rglob("*"):
         if path.is_symlink():
             raise ValueError("model artifact contains a symbolic link")
         if path.is_file() and path.name != MANIFEST_NAME:
             actual.add(path.relative_to(model_dir).as_posix())
-    if listed != actual:
-        raise ValueError("model artifact inventory mismatch")
+    return actual
+
+
+def _verify_file_record(model_dir: Path, record: dict[str, Any]) -> None:
+    path = resolve_under(model_dir, record["path"])
+    if not path.is_file() or path.is_symlink():
+        raise ValueError(f"artifact file is missing or unsafe: {record['path']}")
+    if path.stat().st_size != record["bytes"]:
+        raise ValueError(f"artifact size mismatch: {record['path']}")
+    if sha256_file(path) != record["sha256"]:
+        raise ValueError(f"artifact hash mismatch: {record['path']}")
+
+
+def _verify_file_records(model_dir: Path, records: list[dict[str, Any]]) -> None:
     for record in records:
-        path = resolve_under(model_dir, record["path"])
-        if not path.is_file() or path.is_symlink():
-            raise ValueError(f"artifact file is missing or unsafe: {record['path']}")
-        if path.stat().st_size != record["bytes"]:
-            raise ValueError(f"artifact size mismatch: {record['path']}")
-        if sha256_file(path) != record["sha256"]:
-            raise ValueError(f"artifact hash mismatch: {record['path']}")
+        _verify_file_record(model_dir, record)
+
+
+def verify_model_manifest(model_dir: Path, expected_sha256: str) -> dict[str, Any]:
+    manifest = _load_manifest(model_dir)
+    actual_manifest_sha = _verify_manifest_hash(manifest, expected_sha256)
+    _check_manifest_versions(manifest)
+    records = manifest.get("files", [])
+    listed = {record["path"] for record in records}
+    if listed != _collect_actual_files(model_dir):
+        raise ValueError("model artifact inventory mismatch")
+    _verify_file_records(model_dir, records)
     manifest["manifest_sha256"] = actual_manifest_sha
     return manifest

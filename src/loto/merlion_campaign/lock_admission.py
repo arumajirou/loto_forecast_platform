@@ -94,6 +94,75 @@ def _scope_blockers(changes: Sequence[Mapping[str, str]]) -> list[str]:
     return blockers
 
 
+def _evidence_result_blockers(
+    evidence_result: Mapping[str, Any],
+    evidence_zip_sha256: str,
+) -> list[str]:
+    blockers: list[str] = []
+    if evidence_result.get("status") != "PASS":
+        blockers.append("EVIDENCE_VERIFICATION_NOT_PASS")
+    if evidence_result.get("evidence_status") != "BOOTSTRAP_PASS":
+        blockers.append("EVIDENCE_STATUS_NOT_BOOTSTRAP_PASS")
+    if evidence_result.get("zip_sha256") != evidence_zip_sha256:
+        blockers.append("EVIDENCE_ZIP_HASH_MISMATCH")
+    return blockers
+
+
+def _workspace_lock_state(root: Path, lock_sha256: str) -> tuple[str | None, list[str]]:
+    workspace_lock = root / ALLOWED_LOCK_PATH
+    if not workspace_lock.is_file() or workspace_lock.is_symlink():
+        return None, ["WORKSPACE_LOCK_MISSING_OR_UNSAFE"]
+    workspace_lock_sha256 = _sha256_bytes(workspace_lock.read_bytes())
+    if workspace_lock_sha256 != lock_sha256:
+        return workspace_lock_sha256, ["WORKSPACE_LOCK_HASH_MISMATCH"]
+    return workspace_lock_sha256, []
+
+
+def _audit_blockers(
+    audit: Mapping[str, Any],
+    lock_sha256: str,
+    inventory_rows: Sequence[Mapping[str, str]],
+) -> list[str]:
+    blockers: list[str] = []
+    if audit.get("status") != "PASS":
+        blockers.append("DEPENDENCY_AUDIT_NOT_PASS")
+    if audit.get("lock_sha256") != lock_sha256:
+        blockers.append("DEPENDENCY_AUDIT_LOCK_HASH_MISMATCH")
+    registry_inventory_count = sum(row.get("source_kind") == "registry" for row in inventory_rows)
+    if audit.get("package_count") not in {None, len(inventory_rows)}:
+        blockers.append("DEPENDENCY_AUDIT_PACKAGE_COUNT_MISMATCH")
+    if audit.get("registry_package_count") not in {None, registry_inventory_count}:
+        blockers.append("DEPENDENCY_AUDIT_REGISTRY_COUNT_MISMATCH")
+    return blockers
+
+
+def _load_license_review(license_review: Path) -> tuple[dict[str, Any], bytes, list[str]]:
+    if not license_review.is_file() or license_review.is_symlink():
+        return {}, b"", ["LICENSE_REVIEW_MISSING_OR_UNSAFE"]
+    license_review_bytes = license_review.read_bytes()
+    loaded_review = json.loads(license_review_bytes)
+    if not isinstance(loaded_review, dict):
+        raise ValueError("license review must be a JSON object")
+    return loaded_review, license_review_bytes, []
+
+
+def _git_state_blockers(
+    git_state: Mapping[str, Any],
+    expected_head: str,
+    provenance_head: Any,
+) -> tuple[list[str], list[Any]]:
+    blockers: list[str] = []
+    if git_state.get("head_sha") != expected_head:
+        blockers.append("GIT_HEAD_MISMATCH")
+    if git_state.get("head_sha") != provenance_head:
+        blockers.append("WORKSPACE_AND_EVIDENCE_HEAD_MISMATCH")
+    changes = git_state.get("changes")
+    if not isinstance(changes, list):
+        blockers.append("GIT_CHANGES_INVALID")
+        return blockers, []
+    return blockers, changes
+
+
 def evaluate_lock_admission(
     root: Path,
     evidence_zip: Path,
@@ -111,13 +180,8 @@ def evaluate_lock_admission(
         blockers.append("EXPECTED_HEAD_INVALID")
 
     evidence_result = dict(evidence_verifier(evidence_zip))
-    if evidence_result.get("status") != "PASS":
-        blockers.append("EVIDENCE_VERIFICATION_NOT_PASS")
-    if evidence_result.get("evidence_status") != "BOOTSTRAP_PASS":
-        blockers.append("EVIDENCE_STATUS_NOT_BOOTSTRAP_PASS")
     evidence_zip_sha256 = _sha256_bytes(evidence_zip.read_bytes())
-    if evidence_result.get("zip_sha256") != evidence_zip_sha256:
-        blockers.append("EVIDENCE_ZIP_HASH_MISMATCH")
+    blockers.extend(_evidence_result_blockers(evidence_result, evidence_zip_sha256))
 
     payloads = read_evidence_payloads(evidence_zip)
     git_provenance = _read_json_object(
@@ -131,37 +195,15 @@ def evaluate_lock_admission(
 
     embedded_lock = payloads[EVIDENCE_LOCK_PATH]
     lock_sha256 = _sha256_bytes(embedded_lock)
-    workspace_lock = root / ALLOWED_LOCK_PATH
-    if not workspace_lock.is_file() or workspace_lock.is_symlink():
-        blockers.append("WORKSPACE_LOCK_MISSING_OR_UNSAFE")
-        workspace_lock_sha256 = None
-    else:
-        workspace_lock_sha256 = _sha256_bytes(workspace_lock.read_bytes())
-        if workspace_lock_sha256 != lock_sha256:
-            blockers.append("WORKSPACE_LOCK_HASH_MISMATCH")
+    workspace_lock_sha256, lock_blockers = _workspace_lock_state(root, lock_sha256)
+    blockers.extend(lock_blockers)
 
     audit = _read_json_object(payloads[EVIDENCE_AUDIT_PATH], label="DEPENDENCY_AUDIT.json")
-    if audit.get("status") != "PASS":
-        blockers.append("DEPENDENCY_AUDIT_NOT_PASS")
-    if audit.get("lock_sha256") != lock_sha256:
-        blockers.append("DEPENDENCY_AUDIT_LOCK_HASH_MISMATCH")
     inventory_rows = parse_dependency_inventory(payloads[EVIDENCE_INVENTORY_PATH])
-    registry_inventory_count = sum(row.get("source_kind") == "registry" for row in inventory_rows)
-    if audit.get("package_count") not in {None, len(inventory_rows)}:
-        blockers.append("DEPENDENCY_AUDIT_PACKAGE_COUNT_MISMATCH")
-    if audit.get("registry_package_count") not in {None, registry_inventory_count}:
-        blockers.append("DEPENDENCY_AUDIT_REGISTRY_COUNT_MISMATCH")
+    blockers.extend(_audit_blockers(audit, lock_sha256, inventory_rows))
 
-    if not license_review.is_file() or license_review.is_symlink():
-        blockers.append("LICENSE_REVIEW_MISSING_OR_UNSAFE")
-        review: dict[str, Any] = {}
-        license_review_bytes = b""
-    else:
-        license_review_bytes = license_review.read_bytes()
-        loaded_review = json.loads(license_review_bytes)
-        if not isinstance(loaded_review, dict):
-            raise ValueError("license review must be a JSON object")
-        review = loaded_review
+    review, license_review_bytes, review_file_blockers = _load_license_review(license_review)
+    blockers.extend(review_file_blockers)
     review_blockers, registry_count = validate_license_review(
         review,
         inventory_rows,
@@ -171,14 +213,8 @@ def evaluate_lock_admission(
     blockers.extend(review_blockers)
 
     git_state = dict(git_probe(root))
-    if git_state.get("head_sha") != expected_head:
-        blockers.append("GIT_HEAD_MISMATCH")
-    if git_state.get("head_sha") != provenance_head:
-        blockers.append("WORKSPACE_AND_EVIDENCE_HEAD_MISMATCH")
-    changes = git_state.get("changes")
-    if not isinstance(changes, list):
-        blockers.append("GIT_CHANGES_INVALID")
-        changes = []
+    git_blockers, changes = _git_state_blockers(git_state, expected_head, provenance_head)
+    blockers.extend(git_blockers)
     blockers.extend(_scope_blockers(changes))
 
     report: dict[str, Any] = {
