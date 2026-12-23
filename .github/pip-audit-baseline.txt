@@ -83,6 +83,10 @@ gitpython PYSEC-2026-3982
 gitpython PYSEC-2026-3984
 graphql-core CVE-2026-75507
 graphql-core CVE-2026-75508
+# lightgbm 4.7.0: no fixed release. Out-of-bounds write in SHAP prediction with a crafted model.
+# Condition: load models from trusted sources only. Review by 2027-01-23.
+# https://github.com/advisories/GHSA-fhjh-xqqj-cjf5
+lightgbm CVE-2026-92786
 lightning PYSEC-2026-3624
 mlflow CVE-2026-115886
 mlflow CVE-2026-116691
@@ -111,6 +115,10 @@ pillow CVE-2026-112899
 pillow CVE-2026-112900
 pillow CVE-2026-128066
 pillow CVE-2026-128067
+# pillow 13.0.0: no fixed release. ImageMath integer divide/modulo can crash the process.
+# Condition: do not use ImageMath. Review by 2027-01-23.
+# https://github.com/advisories/GHSA-rr9w-vmjp-9cg9
+pillow CVE-2026-137940
 pillow CVE-2026-96638
 pillow CVE-2026-96640
 pillow CVE-2026-96778
