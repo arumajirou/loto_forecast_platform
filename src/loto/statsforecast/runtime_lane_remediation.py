@@ -243,24 +243,15 @@ def _resolve_source_dir(
     return candidate
 
 
-def execute_bounded_remediation(
-    repo_root: Path,
-    triage_dir: Path,
-    output_root: Path,
-    *,
-    source_end_to_end_dir: Path | None = None,
-    wheelhouse: Path | None = None,
-    run_id: str | None = None,
-    prepare_offline: bool = False,
-    offline: bool = False,
+def _validate_remediation_parameters(
+    prepare_offline: bool,
+    offline: bool,
+    wheelhouse: Path | None,
     expected_commit: str,
-    expected_seed: int = 1,
-    horizon: int = 1,
-    max_attempts: int = 1,
-    uv_executable: str = "uv",
-    end_to_end_runner: Callable[..., Any] | None = None,
-    git_context_fn: Callable[[Path], dict[str, Any]] = _git_context,
-) -> RemediationExecutionResult:
+    expected_seed: int,
+    horizon: int,
+    max_attempts: int,
+) -> None:
     if prepare_offline and offline:
         raise ValueError("--prepare-offline and --offline are mutually exclusive")
     if (prepare_offline or offline) and wheelhouse is None:
@@ -272,22 +263,22 @@ def execute_bounded_remediation(
     if not 1 <= max_attempts <= 3:
         raise ValueError("max_attempts must be between 1 and 3")
 
-    verification = verify_triage_evidence(triage_dir)
-    if verification["status"] != "PASS":
-        raise ValueError(f"triage evidence verification failed: {verification['failures']}")
-    classification = _load_object(triage_dir / "FAILURE_CLASSIFICATION.json")
-    _load_object(triage_dir / "REMEDIATION_PLAN.json")
-    source_dir = _resolve_source_dir(triage_dir, classification, source_end_to_end_dir)
-    source_classification = str(classification.get("primary_classification"))
 
-    run_id = run_id or datetime.now(UTC).strftime("statsforecast-remediation-%Y%m%d-%H%M%S")
-    output_root.mkdir(parents=True, exist_ok=True)
-    output_dir = output_root / run_id
-    output_dir.mkdir(parents=False, exist_ok=False)
-    plan_path = output_dir / "REMEDIATION_EXECUTION_PLAN.json"
-    report_path = output_dir / "REMEDIATION_EXECUTION_REPORT.json"
-
-    policy = {
+def _build_execution_policy(
+    run_id: str,
+    triage_dir: Path,
+    source_dir: Path,
+    source_classification: str,
+    verification: dict[str, Any],
+    expected_commit: str,
+    expected_seed: int,
+    horizon: int,
+    max_attempts: int,
+    prepare_offline: bool,
+    offline: bool,
+    wheelhouse: Path | None,
+) -> dict[str, Any]:
+    return {
         "schema_version": 1,
         "run_id": run_id,
         "source_triage_dir": str(triage_dir.resolve()),
@@ -307,81 +298,155 @@ def execute_bounded_remediation(
         "wheelhouse": str(wheelhouse.resolve()) if wheelhouse else None,
         "created_at_utc": _utc_now(),
     }
-    _write_json(plan_path, policy)
 
-    attempts: list[dict[str, Any]] = []
-    failures: list[str] = []
-    formal_pass = False
-    decision = "MERGE_BLOCKED"
-    status = "MANUAL_ACTION_REQUIRED"
 
+def _initial_classification(
+    source_classification: str,
+    failures: list[str],
+) -> tuple[str, str, bool, bool]:
     if source_classification == "NO_FAILURE":
-        status = "NOT_REQUIRED"
-        decision = "RUNTIME_CERTIFIED"
-        formal_pass = True
-    elif source_classification in _MANUAL:
+        return ("NOT_REQUIRED", "RUNTIME_CERTIFIED", True, False)
+    if source_classification in _MANUAL:
         failures.append(f"automatic remediation is prohibited for {source_classification}")
-    elif source_classification not in _RETRYABLE:
+        return ("MANUAL_ACTION_REQUIRED", "MERGE_BLOCKED", False, False)
+    if source_classification not in _RETRYABLE:
         failures.append(f"unsupported remediation classification: {source_classification}")
-    else:
-        git_context = git_context_fn(repo_root)
-        actual_commit = git_context.get("head")
-        if actual_commit != expected_commit.lower():
-            failures.append(
-                f"Git HEAD mismatch: expected {expected_commit.lower()}, got {actual_commit}"
-            )
-        if not git_context.get("working_tree_clean"):
-            failures.append("working tree is not clean")
-        if not failures:
-            if end_to_end_runner is None:
-                from .runtime_lane_end_to_end import run_end_to_end_certification
+        return ("MANUAL_ACTION_REQUIRED", "MERGE_BLOCKED", False, False)
+    return ("MANUAL_ACTION_REQUIRED", "MERGE_BLOCKED", False, True)
 
-                end_to_end_runner = run_end_to_end_certification
-            status = "REMEDIATION_EXHAUSTED"
-            for attempt_number in range(1, max_attempts + 1):
-                attempt_id = f"attempt-{attempt_number:02d}"
-                try:
-                    result = end_to_end_runner(
-                        repo_root,
-                        output_dir / "attempts",
-                        wheelhouse=wheelhouse,
-                        run_id=attempt_id,
-                        prepare_offline=prepare_offline,
-                        offline=offline,
-                        expected_commit=expected_commit.lower(),
-                        expected_seed=expected_seed,
-                        horizon=horizon,
-                        uv_executable=uv_executable,
-                    )
-                    attempt = {
-                        "attempt": attempt_number,
-                        "run_id": result.run_id,
-                        "output_dir": str(result.output_dir),
-                        "report_path": str(result.report_path),
-                        "decision": result.decision,
-                        "formal_pass": bool(result.formal_pass),
-                        "exception": None,
-                    }
-                except Exception as exc:  # evidence retention boundary
-                    attempt = {
-                        "attempt": attempt_number,
-                        "run_id": attempt_id,
-                        "output_dir": None,
-                        "report_path": None,
-                        "decision": "MERGE_BLOCKED",
-                        "formal_pass": False,
-                        "exception": {"type": type(exc).__name__, "message": str(exc)},
-                    }
-                attempts.append(attempt)
-                if attempt["formal_pass"]:
-                    formal_pass = True
-                    decision = "RUNTIME_CERTIFIED"
-                    status = "RUNTIME_CERTIFIED"
-                    break
-            if not formal_pass:
-                failures.append(f"bounded remediation exhausted after {len(attempts)} attempt(s)")
 
-    report = {
+def _check_git_context(
+    git_context: dict[str, Any],
+    expected_commit: str,
+) -> list[str]:
+    failures: list[str] = []
+    actual_commit = git_context.get("head")
+    if actual_commit != expected_commit.lower():
+        failures.append(
+            f"Git HEAD mismatch: expected {expected_commit.lower()}, got {actual_commit}"
+        )
+    if not git_context.get("working_tree_clean"):
+        failures.append("working tree is not clean")
+    return failures
+
+
+def _resolve_end_to_end_runner(
+    end_to_end_runner: Callable[..., Any] | None,
+) -> Callable[..., Any]:
+    if end_to_end_runner is None:
+        from .runtime_lane_end_to_end import run_end_to_end_certification
+
+        return run_end_to_end_certification
+    return end_to_end_runner
+
+
+def _run_single_attempt(
+    attempt_number: int,
+    end_to_end_runner: Callable[..., Any],
+    repo_root: Path,
+    output_dir: Path,
+    wheelhouse: Path | None,
+    prepare_offline: bool,
+    offline: bool,
+    expected_commit: str,
+    expected_seed: int,
+    horizon: int,
+    uv_executable: str,
+) -> dict[str, Any]:
+    attempt_id = f"attempt-{attempt_number:02d}"
+    try:
+        result = end_to_end_runner(
+            repo_root,
+            output_dir / "attempts",
+            wheelhouse=wheelhouse,
+            run_id=attempt_id,
+            prepare_offline=prepare_offline,
+            offline=offline,
+            expected_commit=expected_commit.lower(),
+            expected_seed=expected_seed,
+            horizon=horizon,
+            uv_executable=uv_executable,
+        )
+        return {
+            "attempt": attempt_number,
+            "run_id": result.run_id,
+            "output_dir": str(result.output_dir),
+            "report_path": str(result.report_path),
+            "decision": result.decision,
+            "formal_pass": bool(result.formal_pass),
+            "exception": None,
+        }
+    except Exception as exc:  # evidence retention boundary
+        return {
+            "attempt": attempt_number,
+            "run_id": attempt_id,
+            "output_dir": None,
+            "report_path": None,
+            "decision": "MERGE_BLOCKED",
+            "formal_pass": False,
+            "exception": {"type": type(exc).__name__, "message": str(exc)},
+        }
+
+
+def _run_bounded_attempts(
+    repo_root: Path,
+    output_dir: Path,
+    wheelhouse: Path | None,
+    prepare_offline: bool,
+    offline: bool,
+    expected_commit: str,
+    expected_seed: int,
+    horizon: int,
+    max_attempts: int,
+    uv_executable: str,
+    end_to_end_runner: Callable[..., Any] | None,
+    git_context_fn: Callable[[Path], dict[str, Any]],
+    failures: list[str],
+) -> tuple[str, str, bool, list[dict[str, Any]], list[str]]:
+    git_failures = _check_git_context(git_context_fn(repo_root), expected_commit)
+    if git_failures:
+        return ("MANUAL_ACTION_REQUIRED", "MERGE_BLOCKED", False, [], git_failures)
+    runner = _resolve_end_to_end_runner(end_to_end_runner)
+    status = "REMEDIATION_EXHAUSTED"
+    decision = "MERGE_BLOCKED"
+    formal_pass = False
+    attempts: list[dict[str, Any]] = []
+    for attempt_number in range(1, max_attempts + 1):
+        attempt = _run_single_attempt(
+            attempt_number,
+            runner,
+            repo_root,
+            output_dir,
+            wheelhouse,
+            prepare_offline,
+            offline,
+            expected_commit,
+            expected_seed,
+            horizon,
+            uv_executable,
+        )
+        attempts.append(attempt)
+        if attempt["formal_pass"]:
+            formal_pass = True
+            decision = "RUNTIME_CERTIFIED"
+            status = "RUNTIME_CERTIFIED"
+            break
+    if not formal_pass:
+        failures.append(f"bounded remediation exhausted after {len(attempts)} attempt(s)")
+    return (status, decision, formal_pass, attempts, failures)
+
+
+def _build_execution_report(
+    run_id: str,
+    status: str,
+    decision: str,
+    formal_pass: bool,
+    source_classification: str,
+    triage_dir: Path,
+    attempts: list[dict[str, Any]],
+    failures: list[str],
+) -> dict[str, Any]:
+    return {
         "schema_version": 1,
         "run_id": run_id,
         "status": status,
@@ -396,6 +461,15 @@ def execute_bounded_remediation(
         "parameters_mutated": False,
         "finished_at_utc": _utc_now(),
     }
+
+
+def _write_remediation_outputs(
+    output_dir: Path,
+    output_root: Path,
+    run_id: str,
+    report: dict[str, Any],
+    report_path: Path,
+) -> tuple[Path, Path]:
     _write_json(report_path, report)
     _atomic_write(
         output_dir / "REMEDIATION_EXECUTION_REPORT.md",
@@ -403,7 +477,106 @@ def execute_bounded_remediation(
     )
     _write_sums(output_dir)
     archive_path = output_root / f"{run_id}.zip"
-    archive_path, sidecar = _write_deterministic_zip(output_dir, archive_path)
+    return _write_deterministic_zip(output_dir, archive_path)
+
+
+def execute_bounded_remediation(
+    repo_root: Path,
+    triage_dir: Path,
+    output_root: Path,
+    *,
+    source_end_to_end_dir: Path | None = None,
+    wheelhouse: Path | None = None,
+    run_id: str | None = None,
+    prepare_offline: bool = False,
+    offline: bool = False,
+    expected_commit: str,
+    expected_seed: int = 1,
+    horizon: int = 1,
+    max_attempts: int = 1,
+    uv_executable: str = "uv",
+    end_to_end_runner: Callable[..., Any] | None = None,
+    git_context_fn: Callable[[Path], dict[str, Any]] = _git_context,
+) -> RemediationExecutionResult:
+    _validate_remediation_parameters(
+        prepare_offline,
+        offline,
+        wheelhouse,
+        expected_commit,
+        expected_seed,
+        horizon,
+        max_attempts,
+    )
+    verification = verify_triage_evidence(triage_dir)
+    if verification["status"] != "PASS":
+        raise ValueError(f"triage evidence verification failed: {verification['failures']}")
+    classification = _load_object(triage_dir / "FAILURE_CLASSIFICATION.json")
+    _load_object(triage_dir / "REMEDIATION_PLAN.json")
+    source_dir = _resolve_source_dir(triage_dir, classification, source_end_to_end_dir)
+    source_classification = str(classification.get("primary_classification"))
+
+    run_id = run_id or datetime.now(UTC).strftime("statsforecast-remediation-%Y%m%d-%H%M%S")
+    output_root.mkdir(parents=True, exist_ok=True)
+    output_dir = output_root / run_id
+    output_dir.mkdir(parents=False, exist_ok=False)
+    plan_path = output_dir / "REMEDIATION_EXECUTION_PLAN.json"
+    report_path = output_dir / "REMEDIATION_EXECUTION_REPORT.json"
+
+    policy = _build_execution_policy(
+        run_id,
+        triage_dir,
+        source_dir,
+        source_classification,
+        verification,
+        expected_commit,
+        expected_seed,
+        horizon,
+        max_attempts,
+        prepare_offline,
+        offline,
+        wheelhouse,
+    )
+    _write_json(plan_path, policy)
+
+    attempts: list[dict[str, Any]] = []
+    failures: list[str] = []
+    status, decision, formal_pass, should_attempt = _initial_classification(
+        source_classification,
+        failures,
+    )
+    if should_attempt:
+        status, decision, formal_pass, attempts, failures = _run_bounded_attempts(
+            repo_root,
+            output_dir,
+            wheelhouse,
+            prepare_offline,
+            offline,
+            expected_commit,
+            expected_seed,
+            horizon,
+            max_attempts,
+            uv_executable,
+            end_to_end_runner,
+            git_context_fn,
+            failures,
+        )
+    report = _build_execution_report(
+        run_id,
+        status,
+        decision,
+        formal_pass,
+        source_classification,
+        triage_dir,
+        attempts,
+        failures,
+    )
+    archive_path, sidecar = _write_remediation_outputs(
+        output_dir,
+        output_root,
+        run_id,
+        report,
+        report_path,
+    )
     return RemediationExecutionResult(
         run_id=run_id,
         output_dir=output_dir,

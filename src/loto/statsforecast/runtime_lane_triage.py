@@ -80,6 +80,105 @@ def _flatten_text(values: Iterable[Any]) -> str:
     return " ".join(str(value) for value in values if value is not None).lower()
 
 
+def _append_unique_finding(
+    findings: list[dict[str, Any]], code: str, severity: str, evidence: list[str]
+) -> None:
+    if not any(item["code"] == code for item in findings):
+        findings.append({"code": code, "severity": severity, "evidence": evidence})
+
+
+def _classification_text(
+    report: dict[str, Any],
+    exception: dict[str, Any] | None,
+    admission: dict[str, Any] | None,
+) -> str:
+    failures = list(report.get("failures") or [])
+    return _flatten_text(
+        [
+            *failures,
+            exception.get("type") if exception else None,
+            exception.get("message") if exception else None,
+            admission.get("failures") if admission else None,
+        ]
+    )
+
+
+def _check_git_preflight(
+    report: dict[str, Any], text: str, failures: list[Any], findings: list[dict[str, Any]]
+) -> None:
+    git_context = report.get("git_context") or {}
+    if (
+        not git_context.get("working_tree_clean", True)
+        or "working tree" in text
+        or "git head mismatch" in text
+        or "expected git commit" in text
+    ):
+        _append_unique_finding(
+            findings, "GIT_PREFLIGHT", "BLOCKING", failures or ["Git preflight failed"]
+        )
+
+
+def _check_token_finding(
+    text: str,
+    tokens: tuple[str, ...],
+    code: str,
+    failures: list[Any],
+    findings: list[dict[str, Any]],
+) -> None:
+    if any(token in text for token in tokens):
+        _append_unique_finding(findings, code, "BLOCKING", failures)
+
+
+def _check_admission_rejected(
+    report: dict[str, Any],
+    admission: dict[str, Any] | None,
+    failures: list[Any],
+    findings: list[dict[str, Any]],
+) -> None:
+    if report.get("admission_status") == "REJECTED" or (
+        admission and admission.get("formal_pass") is False
+    ):
+        evidence = list(admission.get("failures") or []) if admission else failures
+        _append_unique_finding(findings, "ADMISSION_REJECTED", "BLOCKING", evidence)
+
+
+def _failed_model_names(model_matrix: list[dict[str, Any]] | None) -> list[str]:
+    if not model_matrix:
+        return []
+    return [
+        str(row.get("model_name"))
+        for row in model_matrix
+        if row.get("status") not in {"VERIFIED", "EXPECTED_NEGATIVE_PASS"}
+    ]
+
+
+def _check_model_runtime(
+    runtime: dict[str, Any] | None,
+    verification: dict[str, Any] | None,
+    failed_models: list[str],
+    failures: list[Any],
+    findings: list[dict[str, Any]],
+) -> None:
+    if (
+        failed_models
+        or (runtime and runtime.get("certification_returncode") not in {None, 0})
+        or (verification and verification.get("formal_pass") is False)
+    ):
+        _append_unique_finding(
+            findings,
+            "MODEL_RUNTIME",
+            "BLOCKING",
+            [f"failed models: {failed_models}"] if failed_models else failures,
+        )
+
+
+def _check_target_host_runtime(
+    report: dict[str, Any], failures: list[Any], findings: list[dict[str, Any]]
+) -> None:
+    if report.get("target_status") not in {None, "PASS"} and not findings:
+        _append_unique_finding(findings, "TARGET_HOST_RUNTIME", "BLOCKING", failures)
+
+
 def _classify(
     report: dict[str, Any],
     exception: dict[str, Any] | None,
@@ -89,48 +188,30 @@ def _classify(
     model_matrix: list[dict[str, Any]] | None,
 ) -> list[dict[str, Any]]:
     failures = list(report.get("failures") or [])
-    text = _flatten_text(
-        [
-            *failures,
-            exception.get("type") if exception else None,
-            exception.get("message") if exception else None,
-            admission.get("failures") if admission else None,
-        ]
-    )
+    text = _classification_text(report, exception, admission)
     findings: list[dict[str, Any]] = []
 
-    def add(code: str, severity: str, evidence: list[str]) -> None:
-        if not any(item["code"] == code for item in findings):
-            findings.append({"code": code, "severity": severity, "evidence": evidence})
-
     if report.get("formal_pass") is True and report.get("decision") == "RUNTIME_CERTIFIED":
-        add("NO_FAILURE", "INFO", ["end-to-end formal pass is true"])
+        _append_unique_finding(findings, "NO_FAILURE", "INFO", ["end-to-end formal pass is true"])
         return findings
 
-    git_context = report.get("git_context") or {}
-    if (
-        not git_context.get("working_tree_clean", True)
-        or "working tree" in text
-        or "git head mismatch" in text
-        or "expected git commit" in text
-    ):
-        add("GIT_PREFLIGHT", "BLOCKING", failures or ["Git preflight failed"])
-
-    if any(
-        token in text
-        for token in (
+    _check_git_preflight(report, text, failures, findings)
+    _check_token_finding(
+        text,
+        (
             "mutually exclusive",
             "wheelhouse is required",
             "horizon must",
             "seed must",
             "run directory",
-        )
-    ):
-        add("CONFIGURATION", "BLOCKING", failures)
-
-    if any(
-        token in text
-        for token in (
+        ),
+        "CONFIGURATION",
+        failures,
+        findings,
+    )
+    _check_token_finding(
+        text,
+        (
             "network",
             "dns",
             "pypi",
@@ -141,13 +222,14 @@ def _classify(
             "dependency",
             "connection",
             "resolve",
-        )
-    ):
-        add("DEPENDENCY_OR_NETWORK", "BLOCKING", failures)
-
-    if any(
-        token in text
-        for token in (
+        ),
+        "DEPENDENCY_OR_NETWORK",
+        failures,
+        findings,
+    )
+    _check_token_finding(
+        text,
+        (
             "sha-256",
             "checksum",
             "archive",
@@ -155,39 +237,20 @@ def _classify(
             "tamper",
             "unsafe member",
             "digest",
-        )
-    ):
-        add("EVIDENCE_INTEGRITY", "BLOCKING", failures)
-
-    if report.get("admission_status") == "REJECTED" or (
-        admission and admission.get("formal_pass") is False
-    ):
-        evidence = list(admission.get("failures") or []) if admission else failures
-        add("ADMISSION_REJECTED", "BLOCKING", evidence)
-
-    failed_models: list[str] = []
-    if model_matrix:
-        failed_models = [
-            str(row.get("model_name"))
-            for row in model_matrix
-            if row.get("status") not in {"VERIFIED", "EXPECTED_NEGATIVE_PASS"}
-        ]
-    if (
-        failed_models
-        or (runtime and runtime.get("certification_returncode") not in {None, 0})
-        or (verification and verification.get("formal_pass") is False)
-    ):
-        add(
-            "MODEL_RUNTIME",
-            "BLOCKING",
-            [f"failed models: {failed_models}"] if failed_models else failures,
-        )
-
-    if report.get("target_status") not in {None, "PASS"} and not findings:
-        add("TARGET_HOST_RUNTIME", "BLOCKING", failures)
+        ),
+        "EVIDENCE_INTEGRITY",
+        failures,
+        findings,
+    )
+    _check_admission_rejected(report, admission, failures, findings)
+    failed_models = _failed_model_names(model_matrix)
+    _check_model_runtime(runtime, verification, failed_models, failures, findings)
+    _check_target_host_runtime(report, failures, findings)
 
     if not findings:
-        add("UNKNOWN", "BLOCKING", failures or ["No recognized failure signature"])
+        _append_unique_finding(
+            findings, "UNKNOWN", "BLOCKING", failures or ["No recognized failure signature"]
+        )
     return findings
 
 

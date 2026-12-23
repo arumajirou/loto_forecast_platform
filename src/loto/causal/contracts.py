@@ -22,21 +22,29 @@ class CausalDag(BaseModel):
     nodes: tuple[str, ...] = Field(min_length=2)
     edges: tuple[tuple[str, str], ...] = ()
 
-    @model_validator(mode="after")
-    def validate_graph(self) -> CausalDag:
-        if any(not node.strip() for node in self.nodes):
+    @staticmethod
+    def _validate_nodes(nodes: tuple[str, ...]) -> None:
+        if any(not node.strip() for node in nodes):
             raise ValueError("DAG nodes must be non-empty strings")
-        if len(set(self.nodes)) != len(self.nodes):
+        if len(set(nodes)) != len(nodes):
             raise ValueError("DAG nodes must be unique")
-        node_set = set(self.nodes)
-        adjacency: dict[str, list[str]] = {node: [] for node in self.nodes}
-        for source, target in self.edges:
+
+    @staticmethod
+    def _build_adjacency(
+        nodes: tuple[str, ...], edges: tuple[tuple[str, str], ...]
+    ) -> dict[str, list[str]]:
+        node_set = set(nodes)
+        adjacency: dict[str, list[str]] = {node: [] for node in nodes}
+        for source, target in edges:
             if source not in node_set or target not in node_set:
                 raise ValueError(f"DAG edge references unknown node: {(source, target)}")
             if source == target:
                 raise ValueError("DAG self-edges are forbidden")
             adjacency[source].append(target)
+        return adjacency
 
+    @staticmethod
+    def _check_acyclic(nodes: tuple[str, ...], adjacency: dict[str, list[str]]) -> None:
         visiting: set[str] = set()
         visited: set[str] = set()
 
@@ -51,8 +59,14 @@ class CausalDag(BaseModel):
             visiting.remove(node)
             visited.add(node)
 
-        for node in self.nodes:
+        for node in nodes:
             visit(node)
+
+    @model_validator(mode="after")
+    def validate_graph(self) -> CausalDag:
+        self._validate_nodes(self.nodes)
+        adjacency = self._build_adjacency(self.nodes, self.edges)
+        self._check_acyclic(self.nodes, adjacency)
         return self
 
     def has_directed_path(self, source: str, target: str) -> bool:
