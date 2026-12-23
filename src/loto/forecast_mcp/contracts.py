@@ -79,6 +79,37 @@ class Moirai2RouteConfig(BaseModel):
     expected_repo_id: Literal[MOIRAI2_REPO_ID] = MOIRAI2_REPO_ID
     expected_revision: Literal[MOIRAI2_REVISION] = MOIRAI2_REVISION
 
+    @staticmethod
+    def _expand_path_value(value: str | Path | None) -> Path | None:
+        return Path(value).expanduser() if value is not None else None
+
+    @staticmethod
+    def _validate_legacy_artifact_paths(
+        legacy_request: str | Path, legacy_manifest: str | Path
+    ) -> Path:
+        request_path = Path(legacy_request).expanduser()
+        manifest_path = Path(legacy_manifest).expanduser()
+        if request_path.name != APPROVED_REQUEST_NAME:
+            raise ValueError("legacy approved_request filename is not canonical")
+        if manifest_path.name != REQUEST_MANIFEST_NAME:
+            raise ValueError("legacy request_manifest filename is not canonical")
+        if request_path.parent != manifest_path.parent:
+            raise ValueError("operator approved request/manifest path drift detected")
+        return request_path.parent
+
+    @staticmethod
+    def _resolve_operator_root(root: Path | None, legacy_root: Path | None) -> Path:
+        if legacy_root is not None:
+            if root is None:
+                root = legacy_root
+            elif root != legacy_root:
+                raise ValueError("operator_runtime_root conflicts with legacy artifact paths")
+        if root is None:
+            raise ValueError("operator_runtime_root is required")
+        if not root.is_absolute():
+            raise ValueError("operator_runtime_root must be an absolute path")
+        return root
+
     @model_validator(mode="before")
     @classmethod
     def normalize_operator_artifact_paths(cls, value: object) -> object:
@@ -95,28 +126,12 @@ class Moirai2RouteConfig(BaseModel):
                 "legacy approved_request and request_manifest must be supplied together"
             )
 
-        root = Path(root_value).expanduser() if root_value is not None else None
-
+        root = cls._expand_path_value(root_value)
+        legacy_root: Path | None = None
         if legacy_request is not None and legacy_manifest is not None:
-            request_path = Path(legacy_request).expanduser()
-            manifest_path = Path(legacy_manifest).expanduser()
-            if request_path.name != APPROVED_REQUEST_NAME:
-                raise ValueError("legacy approved_request filename is not canonical")
-            if manifest_path.name != REQUEST_MANIFEST_NAME:
-                raise ValueError("legacy request_manifest filename is not canonical")
-            if request_path.parent != manifest_path.parent:
-                raise ValueError("operator approved request/manifest path drift detected")
+            legacy_root = cls._validate_legacy_artifact_paths(legacy_request, legacy_manifest)
 
-            legacy_root = request_path.parent
-            if root is None:
-                root = legacy_root
-            elif root != legacy_root:
-                raise ValueError("operator_runtime_root conflicts with legacy artifact paths")
-
-        if root is None:
-            raise ValueError("operator_runtime_root is required")
-        if not root.is_absolute():
-            raise ValueError("operator_runtime_root must be an absolute path")
+        root = cls._resolve_operator_root(root, legacy_root)
 
         # Keep the pre-validator output JSON-compatible. Pydantic 2.13 rejects a
         # Path injected by a before-validator while model_validate_json() is still

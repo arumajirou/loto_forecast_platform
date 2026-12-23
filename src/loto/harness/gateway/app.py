@@ -120,28 +120,7 @@ class GatewayRuntime:
         return request.model_copy(update={"messages": [system_message, *request.messages]})
 
 
-def create_app(
-    settings: HarnessSettings,
-    engines: dict[str, InferenceEngine],
-    *,
-    registry: ModelRegistry | None = None,
-    prometheus_registry: CollectorRegistry | None = None,
-) -> FastAPI:
-    model_registry = registry or ModelRegistry(settings.models)
-    prom_registry = prometheus_registry or CollectorRegistry()
-    metrics = HarnessMetrics(prom_registry)
-    runtime = GatewayRuntime(settings, engines, model_registry, metrics)
-
-    @asynccontextmanager
-    async def lifespan(_: FastAPI):
-        yield
-        for engine in runtime.engines.values():
-            await engine.close()
-
-    app = FastAPI(title="Loto Harness Gateway", version="0.1.0", lifespan=lifespan)
-    app.state.runtime = runtime
-    app.state.prometheus_registry = prom_registry
-
+def _register_request_size_limit(app: FastAPI, settings: HarnessSettings) -> None:
     @app.middleware("http")
     async def request_size_limit(request: Request, call_next):
         content_length = request.headers.get("content-length")
@@ -154,6 +133,12 @@ def create_app(
                 return JSONResponse({"detail": "request body too large"}, status_code=413)
         return await call_next(request)
 
+
+def _register_status_routes(
+    app: FastAPI,
+    runtime: GatewayRuntime,
+    prom_registry: CollectorRegistry,
+) -> None:
     @app.get("/health")
     async def health() -> dict[str, Any]:
         reports = []
@@ -171,6 +156,75 @@ def create_app(
     async def metrics_endpoint() -> Response:
         return Response(generate_latest(prom_registry), media_type=CONTENT_TYPE_LATEST)
 
+
+def _chat_capabilities(chat_request: ChatRequest) -> frozenset[Capability]:
+    required = {Capability.CHAT}
+    if chat_request.tools:
+        required.add(Capability.TOOLS)
+    if chat_request.response_format:
+        required.add(Capability.JSON_SCHEMA)
+    return frozenset(required)
+
+
+def _chat_fallback_payload(response: Any) -> dict[str, Any]:
+    return {
+        "id": f"harness-{int(time.time() * 1000)}",
+        "object": "chat.completion",
+        "model": response.model,
+        "choices": [
+            {
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": response.content,
+                    "tool_calls": response.tool_calls or None,
+                },
+                "finish_reason": response.finish_reason,
+            }
+        ],
+        "usage": response.usage.model_dump(),
+    }
+
+
+async def _chat_completion(runtime: GatewayRuntime, body: Any):
+    chat_request = ChatRequest.model_validate(body)
+    model_key = runtime.select_model(chat_request.model, _chat_capabilities(chat_request))
+    chat_request = chat_request.model_copy(update={"model": model_key})
+    chat_request = runtime.compile_injected_context(chat_request)
+    chat_request = runtime.apply_model_profile(chat_request)
+    descriptor = runtime.registry.get(model_key)
+    engine = runtime.engine_for(model_key)
+    if chat_request.stream:
+        runtime.metrics.requests.labels(
+            descriptor.engine.value, descriptor.key, "stream_started"
+        ).inc()
+        return StreamingResponse(
+            engine.stream_chat(chat_request),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    started = time.monotonic()
+    response = await engine.chat(chat_request)
+    elapsed = time.monotonic() - started
+    runtime.metrics.record_chat(
+        descriptor.engine.value,
+        descriptor.key,
+        response,
+        elapsed,
+    )
+    runtime.metrics.record_profile(
+        descriptor.key,
+        str(chat_request.metadata.get("profile_id") or "generic-openai"),
+        chat_request.profile_mode,
+        chat_request.task_type,
+        "success",
+        elapsed,
+    )
+    payload = response.raw or _chat_fallback_payload(response)
+    return JSONResponse(payload)
+
+
+def _register_model_routes(app: FastAPI, runtime: GatewayRuntime) -> None:
     @app.get("/v1/models")
     async def models() -> dict[str, Any]:
         return {
@@ -198,101 +252,62 @@ def create_app(
     async def chat_completions(request: Request):
         body = await request.json()
         try:
-            chat_request = ChatRequest.model_validate(body)
-            required = {Capability.CHAT}
-            if chat_request.tools:
-                required.add(Capability.TOOLS)
-            if chat_request.response_format:
-                required.add(Capability.JSON_SCHEMA)
-            model_key = runtime.select_model(chat_request.model, frozenset(required))
-            chat_request = chat_request.model_copy(update={"model": model_key})
-            chat_request = runtime.compile_injected_context(chat_request)
-            chat_request = runtime.apply_model_profile(chat_request)
-            descriptor = runtime.registry.get(model_key)
-            engine = runtime.engine_for(model_key)
-            if chat_request.stream:
-                runtime.metrics.requests.labels(
-                    descriptor.engine.value, descriptor.key, "stream_started"
-                ).inc()
-                return StreamingResponse(
-                    engine.stream_chat(chat_request),
-                    media_type="text/event-stream",
-                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-                )
-            started = time.monotonic()
-            response = await engine.chat(chat_request)
-            elapsed = time.monotonic() - started
-            runtime.metrics.record_chat(
-                descriptor.engine.value,
-                descriptor.key,
-                response,
-                elapsed,
-            )
-            runtime.metrics.record_profile(
-                descriptor.key,
-                str(chat_request.metadata.get("profile_id") or "generic-openai"),
-                chat_request.profile_mode,
-                chat_request.task_type,
-                "success",
-                elapsed,
-            )
-            payload = response.raw or {
-                "id": f"harness-{int(time.time() * 1000)}",
-                "object": "chat.completion",
-                "model": response.model,
-                "choices": [
-                    {
-                        "index": 0,
-                        "message": {
-                            "role": "assistant",
-                            "content": response.content,
-                            "tool_calls": response.tool_calls or None,
-                        },
-                        "finish_reason": response.finish_reason,
-                    }
-                ],
-                "usage": response.usage.model_dump(),
-            }
-            return JSONResponse(payload)
+            return await _chat_completion(runtime, body)
         except HTTPException:
             raise
         except Exception as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    async def raw_model_proxy(
-        request: Request,
-        path: str,
-        required_capabilities: frozenset[Capability],
-    ):
-        body = await request.json()
-        try:
-            model_key = runtime.select_model(body.get("model"), required_capabilities)
-            body["model"] = model_key
-            engine = runtime.engine_for(model_key)
-            if body.get("stream") is True:
-                return StreamingResponse(
-                    engine.stream_raw(path, body),
-                    media_type="text/event-stream",
-                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-                )
-            return JSONResponse(await engine.raw_post(path, body))
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
 
+async def _raw_model_proxy(
+    runtime: GatewayRuntime,
+    request: Request,
+    path: str,
+    required_capabilities: frozenset[Capability],
+):
+    body = await request.json()
+    try:
+        model_key = runtime.select_model(body.get("model"), required_capabilities)
+        body["model"] = model_key
+        engine = runtime.engine_for(model_key)
+        if body.get("stream") is True:
+            return StreamingResponse(
+                engine.stream_raw(path, body),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+        return JSONResponse(await engine.raw_post(path, body))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+def _register_proxy_routes(app: FastAPI, runtime: GatewayRuntime) -> None:
     @app.post("/v1/embeddings")
     async def embeddings(request: Request):
-        return await raw_model_proxy(request, "/v1/embeddings", frozenset({Capability.EMBEDDING}))
+        return await _raw_model_proxy(
+            runtime, request, "/v1/embeddings", frozenset({Capability.EMBEDDING})
+        )
 
     @app.post("/v1/responses")
     async def responses(request: Request):
-        return await raw_model_proxy(request, "/v1/responses", frozenset({Capability.CHAT}))
+        return await _raw_model_proxy(
+            runtime, request, "/v1/responses", frozenset({Capability.CHAT})
+        )
 
     @app.post("/v1/messages")
     async def anthropic_messages(request: Request):
-        return await raw_model_proxy(request, "/v1/messages", frozenset({Capability.CHAT}))
+        return await _raw_model_proxy(
+            runtime, request, "/v1/messages", frozenset({Capability.CHAT})
+        )
 
+
+def _register_context_route(
+    app: FastAPI,
+    runtime: GatewayRuntime,
+    settings: HarnessSettings,
+) -> None:
     @app.post("/api/v1/context/compile")
     async def compile_context(payload: dict[str, Any]) -> dict[str, Any]:
         items = runtime.parse_context_items(payload.get("items", []))
@@ -308,4 +323,32 @@ def create_app(
         runtime.metrics.compression_ratio.set(compiled.compression_ratio)
         return compiled.model_dump()
 
+
+def create_app(
+    settings: HarnessSettings,
+    engines: dict[str, InferenceEngine],
+    *,
+    registry: ModelRegistry | None = None,
+    prometheus_registry: CollectorRegistry | None = None,
+) -> FastAPI:
+    model_registry = registry or ModelRegistry(settings.models)
+    prom_registry = prometheus_registry or CollectorRegistry()
+    metrics = HarnessMetrics(prom_registry)
+    runtime = GatewayRuntime(settings, engines, model_registry, metrics)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        yield
+        for engine in runtime.engines.values():
+            await engine.close()
+
+    app = FastAPI(title="Loto Harness Gateway", version="0.1.0", lifespan=lifespan)
+    app.state.runtime = runtime
+    app.state.prometheus_registry = prom_registry
+
+    _register_request_size_limit(app, settings)
+    _register_status_routes(app, runtime, prom_registry)
+    _register_model_routes(app, runtime)
+    _register_proxy_routes(app, runtime)
+    _register_context_route(app, runtime, settings)
     return app

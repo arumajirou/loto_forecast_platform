@@ -170,13 +170,11 @@ class SubprocessExecutor:
             )
         self._max_stream_bytes = max_stream_bytes
 
-    def execute(self, spec: CommandSpec, *, run_label: str) -> ProcessExecution:
-        cwd = _validated_cwd(spec.cwd)
-        environment = dict(self._base_environment)
-        environment.update(spec.environment)
-        started = datetime.now(UTC)
+    def _start_process(
+        self, spec: CommandSpec, cwd: Path, environment: dict[str, str]
+    ) -> subprocess.Popen[bytes]:
         try:
-            process = subprocess.Popen(
+            return subprocess.Popen(
                 spec.argv,
                 cwd=cwd,
                 env=environment,
@@ -187,11 +185,14 @@ class SubprocessExecutor:
         except (OSError, ValueError):
             raise ExecutionError("failed to start provider process") from None
 
-        process_identity = read_process_identity_sha256(process.pid)
+    def _spawn_stream_readers(
+        self,
+        process: subprocess.Popen[bytes],
+        overflow: threading.Event,
+        digests: dict[str, str],
+    ) -> list[threading.Thread]:
         assert process.stdout is not None
         assert process.stderr is not None
-        overflow = threading.Event()
-        digests: dict[str, str] = {}
         readers = [
             threading.Thread(
                 target=_hash_stream,
@@ -218,7 +219,11 @@ class SubprocessExecutor:
         ]
         for reader in readers:
             reader.start()
+        return readers
 
+    def _wait_for_process(
+        self, process: subprocess.Popen[bytes], spec: CommandSpec, overflow: threading.Event
+    ) -> tuple[bool, bool]:
         deadline = time.monotonic() + spec.timeout_seconds
         timed_out = False
         output_exceeded = False
@@ -236,13 +241,31 @@ class SubprocessExecutor:
                 process.wait(timeout=min(remaining, 0.05))
             except subprocess.TimeoutExpired:
                 continue
+        return timed_out, output_exceeded
 
-        # A provider must not leave descendants running after its direct process exits.
-        _terminate_process_tree(process)
+    def _join_stream_readers(self, readers: list[threading.Thread]) -> None:
         for reader in readers:
             reader.join(timeout=5.0)
         if any(reader.is_alive() for reader in readers):
             raise ExecutionError("provider output reader did not terminate")
+
+    def execute(self, spec: CommandSpec, *, run_label: str) -> ProcessExecution:
+        cwd = _validated_cwd(spec.cwd)
+        environment = dict(self._base_environment)
+        environment.update(spec.environment)
+        started = datetime.now(UTC)
+        process = self._start_process(spec, cwd, environment)
+
+        process_identity = read_process_identity_sha256(process.pid)
+        overflow = threading.Event()
+        digests: dict[str, str] = {}
+        readers = self._spawn_stream_readers(process, overflow, digests)
+
+        timed_out, output_exceeded = self._wait_for_process(process, spec, overflow)
+
+        # A provider must not leave descendants running after its direct process exits.
+        _terminate_process_tree(process)
+        self._join_stream_readers(readers)
         if overflow.is_set():
             output_exceeded = True
         if output_exceeded:

@@ -164,268 +164,321 @@ class AdaptiveGpuSupervisor(ExclusiveGpuSupervisor):
         )
         return result
 
+    def _new_run_state(self) -> dict[str, Any]:
+        """Return the per-run values shared by the adaptive steps and the finalizer."""
+        return {
+            "qwen_initially_running": False,
+            "qwen_stopped": False,
+            "qwen_restored": False,
+            "gate_closed": False,
+            "gate_reopened": False,
+            "llm_continuity_verified": False,
+            "forecast_exit_code": None,
+            "failure": None,
+            "decision": None,
+            "llm_pids_before": set(),
+            "llm_pids_after": [],
+            "baseline": None,
+            "timings": {
+                "residency_decision_ms": None,
+                "gate_drain_ms": None,
+                "llm_unload_ms": 0.0,
+                "llm_reload_ms": 0.0,
+                "foundation_load_ms": None,
+                "forecast_inference_ms": None,
+                "total_tool_latency_ms": None,
+            },
+        }
+
+    def _execute_adaptive(self, state: dict[str, Any]) -> None:
+        self._write_state()
+        initial_identity = self.runtime.identity_snapshot()
+        state["qwen_initially_running"] = initial_identity.running
+        self._record(
+            "preflight",
+            qwen_initially_running=state["qwen_initially_running"],
+            runtime_body_sha256=initial_identity.body_sha256,
+        )
+        if self.config.require_qwen_initially_running and not state["qwen_initially_running"]:
+            raise AdaptiveGpuError(
+                "selected Qwen runtime must be live before adaptive GPU execution"
+            )
+
+        if self.gate is not None:
+            self._transition(SupervisorState.DRAINING)
+            gate_started = time.monotonic()
+            self.gate.drain_and_close()
+            state["timings"]["gate_drain_ms"] = (time.monotonic() - gate_started) * 1000.0
+            state["gate_closed"] = True
+            self._record("gate_closed")
+
+        self._transition(SupervisorState.RESIDENCY_DECIDING)
+        decision_started = time.monotonic()
+        baseline = self.gpu.snapshot()
+        state["baseline"] = baseline
+        processes_before = self.gpu.processes(gpu_uuid=baseline.uuid)
+        try:
+            profile = self._resolve_profile(baseline)
+        except ResidencyProfileError as exc:
+            raise AdaptiveGpuError(str(exc)) from exc
+        self._selected_profile = profile
+        decision = decide_residency(
+            self.config.residency,
+            gpu=baseline,
+            processes=processes_before,
+            runtime=initial_identity,
+            profile=profile,
+        )
+        state["decision"] = decision
+        state["timings"]["residency_decision_ms"] = (time.monotonic() - decision_started) * 1000.0
+        state["llm_pids_before"] = set(decision.llm_gpu_pids_before)
+        self._record("residency_decision", decision=decision.model_dump(mode="json"))
+
+        if decision.selected_mode == "block":
+            raise AdaptiveGpuError(
+                f"adaptive residency blocked execution: {decision.decision_reason}"
+            )
+
+        if decision.selected_mode == "handoff":
+            self._run_handoff_forecast(state)
+        else:
+            self._run_coexist_forecast(state, baseline, profile)
+
+    def _run_handoff_forecast(self, state: dict[str, Any]) -> None:
+        if state["qwen_initially_running"]:
+            self._transition(SupervisorState.QWEN_STOPPING)
+            unload_started = time.monotonic()
+            self.runtime.stop()
+            self.runtime.wait_running(False)
+            state["timings"]["llm_unload_ms"] = (time.monotonic() - unload_started) * 1000.0
+            state["qwen_stopped"] = True
+            self._record("qwen_stopped")
+
+        self._transition(SupervisorState.GPU_FREE)
+        free_before = self.gpu.wait_free()
+        self._record("gpu_free_before_forecast", snapshot=free_before.__dict__)
+
+        self._transition(SupervisorState.FORECAST_RUNNING)
+        forecast_started = time.monotonic()
+        state["forecast_exit_code"] = self._run_forecast()
+        state["timings"]["forecast_inference_ms"] = (time.monotonic() - forecast_started) * 1000.0
+        if state["forecast_exit_code"] != 0:
+            raise AdaptiveGpuError(
+                f"forecast command failed with exit code {state['forecast_exit_code']}"
+            )
+
+        self._transition(SupervisorState.FORECAST_STOPPING)
+        after = self.gpu.wait_free()
+        self._record("gpu_free_after_forecast", snapshot=after.__dict__)
+
+    def _run_coexist_forecast(
+        self,
+        state: dict[str, Any],
+        baseline: Any,
+        profile: GpuResidencyProfile | None,
+    ) -> None:
+        if profile is None:
+            raise AdaptiveGpuError("COEXIST selected without an exact profile")
+        self._transition(SupervisorState.COEXIST_READY)
+        self._verify_coexist_identity(
+            alias=profile.llm.alias,
+            expected_pids=state["llm_pids_before"],
+            gpu_uuid=baseline.uuid,
+        )
+        self._record(
+            "coexist_ready",
+            profile_id=profile.profile_id,
+            llm_gpu_pids=sorted(state["llm_pids_before"]),
+        )
+
+        self._transition(SupervisorState.FORECAST_RUNNING)
+        forecast_started = time.monotonic()
+        state["forecast_exit_code"] = self._run_forecast_coexist(
+            alias=profile.llm.alias,
+            llm_pids=state["llm_pids_before"],
+            gpu_uuid=baseline.uuid,
+        )
+        state["timings"]["forecast_inference_ms"] = (time.monotonic() - forecast_started) * 1000.0
+        if state["forecast_exit_code"] != 0:
+            raise AdaptiveGpuError(
+                f"forecast command failed with exit code {state['forecast_exit_code']}"
+            )
+
+        self._transition(SupervisorState.FORECAST_STOPPING)
+        after = self.gpu.wait_for_baseline(
+            baseline=baseline,
+            baseline_pids=state["llm_pids_before"],
+            tolerance_mib=self.config.residency.post_run_vram_tolerance_mib,
+        )
+        self._record("gpu_returned_to_coexist_baseline", snapshot=after.__dict__)
+
+        self._transition(SupervisorState.LLM_CONTINUITY_CHECK)
+        self._verify_coexist_identity(
+            alias=profile.llm.alias,
+            expected_pids=state["llm_pids_before"],
+            gpu_uuid=baseline.uuid,
+        )
+        state["llm_pids_after"] = sorted(
+            process.pid
+            for process in self.gpu.processes(gpu_uuid=baseline.uuid)
+            if process.pid in state["llm_pids_before"]
+        )
+        state["llm_continuity_verified"] = set(state["llm_pids_after"]) == state["llm_pids_before"]
+        if not state["llm_continuity_verified"]:
+            raise LlmContinuityLost("post-run LLM PID continuity verification failed")
+        self._transition(SupervisorState.QWEN_READY)
+        self._record("llm_continuity_verified", llm_gpu_pids_after=state["llm_pids_after"])
+
+    def _restore_qwen(self, state: dict[str, Any]) -> None:
+        try:
+            self._transition(SupervisorState.QWEN_RESTORING)
+            reload_started = time.monotonic()
+            self.runtime.start()
+            self.runtime.wait_running(True)
+            state["timings"]["llm_reload_ms"] = (time.monotonic() - reload_started) * 1000.0
+            state["qwen_restored"] = True
+            self._transition(SupervisorState.QWEN_READY)
+            self._record("qwen_restored")
+        except Exception as exc:
+            restore_error = f"{type(exc).__name__}: {exc}"
+            state["failure"] = (
+                f"{state['failure']}; restore={restore_error}"
+                if state["failure"]
+                else restore_error
+            )
+            self.state = SupervisorState.FAILED
+            self._write_state()
+            self._record("qwen_restore_failed", error=restore_error)
+
+    def _recover_coexist_continuity(
+        self,
+        state: dict[str, Any],
+        baseline: Any,
+        profile: GpuResidencyProfile,
+    ) -> None:
+        try:
+            self.gpu.wait_for_baseline(
+                baseline=baseline,
+                baseline_pids=state["llm_pids_before"],
+                tolerance_mib=self.config.residency.post_run_vram_tolerance_mib,
+            )
+            self._verify_coexist_identity(
+                alias=profile.llm.alias,
+                expected_pids=state["llm_pids_before"],
+                gpu_uuid=baseline.uuid,
+            )
+            state["llm_continuity_verified"] = True
+            self._record("llm_continuity_recovered_after_forecast_failure")
+        except Exception as exc:
+            continuity_error = f"{type(exc).__name__}: {exc}"
+            state["failure"] = (
+                f"{state['failure']}; continuity={continuity_error}"
+                if state["failure"]
+                else continuity_error
+            )
+
+    def _build_result(self, state: dict[str, Any], success: bool) -> dict[str, Any]:
+        residency_payload: dict[str, Any]
+        if state["decision"] is not None:
+            residency_payload = state["decision"].model_dump(mode="json")
+        else:
+            residency_payload = {
+                "requested_mode": self.config.residency.mode,
+                "selected_mode": "block",
+                "decision_reason": "decision_not_reached",
+                "fallback_triggered": False,
+            }
+        residency_payload.update(
+            {
+                "llm_gpu_pids_after": state["llm_pids_after"],
+                "llm_continuity_verified": state["llm_continuity_verified"],
+                "qwen_stopped": state["qwen_stopped"],
+                "qwen_restored": state["qwen_restored"],
+            }
+        )
+        return {
+            "status": "PASS" if success else "FAILED",
+            "state": self.state,
+            "qwen_initially_running": state["qwen_initially_running"],
+            "qwen_stopped": state["qwen_stopped"],
+            "qwen_restored": state["qwen_restored"],
+            "gate_reopened": state["gate_reopened"],
+            "forecast_exit_code": state["forecast_exit_code"],
+            "failure": state["failure"],
+            "gpu_residency": residency_payload,
+            "timings_ms": state["timings"],
+            "output_dir": str(self.config.output_dir),
+            "finished_at_utc": self._now(),
+        }
+
+    def _finalize_run(self, state: dict[str, Any], started_total: float) -> dict[str, Any]:
+        decision: ResidencyDecision | None = state["decision"]
+        selected_mode = decision.selected_mode if decision is not None else None
+        restore_required = (
+            selected_mode == "handoff"
+            and self.config.restore_qwen_if_initially_running
+            and state["qwen_initially_running"]
+            and state["qwen_stopped"]
+        )
+        if restore_required:
+            self._restore_qwen(state)
+
+        baseline = state["baseline"]
+        profile = self._selected_profile
+        if (
+            selected_mode == "coexist"
+            and not state["llm_continuity_verified"]
+            and baseline is not None
+            and profile is not None
+        ):
+            self._recover_coexist_continuity(state, baseline, profile)
+
+        gate_safe = (
+            selected_mode == "handoff" and (not restore_required or state["qwen_restored"])
+        ) or (selected_mode == "coexist" and state["llm_continuity_verified"])
+        if self.gate is not None and state["gate_closed"] and gate_safe:
+            try:
+                self.gate.open()
+                state["gate_reopened"] = True
+                self._record("gate_reopened")
+            except Exception as exc:
+                gate_error = f"{type(exc).__name__}: {exc}"
+                state["failure"] = (
+                    f"{state['failure']}; gate_open={gate_error}"
+                    if state["failure"]
+                    else gate_error
+                )
+                self.state = SupervisorState.FAILED
+                self._write_state()
+                self._record("gate_reopen_failed", error=gate_error)
+
+        success = state["failure"] is None and state["forecast_exit_code"] == 0
+        if success:
+            self.state = SupervisorState.IDLE
+            self._write_state()
+
+        state["timings"]["total_tool_latency_ms"] = (time.monotonic() - started_total) * 1000.0
+        result = self._build_result(state, success)
+        (self.config.output_dir / "result.json").write_text(
+            json.dumps(result, indent=2, ensure_ascii=False, default=str) + "\n",
+            encoding="utf-8",
+        )
+        return result
+
     def run(self) -> dict[str, Any]:
         if self.config.residency.mode == "handoff":
             return self._run_forced_handoff_compat()
 
         lock_fd = self._acquire_lock()
         started_total = time.monotonic()
-        qwen_initially_running = False
-        qwen_stopped = False
-        qwen_restored = False
-        gate_closed = False
-        gate_reopened = False
-        llm_continuity_verified = False
-        forecast_exit_code: int | None = None
-        failure: str | None = None
-        decision: ResidencyDecision | None = None
-        llm_pids_before: set[int] = set()
-        llm_pids_after: list[int] = []
-        baseline: Any | None = None
-        timings: dict[str, float | None] = {
-            "residency_decision_ms": None,
-            "gate_drain_ms": None,
-            "llm_unload_ms": 0.0,
-            "llm_reload_ms": 0.0,
-            "foundation_load_ms": None,
-            "forecast_inference_ms": None,
-            "total_tool_latency_ms": None,
-        }
+        state = self._new_run_state()
         try:
-            self._write_state()
-            initial_identity = self.runtime.identity_snapshot()
-            qwen_initially_running = initial_identity.running
-            self._record(
-                "preflight",
-                qwen_initially_running=qwen_initially_running,
-                runtime_body_sha256=initial_identity.body_sha256,
-            )
-            if self.config.require_qwen_initially_running and not qwen_initially_running:
-                raise AdaptiveGpuError(
-                    "selected Qwen runtime must be live before adaptive GPU execution"
-                )
-
-            if self.gate is not None:
-                self._transition(SupervisorState.DRAINING)
-                gate_started = time.monotonic()
-                self.gate.drain_and_close()
-                timings["gate_drain_ms"] = (time.monotonic() - gate_started) * 1000.0
-                gate_closed = True
-                self._record("gate_closed")
-
-            self._transition(SupervisorState.RESIDENCY_DECIDING)
-            decision_started = time.monotonic()
-            baseline = self.gpu.snapshot()
-            processes_before = self.gpu.processes(gpu_uuid=baseline.uuid)
-            try:
-                profile = self._resolve_profile(baseline)
-            except ResidencyProfileError as exc:
-                raise AdaptiveGpuError(str(exc)) from exc
-            self._selected_profile = profile
-            decision = decide_residency(
-                self.config.residency,
-                gpu=baseline,
-                processes=processes_before,
-                runtime=initial_identity,
-                profile=profile,
-            )
-            timings["residency_decision_ms"] = (time.monotonic() - decision_started) * 1000.0
-            llm_pids_before = set(decision.llm_gpu_pids_before)
-            self._record("residency_decision", decision=decision.model_dump(mode="json"))
-
-            if decision.selected_mode == "block":
-                raise AdaptiveGpuError(
-                    f"adaptive residency blocked execution: {decision.decision_reason}"
-                )
-
-            if decision.selected_mode == "handoff":
-                if qwen_initially_running:
-                    self._transition(SupervisorState.QWEN_STOPPING)
-                    unload_started = time.monotonic()
-                    self.runtime.stop()
-                    self.runtime.wait_running(False)
-                    timings["llm_unload_ms"] = (time.monotonic() - unload_started) * 1000.0
-                    qwen_stopped = True
-                    self._record("qwen_stopped")
-
-                self._transition(SupervisorState.GPU_FREE)
-                free_before = self.gpu.wait_free()
-                self._record("gpu_free_before_forecast", snapshot=free_before.__dict__)
-
-                self._transition(SupervisorState.FORECAST_RUNNING)
-                forecast_started = time.monotonic()
-                forecast_exit_code = self._run_forecast()
-                timings["forecast_inference_ms"] = (time.monotonic() - forecast_started) * 1000.0
-                if forecast_exit_code != 0:
-                    raise AdaptiveGpuError(
-                        f"forecast command failed with exit code {forecast_exit_code}"
-                    )
-
-                self._transition(SupervisorState.FORECAST_STOPPING)
-                after = self.gpu.wait_free()
-                self._record("gpu_free_after_forecast", snapshot=after.__dict__)
-            else:
-                if profile is None:
-                    raise AdaptiveGpuError("COEXIST selected without an exact profile")
-                self._transition(SupervisorState.COEXIST_READY)
-                self._verify_coexist_identity(
-                    alias=profile.llm.alias,
-                    expected_pids=llm_pids_before,
-                    gpu_uuid=baseline.uuid,
-                )
-                self._record(
-                    "coexist_ready",
-                    profile_id=profile.profile_id,
-                    llm_gpu_pids=sorted(llm_pids_before),
-                )
-
-                self._transition(SupervisorState.FORECAST_RUNNING)
-                forecast_started = time.monotonic()
-                forecast_exit_code = self._run_forecast_coexist(
-                    alias=profile.llm.alias,
-                    llm_pids=llm_pids_before,
-                    gpu_uuid=baseline.uuid,
-                )
-                timings["forecast_inference_ms"] = (time.monotonic() - forecast_started) * 1000.0
-                if forecast_exit_code != 0:
-                    raise AdaptiveGpuError(
-                        f"forecast command failed with exit code {forecast_exit_code}"
-                    )
-
-                self._transition(SupervisorState.FORECAST_STOPPING)
-                after = self.gpu.wait_for_baseline(
-                    baseline=baseline,
-                    baseline_pids=llm_pids_before,
-                    tolerance_mib=self.config.residency.post_run_vram_tolerance_mib,
-                )
-                self._record("gpu_returned_to_coexist_baseline", snapshot=after.__dict__)
-
-                self._transition(SupervisorState.LLM_CONTINUITY_CHECK)
-                self._verify_coexist_identity(
-                    alias=profile.llm.alias,
-                    expected_pids=llm_pids_before,
-                    gpu_uuid=baseline.uuid,
-                )
-                llm_pids_after = sorted(
-                    process.pid
-                    for process in self.gpu.processes(gpu_uuid=baseline.uuid)
-                    if process.pid in llm_pids_before
-                )
-                llm_continuity_verified = set(llm_pids_after) == llm_pids_before
-                if not llm_continuity_verified:
-                    raise LlmContinuityLost("post-run LLM PID continuity verification failed")
-                self._transition(SupervisorState.QWEN_READY)
-                self._record("llm_continuity_verified", llm_gpu_pids_after=llm_pids_after)
+            self._execute_adaptive(state)
         except Exception as exc:
-            failure = f"{type(exc).__name__}: {exc}"
+            state["failure"] = f"{type(exc).__name__}: {exc}"
             self._transition(SupervisorState.FAILED)
-            self._record("failure", error=failure)
+            self._record("failure", error=state["failure"])
         finally:
-            selected_mode = decision.selected_mode if decision is not None else None
-            restore_required = (
-                selected_mode == "handoff"
-                and self.config.restore_qwen_if_initially_running
-                and qwen_initially_running
-                and qwen_stopped
-            )
-            if restore_required:
-                try:
-                    self._transition(SupervisorState.QWEN_RESTORING)
-                    reload_started = time.monotonic()
-                    self.runtime.start()
-                    self.runtime.wait_running(True)
-                    timings["llm_reload_ms"] = (time.monotonic() - reload_started) * 1000.0
-                    qwen_restored = True
-                    self._transition(SupervisorState.QWEN_READY)
-                    self._record("qwen_restored")
-                except Exception as exc:
-                    restore_error = f"{type(exc).__name__}: {exc}"
-                    failure = f"{failure}; restore={restore_error}" if failure else restore_error
-                    self.state = SupervisorState.FAILED
-                    self._write_state()
-                    self._record("qwen_restore_failed", error=restore_error)
-
-            if (
-                selected_mode == "coexist"
-                and not llm_continuity_verified
-                and baseline is not None
-                and self._selected_profile is not None
-            ):
-                try:
-                    self.gpu.wait_for_baseline(
-                        baseline=baseline,
-                        baseline_pids=llm_pids_before,
-                        tolerance_mib=self.config.residency.post_run_vram_tolerance_mib,
-                    )
-                    self._verify_coexist_identity(
-                        alias=self._selected_profile.llm.alias,
-                        expected_pids=llm_pids_before,
-                        gpu_uuid=baseline.uuid,
-                    )
-                    llm_continuity_verified = True
-                    self._record("llm_continuity_recovered_after_forecast_failure")
-                except Exception as exc:
-                    continuity_error = f"{type(exc).__name__}: {exc}"
-                    failure = (
-                        f"{failure}; continuity={continuity_error}" if failure else continuity_error
-                    )
-
-            gate_safe = (
-                selected_mode == "handoff" and (not restore_required or qwen_restored)
-            ) or (selected_mode == "coexist" and llm_continuity_verified)
-            if self.gate is not None and gate_closed and gate_safe:
-                try:
-                    self.gate.open()
-                    gate_reopened = True
-                    self._record("gate_reopened")
-                except Exception as exc:
-                    gate_error = f"{type(exc).__name__}: {exc}"
-                    failure = f"{failure}; gate_open={gate_error}" if failure else gate_error
-                    self.state = SupervisorState.FAILED
-                    self._write_state()
-                    self._record("gate_reopen_failed", error=gate_error)
-
-            success = failure is None and forecast_exit_code == 0
-            if success:
-                self.state = SupervisorState.IDLE
-                self._write_state()
-
-            timings["total_tool_latency_ms"] = (time.monotonic() - started_total) * 1000.0
-            residency_payload = (
-                decision.model_dump(mode="json")
-                if decision is not None
-                else {
-                    "requested_mode": self.config.residency.mode,
-                    "selected_mode": "block",
-                    "decision_reason": "decision_not_reached",
-                    "fallback_triggered": False,
-                }
-            )
-            residency_payload.update(
-                {
-                    "llm_gpu_pids_after": llm_pids_after,
-                    "llm_continuity_verified": llm_continuity_verified,
-                    "qwen_stopped": qwen_stopped,
-                    "qwen_restored": qwen_restored,
-                }
-            )
-            result = {
-                "status": "PASS" if success else "FAILED",
-                "state": self.state,
-                "qwen_initially_running": qwen_initially_running,
-                "qwen_stopped": qwen_stopped,
-                "qwen_restored": qwen_restored,
-                "gate_reopened": gate_reopened,
-                "forecast_exit_code": forecast_exit_code,
-                "failure": failure,
-                "gpu_residency": residency_payload,
-                "timings_ms": timings,
-                "output_dir": str(self.config.output_dir),
-                "finished_at_utc": self._now(),
-            }
-            (self.config.output_dir / "result.json").write_text(
-                json.dumps(result, indent=2, ensure_ascii=False, default=str) + "\n",
-                encoding="utf-8",
-            )
+            result = self._finalize_run(state, started_total)
             self._release_lock(lock_fd)
         return result

@@ -168,6 +168,68 @@ def _limit_gpu_device_slots(per_gpu_slots: list[int], limit: int) -> tuple[int, 
     return tuple(admitted)
 
 
+def _validate_resource_plan_args(
+    outer_worker_cap: int,
+    cpus_per_trial: int,
+    ram_per_cpu_job_mib: int,
+    gpu_slot_mib: int,
+    safety_margin_mib: int,
+) -> None:
+    if not 1 <= outer_worker_cap <= 8:
+        raise ValueError("outer_worker_cap must be in [1, 8]")
+    if cpus_per_trial < 1:
+        raise ValueError("cpus_per_trial must be >= 1")
+    if ram_per_cpu_job_mib < 1:
+        raise ValueError("ram_per_cpu_job_mib must be >= 1")
+    if gpu_slot_mib < 1:
+        raise ValueError("gpu_slot_mib must be >= 1")
+    if safety_margin_mib < 0:
+        raise ValueError("safety_margin_mib must be >= 0")
+
+
+def _cpu_capacity(
+    snapshot: ResourceSnapshot,
+    outer_worker_cap: int,
+    cpus_per_trial: int,
+    ram_per_cpu_job_mib: int,
+) -> int:
+    cpu_by_threads = max(1, snapshot.logical_cpus // cpus_per_trial)
+    if snapshot.available_ram_mib > 0:
+        cpu_by_ram = max(1, snapshot.available_ram_mib // ram_per_cpu_job_mib)
+    else:
+        cpu_by_ram = cpu_by_threads
+    return min(outer_worker_cap, cpu_by_threads, cpu_by_ram)
+
+
+def _per_gpu_slots(
+    snapshot: ResourceSnapshot,
+    gpu_slot_mib: int,
+    safety_margin_mib: int,
+) -> list[int]:
+    per_gpu_slots: list[int] = []
+    if snapshot.gpu_count > 0:
+        for free_mib in snapshot.gpu_free_mib:
+            usable = max(0, free_mib - safety_margin_mib)
+            per_gpu_slots.append(usable // gpu_slot_mib)
+    return per_gpu_slots
+
+
+def _split_workers(
+    raw_gpu_workers: int,
+    cpu_capacity: int,
+    outer_worker_cap: int,
+) -> tuple[int, int]:
+    if raw_gpu_workers == 0:
+        return 0, cpu_capacity
+    if outer_worker_cap == 1:
+        # The single shared executor slot alternates CPU/GPU work, so neither lane is
+        # disabled merely because the other lane exists.
+        return 1, 1
+    # Reserve at least one outer slot for CPU work in the mixed broad campaign.
+    gpu_workers = 1
+    return gpu_workers, min(cpu_capacity, outer_worker_cap - gpu_workers)
+
+
 def resolve_resource_plan(
     snapshot: ResourceSnapshot,
     *,
@@ -184,43 +246,25 @@ def resolve_resource_plan(
     capacity remains attached to explicit physical device indexes; aggregate capacity
     is never silently treated as GPU-0 capacity.
     """
-    if not 1 <= outer_worker_cap <= 8:
-        raise ValueError("outer_worker_cap must be in [1, 8]")
-    if cpus_per_trial < 1:
-        raise ValueError("cpus_per_trial must be >= 1")
-    if ram_per_cpu_job_mib < 1:
-        raise ValueError("ram_per_cpu_job_mib must be >= 1")
-    if gpu_slot_mib < 1:
-        raise ValueError("gpu_slot_mib must be >= 1")
-    if safety_margin_mib < 0:
-        raise ValueError("safety_margin_mib must be >= 0")
-
-    cpu_by_threads = max(1, snapshot.logical_cpus // cpus_per_trial)
-    if snapshot.available_ram_mib > 0:
-        cpu_by_ram = max(1, snapshot.available_ram_mib // ram_per_cpu_job_mib)
-    else:
-        cpu_by_ram = cpu_by_threads
-    cpu_capacity = min(outer_worker_cap, cpu_by_threads, cpu_by_ram)
-
-    per_gpu_slots: list[int] = []
-    if snapshot.gpu_count > 0:
-        for free_mib in snapshot.gpu_free_mib:
-            usable = max(0, free_mib - safety_margin_mib)
-            per_gpu_slots.append(usable // gpu_slot_mib)
-    raw_gpu_workers = sum(per_gpu_slots)
-
-    if raw_gpu_workers == 0:
-        gpu_workers = 0
-        cpu_workers = cpu_capacity
-    elif outer_worker_cap == 1:
-        # The single shared executor slot alternates CPU/GPU work, so neither lane is
-        # disabled merely because the other lane exists.
-        gpu_workers = 1
-        cpu_workers = 1
-    else:
-        # Reserve at least one outer slot for CPU work in the mixed broad campaign.
-        gpu_workers = 1
-        cpu_workers = min(cpu_capacity, outer_worker_cap - gpu_workers)
+    _validate_resource_plan_args(
+        outer_worker_cap,
+        cpus_per_trial,
+        ram_per_cpu_job_mib,
+        gpu_slot_mib,
+        safety_margin_mib,
+    )
+    cpu_capacity = _cpu_capacity(
+        snapshot,
+        outer_worker_cap,
+        cpus_per_trial,
+        ram_per_cpu_job_mib,
+    )
+    per_gpu_slots = _per_gpu_slots(snapshot, gpu_slot_mib, safety_margin_mib)
+    gpu_workers, cpu_workers = _split_workers(
+        sum(per_gpu_slots),
+        cpu_capacity,
+        outer_worker_cap,
+    )
 
     # Memory reservation capacity is not authorization to run concurrent GPU jobs.
     gpu_device_slots = tuple(per_gpu_slots)
