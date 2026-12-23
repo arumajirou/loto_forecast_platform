@@ -322,31 +322,34 @@ def fit_predict_serialize(
         runtime = bindings_loader()
         checks["import"] = LifecycleCheckState.PASS
         _seed(runtime, request.seed)
-        estimator = runtime.deep_ar_estimator(
-            freq=request.freq,
-            prediction_length=request.prediction_length,
-            context_length=request.context_length or 8,
-            num_layers=1,
-            hidden_size=4,
-            batch_size=4,
-            num_batches_per_epoch=1,
-            num_parallel_samples=4,
-            distr_output=runtime.student_t_output(),
-            trainer_kwargs={
-                "max_epochs": 1,
-                "accelerator": "cpu",
-                "devices": 1,
-                "enable_checkpointing": False,
-                "enable_progress_bar": False,
-                "logger": False,
-            },
-        )
-        checks["constructor"] = LifecycleCheckState.PASS
-        payload = _dataset_payload(request)
-        dataset = _dataset(payload, request.freq, runtime)
-        checks["dataset"] = LifecycleCheckState.PASS
-        predictor = estimator.train(training_data=dataset)
-        checks["fit"] = LifecycleCheckState.PASS
+        # GluonTS injects its own ModelCheckpoint, so checkpointing must stay
+        # enabled; keep the transient checkpoints out of the working directory.
+        with tempfile.TemporaryDirectory(prefix="gluonts-trainer-") as trainer_root:
+            estimator = runtime.deep_ar_estimator(
+                freq=request.freq,
+                prediction_length=request.prediction_length,
+                context_length=request.context_length or 8,
+                num_layers=1,
+                hidden_size=4,
+                batch_size=4,
+                num_batches_per_epoch=1,
+                num_parallel_samples=4,
+                distr_output=runtime.student_t_output(),
+                trainer_kwargs={
+                    "max_epochs": 1,
+                    "accelerator": "cpu",
+                    "devices": 1,
+                    "default_root_dir": trainer_root,
+                    "enable_progress_bar": False,
+                    "logger": False,
+                },
+            )
+            checks["constructor"] = LifecycleCheckState.PASS
+            payload = _dataset_payload(request)
+            dataset = _dataset(payload, request.freq, runtime)
+            checks["dataset"] = LifecycleCheckState.PASS
+            predictor = estimator.train(training_data=dataset)
+            checks["fit"] = LifecycleCheckState.PASS
         values = _forecast(predictor, dataset, runtime)
         checks["predict"] = LifecycleCheckState.PASS
         shape = [len(values)]
