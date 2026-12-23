@@ -1,0 +1,56 @@
+spec: 006-chronos3-provider
+tasks:
+  - id: T-0601
+    title: Write failing provider and runner tests (RED)
+    owner: claude
+    status: EXECUTED
+    depends_on: []
+    paths: [tests/models/providers/test_chronos3_provider.py, tests/scripts/test_run_chronos_3_provider.py]
+    test_hash:
+      tests/models/providers/test_chronos3_provider.py: sha256:fad9e42459434025df60b30e747b01c2259c53f179a4266e6c84838fa7169da8
+      tests/scripts/test_run_chronos_3_provider.py: sha256:f47f904d5bac59173dbaeab5fc33a17cc6bfb4268b34cf3e8b83f323164a8bb2
+    evidence: "RED 2026-12-21: 1 failed, 38 errors (module/runner missing); scratch reference impl 39 passed, discarded"
+  - id: T-0602
+    title: Isolated environment environments/chronos3-py313
+    owner: claude
+    status: EXECUTED
+    depends_on: []
+    paths: [environments/chronos3-py313/pyproject.toml, environments/chronos3-py313/README.md]
+    evidence: "EXECUTED 2026-12-22: no card and no pytest for this task; uv pip compile --python-version 3.13 exit 0 (chronos-forecasting 3.0.0, torch 2.15.0, transformers 5.27.1, huggingface-hub 2.8.0); wheel 3.0.0 contains Chronos3Pipeline.predict_quantiles; not installed, uv.lock to be created and reviewed on the GPU host before T-0607; independent Judge not yet run"
+  - id: T-0603
+    title: Runner scripts/run_chronos_3_provider.py (GREEN for runner tests)
+    owner: local-llm
+    status: EXECUTED
+    depends_on: [T-0601]
+    card: tasks/T-0603.md
+    evidence: "GREEN 2026-12-22: uv run pytest -q tests/scripts/test_run_chronos_3_provider.py exit 0, 17 passed, 0 repairs; test_hash unchanged; independent Judge not yet run"
+  - id: T-0604
+    title: Chronos3Provider (GREEN for provider tests)
+    owner: local-llm
+    status: EXECUTED
+    depends_on: [T-0601, T-0603]
+    card: tasks/T-0604.md
+    evidence: "GREEN 2026-12-22: uv run pytest -q tests/models/providers/test_chronos3_provider.py -k 'not registry' exit 0, 21 passed, 0 repairs; ruff check/format pass; test_hash unchanged; registry test left for T-0605; independent Judge not yet run"
+  - id: T-0605
+    title: Registry entry chronos-3-base
+    owner: local-llm
+    status: EXECUTED
+    depends_on: [T-0604]
+    card: tasks/T-0605.md
+    evidence: "GREEN 2026-12-22: uv run pytest -q tests/models/providers/test_chronos3_provider.py -k registry exit 0; full file 22 passed; related tests test_chronos_t5_runtime_certification.py + test_chronos_2_runtime_audit.py 15 passed; tests/runtime_validation not collectable (sklearn missing, pre-existing); independent Judge not yet run"
+  - id: T-0606
+    title: Resolve HF revision SHA and file hashes (reviewed network operation)
+    owner: claude
+    status: EXECUTED
+    depends_on: [T-0603]
+    evidence: "EXECUTED 2026-12-22 after huggingface.co allowed: revision b65dbfd2bd25406babf520e5da5a13a5e94beca2 (main, license apache-2.0); model.safetensors 946782092 bytes LFS sha256 ff8ec0605f8fa6114fa8b9a379a016babb547c7dada91c007ac9bea7643a8ccc; config.json 2223 bytes sha256 1ddbfda3e4cdd21e7c00868d15e23a2d4ae7ec2c6afef832cd487518b246322b. Weights not downloaded. Runner REVISION and provider REVISION pinned; runner EXPECTED_*_SHA256 left empty because the fixed runner tests use a fake snapshot. Earlier BLOCKED entry was 403 from proxy."
+  - id: T-0607
+    title: GPU runtime smoke on RTX 5070 Ti (peak VRAM, unload)
+    owner: human
+    status: PROPOSED
+    depends_on: [T-0602, T-0605, T-0606]
+  - id: T-0608
+    title: Independent review and ledger entry
+    owner: claude-reviewer
+    status: PROPOSED
+    depends_on: [T-0607]

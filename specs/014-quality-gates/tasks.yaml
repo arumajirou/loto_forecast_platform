@@ -1,0 +1,61 @@
+spec: 014-quality-gates
+tasks:
+  - id: T-1401
+    title: Failing tests for trace checker and ledger (RED) + CI static tests
+    owner: claude
+    status: EXECUTED
+    depends_on: []
+    paths: [tests/sdd/test_check_spec_trace.py, tests/sdd/test_ledger.py, tests/sdd/test_check_pip_audit_baseline.py, tests/sdd/test_ci_quality_gates.py]
+    test_hash:
+      tests/sdd/test_check_spec_trace.py: sha256:6b8070241d12e19b500645820e35400e31664798cb4cbd388edb770c0dc7e888
+      tests/sdd/test_ledger.py: sha256:d8a56e323bca39e9ba8542448b2eec3848659a47ba671ac648fddb4062307ff2
+      tests/sdd/test_check_pip_audit_baseline.py: sha256:32caa8c045c4f4784babe8e726a2d683f980cb33c1f6c321f1fd5cf343e4a50a
+      tests/sdd/test_ci_quality_gates.py: sha256:10d184ab67fec55e7d98a7ca51ddb25b0a392c3eff7069da853fcbd7d2ad55df
+    evidence: "RED 2026-12-21; scratch reference impl passed tests/sdd 64/64, discarded"
+  - id: T-1402
+    title: "G-1 CI gates: secret scan, pip-audit baseline, scoped mypy"
+    owner: claude
+    status: EXECUTED
+    depends_on: []
+    paths: [.github/workflows/ci.yml, .secrets.baseline, .github/pip-audit-baseline.txt, .github/check_pip_audit_baseline.py, .github/mypy-scope.txt]
+    evidence: "local simulation 2026-12-21: secret scan 0 new (planted fake caught), pip-audit known=171 new=0, mypy clean; CI run pending (Actions state unverified)"
+  - id: T-1403
+    title: scripts/sdd/check_spec_trace.py (GREEN for trace tests)
+    owner: local-llm
+    status: EXECUTED
+    depends_on: [T-1401]
+    card: tasks/T-1403.md
+    evidence: "GREEN 2026-12-22: uv run pytest -q tests/sdd/test_check_spec_trace.py exit 0, 9 passed, 0 repairs; ruff check/format and mypy pass; test_hash unchanged; implemented by Claude, not the local LLM; independent Judge not yet run"
+  - id: T-1404
+    title: scripts/sdd/ledger.py (GREEN for ledger tests)
+    owner: local-llm
+    status: EXECUTED
+    depends_on: [T-1401]
+    card: tasks/T-1404.md
+    evidence: "GREEN 2026-12-22: uv run pytest -q tests/sdd/test_ledger.py exit 0, 46 passed, 0 repairs; ruff check/format and mypy pass; test_hash unchanged; implemented by Claude, not the local LLM; independent Judge not yet run"
+  - id: T-1405
+    title: Wire trace checker into CI for specs/006 and 014; add scripts/sdd to mypy scope
+    owner: local-llm
+    status: PROPOSED
+    depends_on: [T-1403, T-1404, T-1408]
+    card: tasks/T-1405.md
+  - id: T-1406
+    title: Judge-separation rule in skills and implementation plan
+    owner: claude
+    status: EXECUTED
+    depends_on: []
+    paths: [.claude/skills/forecast-sdd-orchestrator/SKILL.md]
+  - id: T-1407
+    title: Independent review and ledger entry
+    owner: claude-reviewer
+    status: PROPOSED
+    depends_on: [T-1405]
+  - id: T-1408
+    title: Failing tests for the CI trace gate (RED)
+    owner: claude
+    status: EXECUTED
+    depends_on: []
+    paths: [tests/sdd/test_ci_trace_gate.py]
+    test_hash:
+      tests/sdd/test_ci_trace_gate.py: sha256:8e788e44ab821d73caf8d04152d3af7d529ad81861ea6283ed3679d274855449
+    evidence: "RED 2026-12-22: 3 failed; scratch reference change passed 3/3, discarded"

@@ -1,0 +1,20 @@
+req_id,test,task
+REQ-001,manual run evidence,T-1502
+REQ-002,test_run_target_limits_mutation_to_the_target,T-1501
+REQ-002,manual run evidence,T-1502
+REQ-003,ledger validate,T-1502
+REQ-004,ci.yml review,T-1502
+REQ-005,review checklist,T-1502
+REQ-006,test_parse_scope_reads_module_and_tests,T-1501
+REQ-006,test_parse_scope_rejects_bad_lines,T-1501
+REQ-006,test_repository_scope_lists_existing_files,T-1501
+REQ-007,test_summarize_counts_and_score,T-1501
+REQ-007,test_summarize_rejects_a_run_without_mutants,T-1501
+REQ-008,test_run_target_uses_a_temporary_copy,T-1501
+REQ-008,test_run_target_commands_are_pinned,T-1501
+REQ-008,test_run_target_fails_on_nonzero_exit,T-1501
+REQ-009,test_main_prints_one_json_line_per_module,T-1501
+REQ-009,test_main_reports_failure,T-1501
+REQ-009,test_main_rejects_more_than_eight_children,T-1501
+REQ-010,test_report_template_has_mutation_table,T-1503
+REQ-010,test_report_template_keeps_existing_sections,T-1503

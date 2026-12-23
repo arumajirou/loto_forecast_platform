@@ -1,0 +1,5 @@
+# Paths checked by the scoped mypy CI step (spec 014, G-1). One path per line.
+# Add each new program-005 module here when it lands. Every listed path must exist.
+.github/check_pip_audit_baseline.py
+scripts/sdd/check_spec_trace.py
+scripts/sdd/ledger.py
