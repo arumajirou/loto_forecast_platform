@@ -36,9 +36,9 @@
 | 6ゲーム geometry | **VERIFIED** | positions・値域・select/digits契約 | 全モデル×全ゲーム完走ではない |
 | Broad v1 | **VERIFIED / FROZEN** | **174 canonical identities** | upstream実モデル総数ではない |
 | Probabilistic v1 | **VERIFIED / PARTIALLY_VERIFIED** | effective catalog **76** | Broad plannerへ自動結合されない |
-| Combined accounting | **250 identities** | 174 + 76、6ゲーム換算1,500 cells | current単一campaignが1,500行を生成する意味ではない |
-| Broad campaign planner | **VERIFIED CONTRACT** | `174 × 6 = 1,044` units | probabilistic 76を含まない |
-| Expanded v2 | **PHASE 4A CANDIDATE / SOURCE-BACKED** | AutoGluon 37 + GluonTS 9 + skforecast 27を含むderived total **244** | 244全件runtime-certified、最終inventory freezeではない |
+| Combined accounting | **250 identities** | 174 + 76、6ゲーム換算1,500 cells | 現在の `loto3 campaign --plan-only` は 1,500 pairs を出力する |
+| Broad campaign planner | **VERIFIED** | `250 × 6 = 1,500` model-game pairs（174 Broad + 76 probabilistic） | 1,500 pairs全件の実行・検証を意味しない |
+| Expanded v2 | **SOURCE-BACKED / NOT FROZEN** | AutoGluon 37 + GluonTS 9 + skforecast 27を含むderived total **244**（skforecast Phase 4Aは #324 でmerge済み） | 244全件runtime-certified、最終inventory freezeではない |
 | scikit-learn dynamic | **VERIFIED / PARTIALLY_VERIFIED** | installed-version discovery / smoke / certify | 全estimator成功保証ではない |
 | StatsForecast | **VERIFIED / PARTIALLY_VERIFIED** | Broad 41 / shared 8 / development evidence | Holdout/Prospectiveではない |
 | NeuralForecast fixed | **VERIFIED / PARTIALLY_VERIFIED** | Broad 37 / shared subset 17 | 37全件OOF完了ではない |
@@ -101,10 +101,10 @@
 | Library | Broad v1 | Expanded v2 candidate | Other denominator | Current gate |
 |---|---:|---:|---|---|
 | AutoGluon | 1 | **37** | 29 base + 8 unique ensembles | merged |
-| Darts | 1 | **1** | **58 public forecasting exports** | #286 / TAJ-27 open |
+| Darts | 1 | **1** | **58 public forecasting exports** | #286 closed; 55 source identities exist as an overlay (`expanded_inventory_v2.py`, PR #470) but are not in `expanded_inventory_counts()` |
 | GluonTS | 1 | **9** | **9 estimator algorithms**, 2 isolated lanes = **18 lifecycle cells** | #323 merged; runtime gate separate |
-| ReservoirPy | 1 | **1** | final distinct count未freeze | #294 open |
-| sktime | 1 | **1** | **141 discovered/importable** | #289 / TAJ-32 Phase 4B open |
+| ReservoirPy | 1 | **1** | final distinct count未freeze | #294 closed; no distinct count frozen |
+| sktime | 1 | **1** | **141 discovered/importable** | #289 closed; Phase 4B has no open issue |
 | skforecast | 1 | **27** | **27 reviewed source-backed identities** | PR #324 Phase 4A; formal repository runtime certificationは別 |
 
 ### 2.3 current candidate total
@@ -113,10 +113,10 @@
 Broad v1                                      = 174
 Probabilistic effective v1                    = 76
 Combined Broad + Probabilistic accounting     = 250
-Current Broad campaign planner                = 174 × 6 = 1,044
+Current campaign planner (`--plan-only`)      = 250 × 6 = 1,500
 Combined accounting × six games               = 250 × 6 = 1,500
 Expanded v2 current main after GluonTS         = 218
-Expanded v2 with skforecast Phase 4A candidate = 244
+Expanded v2 with skforecast Phase 4A (merged #324)  = 244
 ```
 
 ```text
@@ -253,8 +253,8 @@ Darts Broad v1は1 umbrellaですが、58 public forecasting exportsをPhase 2 i
 | #315 | `770d5b97...` | GluonTS count clarity |
 | #316 | `eb988d29...` | umbrella count boundary clarification |
 | #323 | `45bcf60f...` | GluonTS 9 Expanded identities merged |
-| #324 | open | skforecast 27 Phase 4A candidate; CI gate pending |
-| #309 | Draft | GluonTS P6/P7 runtime repair exact-head evidence |
+| #324 | merged | skforecast 27 Phase 4A identities |
+| #309 | merged | GluonTS P6/P7 CPU runtime certification repair |
 
 ---
 
@@ -287,17 +287,23 @@ Holdout=CLOSED. Prospective=CLOSED. Automatic promotion/retraining/registry writ
 ```bash
 uv run loto3 games
 uv run loto3 catalog --counts
-uv run loto models list
+uv run loto models list   # `loto3 models` does not exist
 
-# Broad-only plan: 174 × 6 = 1,044
+# Plan: 250 × 6 = 1,500 model-game pairs
 uv run loto3 campaign --output unused --plan-only
 
-# Expanded v2 Phase 4A candidate must report 244
+# Expanded v2 must report 244
 uv run python -c 'from loto.models.implementation_catalog import expanded_inventory_counts; print(expanded_inventory_counts())'
 
 # sktime P1
 ROOT="$PWD" SKTIME_NO_PAUSE=1 bash scripts/run_sktime_p1_matrix_certification.sh
 ```
+
+---
+
+> **計画器の件数:** `loto3 campaign --plan-only` は 1,500 pairs を出力します。内訳は Broad 1,044（174 × 6）と probabilistic 456（76 × 6）です。
+
+> **Darts overlay（未接続）:** `src/loto/models/expanded_inventory_v2.py`（PR #470）は Darts 0.46.1 の 55 source identities を重ねますが、`implementation_catalog.expanded_inventory_counts()` には接続していません。上の 244 にはこの overlay を含みません。
 
 ---
 
