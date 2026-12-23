@@ -298,7 +298,7 @@ def expanded_inventory_counts() -> dict[str, Any]:
         "expanded_v2": len(expanded),
         "delta_vs_broad_v1": len(expanded) - len(broad_v1),
         "autogluon_broad_v1_umbrella_count": sum(
-            entry.model_id == AUTOGLUON_BROAD_V1_ID for entry in broad_v1
+            entry.model_id == AUTOGLOUON_BROAD_V1_ID for entry in broad_v1
         ),
         "autogluon_source_models": sum(
             row.source_kind == "autogluon_source_model" for row in autogluon
