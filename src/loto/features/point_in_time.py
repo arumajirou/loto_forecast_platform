@@ -54,7 +54,8 @@ def _aware_utc(series: pd.Series) -> pd.Series:
         except (ValueError, TypeError, OverflowError):
             return None
 
-    return pd.to_datetime(series.map(convert), utc=True, errors="coerce")
+    # pandas 3 infers a unit per column; merge_asof needs one shared unit.
+    return pd.to_datetime(series.map(convert), utc=True, errors="coerce").dt.as_unit("ns")
 
 
 def lottery_point_in_time_join(

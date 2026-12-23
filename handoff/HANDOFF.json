@@ -1,0 +1,4978 @@
+{
+  "canonical_inventory": {
+    "broad_v1": 174,
+    "canonical_identity_candidates": 306,
+    "execution_surfaces": 55,
+    "expanded_v2": 244,
+    "source_environments": 29
+  },
+  "completed_phases": {
+    "phase0": "VERIFIED",
+    "phase1": "VERIFIED",
+    "phase1b": "VERIFIED",
+    "phase2": "VERIFIED",
+    "phase3": "PARTIALLY_VERIFIED",
+    "phase3b": "VERIFIED",
+    "phase3c": "VERIFIED",
+    "phase3d": "VERIFIED",
+    "phase4a": "VERIFIED",
+    "phase4b": "VERIFIED",
+    "phase4c": "VERIFIED",
+    "phase4d": "VERIFIED",
+    "phase4e": "VERIFIED",
+    "phase4f": "VERIFIED",
+    "phase4g": "VERIFIED",
+    "phase4h": "VERIFIED",
+    "phase5": "VERIFIED",
+    "phase5a": "VERIFIED",
+    "phase5b": "VERIFIED"
+  },
+  "current_phase": "phase5_verified_phase6_next",
+  "estimated_progress_percent": 48,
+  "handoff_run_id": "20260826-153243",
+  "next_phases": [
+    "phase3b_venv_identity_correction",
+    "phase4_model_load_inference_smoke",
+    "phase5_argument_effectiveness",
+    "phase6_all_model_all_game_evaluation",
+    "phase7_runtime_migration_and_repairs",
+    "phase8_documentation_and_final_evidence"
+  ],
+  "overall_status": "PARTIALLY_VERIFIED",
+  "phase2": {
+    "cpu_import_pass": 4,
+    "cuda_kernel_pass": 6,
+    "directly_mapped_environments": 10,
+    "extra_cuda_pass": 24,
+    "extra_runtime_count": 30,
+    "framework_import_failures": 2,
+    "no_host_runtime": 19,
+    "runtime_path_candidates": 40
+  },
+  "phase3": {
+    "known_problem": "interpreter realpath was used as runtime identity; separate venvs may collapse when sharing the same uv-managed base interpreter",
+    "status": "PARTIALLY_VERIFIED"
+  },
+  "phase3b": {
+    "distinct_sys_prefix_count": 20,
+    "environment_mapping_counts": {
+      "DIRECT_PROJECT_RUNTIME": 10,
+      "EXISTING_VENV_CANDIDATE": 7,
+      "MULTIPLE_VENV_CANDIDATES": 2,
+      "UNRESOLVED_NO_RUNTIME": 10
+    },
+    "multiple_candidate_environment_count": 2,
+    "runtime_identity_method": "sys.prefix",
+    "status": "VERIFIED",
+    "unresolved_environment_count": 10,
+    "virtual_environment_count": 20
+  },
+  "phase3c": {
+    "classification_counts": {
+      "BROKEN_DECLARED_RUNTIME": 4,
+      "CANDIDATE_REQUIRES_SEPARATE_FORMAL_LANE": 7,
+      "REUSABLE_COMPATIBLE_VENV": 1
+    },
+    "dependencies_modified": false,
+    "dependency_compatibility_is_candidate_evidence_only": true,
+    "formal_runtime_certification": false,
+    "model_checkpoint_loaded": false,
+    "phase3b_runtime_identity_method": "sys.prefix",
+    "review_target_count": 12,
+    "reviewed_ambiguous_count": 2,
+    "reviewed_unresolved_count": 10,
+    "runtime_identity_count": 20,
+    "schema_version": 1,
+    "source_environment_count": 29,
+    "source_sha": "8af95b2be18280589cbbb13aa1fc32dfb793767c"
+  },
+  "phase3d": {
+    "cpu_legacy_count": 4,
+    "dependencies_modified": false,
+    "formal_runtime_certification": false,
+    "interpretation": "Phase 3D selects current runtime lanes and Phase 4 smoke eligibility only. It does not upgrade Python/Torch/CUDA or certify any model.",
+    "lane_counts": {
+      "CURRENT_CPU_LEGACY": 4,
+      "CURRENT_LEGACY_GPU_COMPAT": 1,
+      "CURRENT_MODERN_GPU_CANDIDATE": 2,
+      "EXISTING_VENV_FORMAL_COMPAT_REQUIRED": 7,
+      "NO_FORMAL_RUNTIME_READY": 3,
+      "REPAIR_DECLARED_RUNTIME": 4,
+      "REUSABLE_COMPATIBLE_VENV": 1,
+      "SEPARATE_FORMAL_LANE_REQUIRED": 7
+    },
+    "legacy_gpu_compat_count": 1,
+    "model_checkpoint_loaded": false,
+    "modern_gpu_candidate_count": 2,
+    "modern_target_not_migrated": true,
+    "phase3c_review_target_count": 12,
+    "phase4_blocked_count": 21,
+    "phase4_smoke_allowed_count": 8,
+    "schema_version": 1,
+    "source_environment_count": 29,
+    "source_sha": "8af95b2be18280589cbbb13aa1fc32dfb793767c"
+  },
+  "phase4a": {
+    "baseline_metrics": {
+      "fixed": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.0,
+        "horizon": 1,
+        "mae": 4.5,
+        "mse": 23.75,
+        "position_hit_at_plus_minus_1": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 4.873397172404482,
+        "tolerance": 1.0
+      },
+      "frequency": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 0.75,
+        "mse": 1.25,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.118033988749895,
+        "tolerance": 1.0
+      },
+      "last": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.75,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.6583123951777,
+        "tolerance": 1.0
+      },
+      "mean": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.5,
+        "horizon": 1,
+        "mae": 1.362204724409449,
+        "mse": 2.136369272738546,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 1.4616324000030056,
+        "tolerance": 1.0
+      },
+      "median": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.5,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.25,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 1.5,
+        "tolerance": 1.0
+      },
+      "random": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.25,
+        "horizon": 1,
+        "mae": 3.25,
+        "mse": 14.25,
+        "position_hit_at_plus_minus_1": [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 3.774917217635375,
+        "tolerance": 1.0
+      },
+      "seasonal_naive": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.75,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.6583123951777,
+        "tolerance": 1.0
+      }
+    },
+    "data": {
+      "derived_path": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase4a-darts-gpu-smoke-20260826-125942/smoke-input.csv",
+      "derived_sha256": "0ba9eac7c88670bbbc4cf0db65dc69eda5eb4b4cbcda2aedee32cd0bb0ea8489",
+      "draw_no_col": "draw_no",
+      "first_draw": 354,
+      "last_draw": 481,
+      "max_value": 20,
+      "min_value": 1,
+      "position_columns": [
+        "n1",
+        "n2",
+        "n3",
+        "n4"
+      ],
+      "rows": 128,
+      "source_path": "/mnt/e/env/ts/backups/loto-pre-consolidation-20260802-012717/loto_life_feature_pipeline/data/interim/bingo5_normalized.csv",
+      "source_sha256": "62a2c0984877c58593961052787469272e3f609e9c88472394cc0657c1248a9d"
+    },
+    "duration_seconds": 4.553276300430298,
+    "failure_class": null,
+    "formal_runtime_certification": true,
+    "gpu": {
+      "after": {
+        "returncode": 0,
+        "stderr": "",
+        "stdout": "0, NVIDIA GeForce RTX 5070 Ti, 595.84, 16303, 2, 15841, 0"
+      },
+      "baseline_used_mib": 2,
+      "before": {
+        "returncode": 0,
+        "stderr": "",
+        "stdout": "0, NVIDIA GeForce RTX 5070 Ti, 595.84, 16303, 2, 15841, 0"
+      },
+      "gpu_sample_count": 32,
+      "matched_gpu_pids": [
+        3585086
+      ],
+      "peak_matching_gpu_memory_mib": 352,
+      "provider_root_pid": 3585086
+    },
+    "lane": {
+      "candidate_probe_status": "PASS",
+      "candidate_python_version": "3.13.13",
+      "candidate_runtime": "/mnt/e/env/ts/loto_forecast_platform/environments/darts-torch/.venv",
+      "candidate_source": "DIRECT_PROJECT_RUNTIME",
+      "cuda_builds": "[\"13.0\"]",
+      "decision_reason": "Direct venv, declared dependencies compatible, CUDA kernel PASS, Torch 2.13 family.",
+      "declared_contract_compatible": "True",
+      "dependency_coverage": "1.0",
+      "environment": "environments/darts-torch",
+      "lane": "CURRENT_MODERN_GPU_CANDIDATE",
+      "mapping_status": "DIRECT_PROJECT_RUNTIME",
+      "missing_dependencies": "[]",
+      "phase2_statuses": "[\"CUDA_KERNEL_PASS\"]",
+      "phase3c_classification": "",
+      "phase4_priority": "10",
+      "phase4_smoke_allowed": "True",
+      "python_compatible": "True",
+      "torch_versions": "[\"2.13.0+cu130\"]",
+      "version_incompatible": "[]"
+    },
+    "metrics": {
+      "all_position_hit_at_plus_minus_1": 0.0,
+      "hit_at_plus_minus_1": 0.5,
+      "horizon": 1,
+      "mae": 0.9980701226963098,
+      "mse": 1.332679791472944,
+      "position_hit_at_plus_minus_1": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "positions": 4,
+      "rmse": 1.1544175117664077,
+      "tolerance": 1.0
+    },
+    "model_public_name": "DLinearModel",
+    "provider": "/mnt/e/env/ts/worktrees/loto-runtime-audit-20260826-121248/scripts/run_darts_provider.py",
+    "response_status": "SUCCEEDED",
+    "run_id": "20260826-125942",
+    "runtime": "/mnt/e/env/ts/loto_forecast_platform/environments/darts-torch/.venv/bin/python",
+    "schema_version": 1,
+    "scope": "Darts torch real-data GPU smoke",
+    "source_sha": "8af95b2be18280589cbbb13aa1fc32dfb793767c",
+    "status": "VERIFIED",
+    "torch": {
+      "arch_list": [
+        "sm_75",
+        "sm_80",
+        "sm_86",
+        "sm_90",
+        "sm_100",
+        "sm_120"
+      ],
+      "compute_capability": [
+        12,
+        0
+      ],
+      "cuda_available": true,
+      "cuda_build": "13.0",
+      "cuda_matmul_finite": true,
+      "cuda_tensor_device": "cuda:0",
+      "device_count": 1,
+      "device_name": "NVIDIA GeForce RTX 5070 Ti",
+      "torch_version": "2.13.0+cu130"
+    },
+    "validation": {
+      "checks": {
+        "baselines_complete": true,
+        "gpu_pid_observed": true,
+        "gpu_vram_observed": true,
+        "metrics_complete": true,
+        "prediction_finite": true,
+        "prediction_shape": true,
+        "process_exit_zero": true,
+        "requested_device_cuda": true,
+        "response_succeeded": true,
+        "save_reload_certified": true
+      },
+      "status": "VERIFIED"
+    }
+  },
+  "phase4b": {
+    "campaign_returncode": 0,
+    "campaign_status": "VERIFIED",
+    "dataset_policy": {
+      "accuracy_ranking": false,
+      "kind": "deterministic_p6_certification_fixture",
+      "phase6_metrics_pending": [
+        "Hit@±1",
+        "MAE",
+        "MSE",
+        "RMSE",
+        "position_Hit@±1",
+        "all_position_Hit@±1"
+      ],
+      "real_lottery_data": false
+    },
+    "device_policy": {
+      "cpu_fallback": false,
+      "gpu_execution_claimed": false,
+      "provider_cuda_visible_devices": "hidden by p6_campaign.invoke_p6_provider",
+      "reason": "GPU was not requested; CPU is the formal P6 contract",
+      "requested_by_repository_p6": "cpu"
+    },
+    "environment": "environments/gluonts-latest",
+    "local_artifact_root": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase4b-gluonts-latest-smoke-20260826-132238",
+    "model_count": 9,
+    "phase": "PHASE4B_GLUONTS_LATEST_P6_LIFECYCLE",
+    "phase3d_ready_row": {
+      "candidate_probe_status": "PASS",
+      "candidate_python_version": "3.13.13",
+      "candidate_runtime": "/mnt/e/env/ts/loto_forecast_platform/environments/gluonts-latest/.venv",
+      "candidate_source": "DIRECT_PROJECT_RUNTIME",
+      "cuda_builds": "[\"13.0\"]",
+      "decision_reason": "Direct venv, declared dependencies compatible, CUDA kernel PASS, Torch 2.13 family.",
+      "declared_contract_compatible": "True",
+      "dependency_coverage": "1.0",
+      "environment": "environments/gluonts-latest",
+      "lane": "CURRENT_MODERN_GPU_CANDIDATE",
+      "mapping_status": "DIRECT_PROJECT_RUNTIME",
+      "missing_dependencies": "[]",
+      "phase2_statuses": "[\"CUDA_KERNEL_PASS\"]",
+      "phase3c_classification": "",
+      "phase4_priority": "10",
+      "phase4_smoke_allowed": "True",
+      "python_compatible": "True",
+      "torch_versions": "[\"2.13.0+cu130\"]",
+      "version_incompatible": "[]"
+    },
+    "phase4a_status": "VERIFIED",
+    "provider_registry_sha256": "3c3237bf56dde03b9c663efbec791f38ae38874d7bbd1461f48b383e2306029d",
+    "run_id": "20260826-132238",
+    "runtime": {
+      "arch_list": [
+        "sm_75",
+        "sm_80",
+        "sm_86",
+        "sm_90",
+        "sm_100",
+        "sm_120"
+      ],
+      "compute_capability_outside_provider": [
+        12,
+        0
+      ],
+      "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/gluonts-latest/.venv/bin/python",
+      "gluonts": "0.17.0",
+      "lightning": "2.6.5",
+      "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/gluonts-latest/.venv",
+      "python": "3.13.13",
+      "pytorch_lightning": "2.6.5",
+      "torch": "2.13.0",
+      "torch_cuda_available_outside_provider": true,
+      "torch_cuda_build": "13.0",
+      "torch_device_count_outside_provider": 1,
+      "torch_device_name_outside_provider": "NVIDIA GeForce RTX 5070 Ti"
+    },
+    "runtime_path": "/mnt/e/env/ts/loto_forecast_platform/environments/gluonts-latest/.venv/bin/python",
+    "schema_version": 1,
+    "source_sha": "8af95b2be18280589cbbb13aa1fc32dfb793767c",
+    "status": "VERIFIED",
+    "validation": {
+      "checks": {
+        "all_critical_checks_pass": true,
+        "all_model_statuses_verified": true,
+        "campaign_returncode_zero": true,
+        "campaign_status_verified": true,
+        "fit_reload_present_all": true,
+        "fit_required_checks_pass_all": true,
+        "nine_models_present": true,
+        "provider_cpu_device_pass_all": true,
+        "reload_required_checks_pass_all": true,
+        "separate_process_reload_all": true
+      },
+      "models": [
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3628950,
+          "model_class": "DeepNPTSEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3629064,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3629135,
+          "model_class": "DeepAREstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3629234,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3629309,
+          "model_class": "TiDEEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3629413,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3629592,
+          "model_class": "SimpleFeedForwardEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3629648,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3629766,
+          "model_class": "TemporalFusionTransformerEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3629822,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3629937,
+          "model_class": "WaveNetEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3630021,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3630114,
+          "model_class": "DLinearEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3630196,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3630278,
+          "model_class": "PatchTSTEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3630385,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3630479,
+          "model_class": "LagTSTEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3630556,
+          "status": "VERIFIED"
+        }
+      ]
+    }
+  },
+  "phase4c": {
+    "dataset_policy": {
+      "accuracy_ranking": false,
+      "kind": "deterministic_p6_certification_fixture",
+      "phase6_metrics_pending": [
+        "Hit@±1",
+        "MAE",
+        "MSE",
+        "RMSE",
+        "position_Hit@±1",
+        "all_position_Hit@±1"
+      ]
+    },
+    "device_policy": {
+      "cpu_fallback": false,
+      "gpu_execution_claimed": false,
+      "reason": "CPU is the formal repository P6 contract; CUDA visibility outside provider is provenance only",
+      "requested_by_repository_p6": "cpu"
+    },
+    "environment": "environments/gluonts-compat",
+    "expected_gluonts": "0.16.3",
+    "expected_torch_family": "2.9.1",
+    "phase": "PHASE4C_GLUONTS_COMPAT_P6_LIFECYCLE",
+    "published_from_existing_local_verified_run": true,
+    "run_id": "20260826-132838",
+    "runtime": {
+      "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/gluonts-compat/.venv/bin/python",
+      "gluonts": "0.16.3",
+      "lightning": "2.4.0",
+      "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/gluonts-compat/.venv",
+      "python": "3.13.13",
+      "pytorch_lightning": "2.4.0",
+      "torch": "2.9.1",
+      "torch_cuda_available_outside_provider": true,
+      "torch_cuda_build": "12.8",
+      "torch_device_count_outside_provider": 1
+    },
+    "schema_version": 1,
+    "status": "VERIFIED",
+    "validation": {
+      "checks": {
+        "all_critical_checks_pass": true,
+        "all_model_statuses_verified": true,
+        "campaign_returncode_zero": true,
+        "campaign_status_verified": true,
+        "device_cpu_contract_all": true,
+        "fit_checks_pass_all": true,
+        "fit_reload_present_all": true,
+        "model_order_exact": true,
+        "nine_models_present": true,
+        "reload_checks_pass_all": true,
+        "separate_process_reload_all": true
+      },
+      "models": [
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3640589,
+          "model_class": "DeepNPTSEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3640697,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3640748,
+          "model_class": "DeepAREstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3640842,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3640911,
+          "model_class": "TiDEEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3640996,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3641048,
+          "model_class": "SimpleFeedForwardEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3641137,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3641190,
+          "model_class": "TemporalFusionTransformerEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3641297,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3641351,
+          "model_class": "WaveNetEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3641463,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3641600,
+          "model_class": "DLinearEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3641687,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3641757,
+          "model_class": "PatchTSTEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3641828,
+          "status": "VERIFIED"
+        },
+        {
+          "errors": [],
+          "fit_checks": {
+            "artifact_integrity": "PASS",
+            "constructor": "PASS",
+            "dataset": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "fit": "PASS",
+            "import": "PASS",
+            "predict": "PASS",
+            "registry": "PASS",
+            "resource_policy": "PASS",
+            "serialize": "PASS",
+            "shape": "PASS",
+            "signature": "PASS",
+            "version": "PASS"
+          },
+          "fit_process_id": 3641911,
+          "model_class": "LagTSTEstimator",
+          "reload_checks": {
+            "artifact_integrity": "PASS",
+            "dataset": "PASS",
+            "deserialize": "PASS",
+            "device": "PASS",
+            "finite": "PASS",
+            "identity": "PASS",
+            "manifest": "PASS",
+            "predict": "PASS",
+            "process_restart": "PASS",
+            "registry": "PASS",
+            "shape": "PASS",
+            "version": "PASS"
+          },
+          "reload_process_id": 3641986,
+          "status": "VERIFIED"
+        }
+      ]
+    }
+  },
+  "phase4d": {
+    "accuracy_ranking": false,
+    "baseline_metrics": {
+      "fixed": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.0,
+        "horizon": 1,
+        "mae": 4.5,
+        "mse": 23.75,
+        "position_hit_at_plus_minus_1": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 4.873397172404482,
+        "tolerance": 1.0
+      },
+      "frequency": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 0.75,
+        "mse": 1.25,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.118033988749895,
+        "tolerance": 1.0
+      },
+      "last": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.75,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.6583123951777,
+        "tolerance": 1.0
+      },
+      "mean": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.5,
+        "horizon": 1,
+        "mae": 1.362204724409449,
+        "mse": 2.136369272738546,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 1.4616324000030056,
+        "tolerance": 1.0
+      },
+      "median": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.5,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.25,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 1.5,
+        "tolerance": 1.0
+      },
+      "random": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.25,
+        "horizon": 1,
+        "mae": 3.25,
+        "mse": 14.25,
+        "position_hit_at_plus_minus_1": [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 3.774917217635375,
+        "tolerance": 1.0
+      },
+      "seasonal_naive": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.75,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.6583123951777,
+        "tolerance": 1.0
+      }
+    },
+    "data": {
+      "comparison_basis": "same verified source/schema/window rule as Phase 4A",
+      "derived_path": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase4d-darts-notorch-smoke-20260826-134158/smoke-input.csv",
+      "derived_sha256": "314f4a5c6dd8897cc242fd4c9a864c9a8470fad630bb0caf15cd5e329ea24e10",
+      "draw_no_col": "draw_no",
+      "first_draw": 354,
+      "last_draw": 481,
+      "max_value": 20,
+      "min_value": 1,
+      "phase4a_row_count_match": true,
+      "position_columns": [
+        "n1",
+        "n2",
+        "n3",
+        "n4"
+      ],
+      "rows": 128,
+      "source_path": "/mnt/e/env/ts/backups/loto-pre-consolidation-20260802-012717/loto_life_feature_pipeline/data/interim/bingo5_normalized.csv",
+      "source_sha256": "62a2c0984877c58593961052787469272e3f609e9c88472394cc0657c1248a9d"
+    },
+    "device_policy": {
+      "cpu_fallback": false,
+      "cuda_visible_devices_for_provider": "",
+      "gpu_execution_claimed": false,
+      "requested_device": "cpu",
+      "runtime": "notorch"
+    },
+    "discovery_row": {
+      "backtest_signature": "(self, series: Union[ForwardRef('TimeSeries'), collections.abc.Sequence['TimeSeries']], past_covariates: Union[ForwardRef('TimeSeries'), collections.abc.Sequence['TimeSeries'], NoneType] = None, future_covariates: Union[ForwardRef('TimeSeries'), collections.abc.Sequence['TimeSeries'], NoneType] = None, historical_forecasts: darts.timeseries.TimeSeries | collections.abc.Sequence[darts.timeseries.TimeSeries] | collections.abc.Sequence[collections.abc.Sequence[darts.timeseries.TimeSeries]] | None = None, forecast_horizon: int = 1, num_samples: int = 1, train_length: int | None = None, val_length: int = 0, start: Union[pandas.Timestamp, int, float, Literal['end'], NoneType] = None, start_format: Literal['position', 'value'] = 'value', stride: int = 1, retrain: bool | int | collections.abc.Callable[..., bool] = True, apply_globally: bool = False, overlap_end: bool = False, last_points_only: bool = False, metric: collections.abc.Callable[..., float | list[float] | numpy.ndarray | list[numpy.ndarray]] | list[collections.abc.Callable[..., float | list[float] | numpy.ndarray | list[numpy.ndarray]]] = <function mape at 0x706458219260>, reduction: collections.abc.Callable[..., float] | None = <function nanmean at 0x70652afe6eb0>, verbose: bool = False, show_warnings: bool = True, predict_likelihood_parameters: bool = False, enable_optimization: bool = True, data_transformers: dict[str, darts.dataprocessing.transformers.base_data_transformer.BaseDataTransformer | darts.dataprocessing.pipeline.Pipeline] | None = None, metric_kwargs: dict[str, typing.Any] | list[dict[str, typing.Any]] | None = None, fit_kwargs: dict[str, typing.Any] | None = None, predict_kwargs: dict[str, typing.Any] | None = None, sample_weight: Union[ForwardRef('TimeSeries'), collections.abc.Sequence['TimeSeries'], str, NoneType] = None, random_state: int | None = None) -> float | numpy.ndarray | list[float] | list[numpy.ndarray]",
+      "class_name": "NaiveDrift",
+      "constructor_signature": "(*args, **kwargs)",
+      "declares_supports_future_covariates": true,
+      "declares_supports_likelihood_parameter_prediction": true,
+      "declares_supports_multivariate": true,
+      "declares_supports_past_covariates": true,
+      "declares_supports_probabilistic_prediction": true,
+      "declares_supports_sample_weight": true,
+      "declares_supports_static_covariates": true,
+      "fit_signature": "(self, series: darts.timeseries.TimeSeries, verbose: bool | None = None)",
+      "historical_forecasts_signature": "(self, series: Union[ForwardRef('TimeSeries'), collections.abc.Sequence['TimeSeries']], past_covariates: Union[ForwardRef('TimeSeries'), collections.abc.Sequence['TimeSeries'], NoneType] = None, future_covariates: Union[ForwardRef('TimeSeries'), collections.abc.Sequence['TimeSeries'], NoneType] = None, forecast_horizon: int = 1, num_samples: int = 1, train_length: int | None = None, val_length: int = 0, start: Union[pandas.Timestamp, int, float, Literal['end'], NoneType] = None, start_format: Literal['position', 'value'] = 'value', stride: int = 1, retrain: bool | int | collections.abc.Callable[..., bool] = True, apply_globally: bool = False, overlap_end: bool = False, last_points_only: bool = True, verbose: bool = False, show_warnings: bool = True, predict_likelihood_parameters: bool = False, enable_optimization: bool = True, data_transformers: dict[str, darts.dataprocessing.transformers.base_data_transformer.BaseDataTransformer | darts.dataprocessing.pipeline.Pipeline] | None = None, fit_kwargs: dict[str, typing.Any] | None = None, predict_kwargs: dict[str, typing.Any] | None = None, sample_weight: Union[ForwardRef('TimeSeries'), collections.abc.Sequence['TimeSeries'], str, NoneType] = None, random_state: int | None = None) -> darts.timeseries.TimeSeries | list[darts.timeseries.TimeSeries] | list[list[darts.timeseries.TimeSeries]]",
+      "is_abstract": false,
+      "is_alias": false,
+      "is_class": true,
+      "load_signature": "(path: str | os.PathLike | typing.BinaryIO) -> 'ForecastingModel'",
+      "module": "darts.models.forecasting.baselines",
+      "predict_signature": "(self, n: int, num_samples: int = 1, verbose: bool | None = None, show_warnings: bool = True, random_state: int | None = None)",
+      "public_name": "NaiveDrift",
+      "residuals_signature": "(self, series: Union[ForwardRef('TimeSeries'), collections.abc.Sequence['TimeSeries']], past_covariates: Union[ForwardRef('TimeSeries'), collections.abc.Sequence['TimeSeries'], NoneType] = None, future_covariates: Union[ForwardRef('TimeSeries'), collections.abc.Sequence['TimeSeries'], NoneType] = None, historical_forecasts: darts.timeseries.TimeSeries | collections.abc.Sequence[darts.timeseries.TimeSeries] | collections.abc.Sequence[collections.abc.Sequence[darts.timeseries.TimeSeries]] | None = None, forecast_horizon: int = 1, num_samples: int = 1, train_length: int | None = None, val_length: int = 0, start: Union[pandas.Timestamp, int, float, Literal['end'], NoneType] = None, start_format: Literal['position', 'value'] = 'value', stride: int = 1, retrain: bool | int | collections.abc.Callable[..., bool] = True, apply_globally: bool = False, overlap_end: bool = False, last_points_only: bool = True, metric: collections.abc.Callable[..., float | list[float] | numpy.ndarray | list[numpy.ndarray]] = <function err at 0x7064584af600>, verbose: bool = False, show_warnings: bool = True, predict_likelihood_parameters: bool = False, enable_optimization: bool = True, data_transformers: dict[str, darts.dataprocessing.transformers.base_data_transformer.BaseDataTransformer | darts.dataprocessing.pipeline.Pipeline] | None = None, metric_kwargs: dict[str, typing.Any] | None = None, fit_kwargs: dict[str, typing.Any] | None = None, predict_kwargs: dict[str, typing.Any] | None = None, sample_weight: Union[ForwardRef('TimeSeries'), collections.abc.Sequence['TimeSeries'], str, NoneType] = None, values_only: bool = False, random_state: int | None = None) -> darts.timeseries.TimeSeries | list[darts.timeseries.TimeSeries] | list[list[darts.timeseries.TimeSeries]]",
+      "save_signature": "(self, path: str | os.PathLike | typing.BinaryIO | None = None, clean: bool = False, **pkl_kwargs) -> None",
+      "status": "IMPORTED"
+    },
+    "environment": "environments/darts-notorch",
+    "environment_contract": {
+      "dependencies_modified": false,
+      "lock_status_path": "/mnt/e/env/ts/worktrees/loto-runtime-audit-20260826-121248/environments/darts-notorch/LOCK_STATUS.md",
+      "lock_status_sha256": "698c4f2ae141002248d37ee050176cccd138f0adeb209fe8b6dc0429d2025793",
+      "lock_status_text": "# Lock status\n\n`EXECUTION_PENDING / PACKAGE_REGISTRY_BLOCKED`\n\nGenerate `uv.lock` only in an environment that can resolve `darts[notorch]==0.46.1`.\nDo not fabricate or copy a lockfile from another extra.\n",
+      "lockfile_modified": false,
+      "pyproject_path": "/mnt/e/env/ts/worktrees/loto-runtime-audit-20260826-121248/environments/darts-notorch/pyproject.toml",
+      "pyproject_sha256": "92cdf27025590a97340fdb336bf74ccfb84f248d9b60c0676d60c33f3d413c93",
+      "uv_lock_exists": false
+    },
+    "execution": {
+      "cuda_visible_devices_for_provider": "",
+      "duration_seconds": 0.46479034423828125,
+      "gpu_sample_count": 5,
+      "matched_gpu_pids": [],
+      "provider_root_pid": 3666891,
+      "returncode": 0
+    },
+    "failure_class": null,
+    "formal_runtime_certification": true,
+    "lane": {
+      "candidate_probe_status": "PASS",
+      "candidate_python_version": "3.13.13",
+      "candidate_runtime": "/mnt/e/env/ts/loto_forecast_platform/environments/darts-notorch/.venv",
+      "candidate_source": "DIRECT_PROJECT_RUNTIME",
+      "cuda_builds": "[]",
+      "decision_reason": "Direct venv, declared dependencies compatible, CPU import verified.",
+      "declared_contract_compatible": "True",
+      "dependency_coverage": "1.0",
+      "environment": "environments/darts-notorch",
+      "lane": "CURRENT_CPU_LEGACY",
+      "mapping_status": "DIRECT_PROJECT_RUNTIME",
+      "missing_dependencies": "[]",
+      "phase2_statuses": "[\"IMPORT_VERIFIED_CPU\"]",
+      "phase3c_classification": "",
+      "phase4_priority": "30",
+      "phase4_smoke_allowed": "True",
+      "python_compatible": "True",
+      "torch_versions": "[]",
+      "version_incompatible": "[]"
+    },
+    "metrics": {
+      "all_position_hit_at_plus_minus_1": 0.0,
+      "hit_at_plus_minus_1": 0.25,
+      "horizon": 1,
+      "mae": 1.2619047619047619,
+      "mse": 2.762125220458554,
+      "position_hit_at_plus_minus_1": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "positions": 4,
+      "rmse": 1.6619642656984397,
+      "tolerance": 1.0
+    },
+    "model_public_name": "NaiveDrift",
+    "phase": "PHASE4D_DARTS_NOTORCH_CPU_LIFECYCLE",
+    "response_status": "SUCCEEDED",
+    "run_id": "20260826-134158",
+    "runtime_probe": {
+      "darts": "0.46.1",
+      "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/darts-notorch/.venv/bin/python",
+      "numpy": "2.3.5",
+      "pandas": "3.0.5",
+      "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/darts-notorch/.venv",
+      "python": "3.13.13",
+      "torch_installed": false
+    },
+    "schema_version": 1,
+    "source_sha": "8af95b2be18280589cbbb13aa1fc32dfb793767c",
+    "status": "VERIFIED",
+    "validation": {
+      "checks": {
+        "all_critical_checks_pass": true,
+        "baselines_complete": true,
+        "metrics_complete": true,
+        "no_provider_gpu_pid_observed": true,
+        "prediction_finite": true,
+        "prediction_shape": true,
+        "process_exit_zero": true,
+        "provider_cuda_hidden": true,
+        "requested_device_cpu": true,
+        "requested_runtime_notorch": true,
+        "response_succeeded": true,
+        "save_reload_certified": true
+      },
+      "status": "VERIFIED"
+    }
+  },
+  "phase4e": {
+    "baseline_metrics": {
+      "fixed": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.0,
+        "horizon": 1,
+        "mae": 4.5,
+        "mse": 23.75,
+        "position_hit_at_plus_minus_1": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 4.873397172404482,
+        "tolerance": 1.0
+      },
+      "frequency": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 0.75,
+        "mse": 1.25,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.118033988749895,
+        "tolerance": 1.0
+      },
+      "last": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.75,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.6583123951777,
+        "tolerance": 1.0
+      },
+      "mean": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.5,
+        "horizon": 1,
+        "mae": 1.362204724409449,
+        "mse": 2.136369272738546,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 1.4616324000030056,
+        "tolerance": 1.0
+      },
+      "median": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.5,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.25,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 1.5,
+        "tolerance": 1.0
+      },
+      "random": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.25,
+        "horizon": 1,
+        "mae": 3.25,
+        "mse": 14.25,
+        "position_hit_at_plus_minus_1": [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 3.774917217635375,
+        "tolerance": 1.0
+      },
+      "seasonal_naive": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.75,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.6583123951777,
+        "tolerance": 1.0
+      }
+    },
+    "data": {
+      "cuda_visible_devices": "",
+      "derived_path": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase4e-sktime-classic-smoke-20260826-135004/smoke-input.csv",
+      "derived_sha256": "0ba9eac7c88670bbbc4cf0db65dc69eda5eb4b4cbcda2aedee32cd0bb0ea8489",
+      "draw_no_col": "draw_no",
+      "first_draw": 354,
+      "last_draw": 481,
+      "max_value": 20,
+      "min_value": 1,
+      "position_columns": [
+        "n1",
+        "n2",
+        "n3",
+        "n4"
+      ],
+      "process_id": 3683271,
+      "rows": 128,
+      "sktime": "1.0.1",
+      "source_path": "/mnt/e/env/ts/backups/loto-pre-consolidation-20260802-012717/loto_life_feature_pipeline/data/interim/bingo5_normalized.csv",
+      "source_sha256": "62a2c0984877c58593961052787469272e3f609e9c88472394cc0657c1248a9d"
+    },
+    "dataset_policy": {
+      "accuracy_ranking": false,
+      "kind": "exact_phase4a_verified_real_data_window",
+      "phase6_metrics_pending": [
+        "Hit@±1",
+        "MAE",
+        "MSE",
+        "RMSE",
+        "position_Hit@±1",
+        "all_position_Hit@±1"
+      ]
+    },
+    "dependencies_modified": false,
+    "device_policy": {
+      "cpu_fallback": false,
+      "cuda_visible_devices": "",
+      "gpu_execution_claimed": false,
+      "reason": "CPU is the intended Phase 4E classic-runtime contract",
+      "requested": "cpu"
+    },
+    "environment": "environments/sktime-classic-py312",
+    "environment_contract": {
+      "dependencies_modified": false,
+      "lockfile_modified": false,
+      "pyproject_path": "/mnt/e/env/ts/worktrees/loto-runtime-audit-20260826-121248/environments/sktime-classic-py312/pyproject.toml",
+      "pyproject_sha256": "4316e55e8bb7a91e46887a26bc54998ccd897f1f277310d8e27d21e16e6fa833",
+      "uv_lock_exists": false,
+      "uv_lock_sha256": null
+    },
+    "formal_runtime_certification": true,
+    "gpu": {
+      "fit_monitor": {
+        "duration_seconds": 0.8296442031860352,
+        "matched_gpu_pids": [],
+        "peak_matching_gpu_memory_mib": 0,
+        "returncode": 0,
+        "root_pid": 3683306
+      },
+      "matched_gpu_pids": [],
+      "reload_monitor": {
+        "duration_seconds": 0.743419885635376,
+        "matched_gpu_pids": [],
+        "peak_matching_gpu_memory_mib": 0,
+        "returncode": 0,
+        "root_pid": 3683359
+      }
+    },
+    "lane": {
+      "candidate_probe_status": "PASS",
+      "candidate_python_version": "3.12.13",
+      "candidate_runtime": "/mnt/e/env/ts/loto_forecast_platform/environments/sktime-classic-py312/.venv",
+      "candidate_source": "DIRECT_PROJECT_RUNTIME",
+      "cuda_builds": "[]",
+      "decision_reason": "Direct venv, declared dependencies compatible, CPU import verified.",
+      "declared_contract_compatible": "True",
+      "dependency_coverage": "1.0",
+      "environment": "environments/sktime-classic-py312",
+      "lane": "CURRENT_CPU_LEGACY",
+      "mapping_status": "DIRECT_PROJECT_RUNTIME",
+      "missing_dependencies": "[]",
+      "phase2_statuses": "[\"IMPORT_VERIFIED_CPU\"]",
+      "phase3c_classification": "",
+      "phase4_priority": "30",
+      "phase4_smoke_allowed": "True",
+      "python_compatible": "True",
+      "torch_versions": "[]",
+      "version_incompatible": "[]"
+    },
+    "lockfile_modified": false,
+    "metrics": {
+      "all_position_hit_at_plus_minus_1": 0.0,
+      "hit_at_plus_minus_1": 0.25,
+      "horizon": 1,
+      "mae": 1.2619047619047619,
+      "mse": 2.762125220458554,
+      "position_hit_at_plus_minus_1": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "positions": 4,
+      "rmse": 1.6619642656984397,
+      "tolerance": 1.0
+    },
+    "model": {
+      "public_name": "NaiveForecaster",
+      "separate_process_reload": true,
+      "serialization": "python-pickle",
+      "strategy": "drift"
+    },
+    "phase": "PHASE4E_SKTIME_CLASSIC_PY312_CPU_LIFECYCLE",
+    "run_id": "20260826-135004",
+    "runtime": {
+      "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/sktime-classic-py312/.venv/bin/python",
+      "naive_forecaster_class": "NaiveForecaster",
+      "naive_forecaster_module": "sktime.forecasting.naive._naive",
+      "numpy": "2.3.5",
+      "pandas": "2.3.3",
+      "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/sktime-classic-py312/.venv",
+      "python": "3.12.13",
+      "sktime": "1.0.1",
+      "statsmodels": "0.14.6",
+      "torch_installed": false
+    },
+    "schema_version": 1,
+    "scope": "sktime classic Python 3.12 CPU real-data lifecycle smoke",
+    "source_sha": "8af95b2be18280589cbbb13aa1fc32dfb793767c",
+    "status": "VERIFIED",
+    "validation": {
+      "baseline_metrics": {
+        "fixed": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.0,
+          "horizon": 1,
+          "mae": 4.5,
+          "mse": 23.75,
+          "position_hit_at_plus_minus_1": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "positions": 4,
+          "rmse": 4.873397172404482,
+          "tolerance": 1.0
+        },
+        "frequency": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.75,
+          "horizon": 1,
+          "mae": 0.75,
+          "mse": 1.25,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            1.0
+          ],
+          "positions": 4,
+          "rmse": 1.118033988749895,
+          "tolerance": 1.0
+        },
+        "last": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.75,
+          "horizon": 1,
+          "mae": 1.25,
+          "mse": 2.75,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            1.0
+          ],
+          "positions": 4,
+          "rmse": 1.6583123951777,
+          "tolerance": 1.0
+        },
+        "mean": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.5,
+          "horizon": 1,
+          "mae": 1.362204724409449,
+          "mse": 2.136369272738546,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          "positions": 4,
+          "rmse": 1.4616324000030056,
+          "tolerance": 1.0
+        },
+        "median": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.5,
+          "horizon": 1,
+          "mae": 1.25,
+          "mse": 2.25,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          "positions": 4,
+          "rmse": 1.5,
+          "tolerance": 1.0
+        },
+        "random": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.25,
+          "horizon": 1,
+          "mae": 3.25,
+          "mse": 14.25,
+          "position_hit_at_plus_minus_1": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "positions": 4,
+          "rmse": 3.774917217635375,
+          "tolerance": 1.0
+        },
+        "seasonal_naive": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.75,
+          "horizon": 1,
+          "mae": 1.25,
+          "mse": 2.75,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            1.0
+          ],
+          "positions": 4,
+          "rmse": 1.6583123951777,
+          "tolerance": 1.0
+        }
+      },
+      "checks": {
+        "all_critical_checks_pass": true,
+        "baselines_complete": true,
+        "cpu_env_fit": true,
+        "cpu_env_reload": true,
+        "fit_shape_finite_all": true,
+        "fit_status_verified": true,
+        "four_positions_fit": true,
+        "four_positions_reload": true,
+        "metrics_complete": true,
+        "model_identity_fit": true,
+        "no_gpu_pid_fit": true,
+        "no_gpu_pid_reload": true,
+        "prediction_equal_after_reload": true,
+        "reload_shape_finite_all": true,
+        "reload_status_verified": true,
+        "separate_process_reload": true,
+        "sktime_version_fit": true,
+        "sktime_version_reload": true,
+        "strategy_fit": true,
+        "torch_not_imported_fit": true,
+        "torch_not_imported_reload": true,
+        "training_holdout_ordered": true
+      },
+      "fit_predictions": [
+        [
+          5.015873015873016
+        ],
+        [
+          10.007936507936508
+        ],
+        [
+          12.0
+        ],
+        [
+          15.976190476190476
+        ]
+      ],
+      "fit_process_id": 3683306,
+      "metrics": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.25,
+        "horizon": 1,
+        "mae": 1.2619047619047619,
+        "mse": 2.762125220458554,
+        "position_hit_at_plus_minus_1": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.6619642656984397,
+        "tolerance": 1.0
+      },
+      "model_artifacts": [
+        {
+          "artifact_sha256": "49f9232b539815437d6214c24d86a17ece624ed6a467561d312b85a7cfc00b2a",
+          "model_class": "NaiveForecaster",
+          "native_save_available": true,
+          "position": "n1",
+          "strategy": "drift"
+        },
+        {
+          "artifact_sha256": "db2efca7c788389eaefa684b96fc7fbef52f89395a73542bacb4cae3669fc3de",
+          "model_class": "NaiveForecaster",
+          "native_save_available": true,
+          "position": "n2",
+          "strategy": "drift"
+        },
+        {
+          "artifact_sha256": "d4de591053af5fda74941c76ea6b35fcdfbb899caf6943e16e9232daaaa3253d",
+          "model_class": "NaiveForecaster",
+          "native_save_available": true,
+          "position": "n3",
+          "strategy": "drift"
+        },
+        {
+          "artifact_sha256": "15a36afbf2469cf85489ec9918a2cdf15bf5cda60f49d7367691771e5136b126",
+          "model_class": "NaiveForecaster",
+          "native_save_available": true,
+          "position": "n4",
+          "strategy": "drift"
+        }
+      ],
+      "reload_predictions": [
+        [
+          5.015873015873016
+        ],
+        [
+          10.007936507936508
+        ],
+        [
+          12.0
+        ],
+        [
+          15.976190476190476
+        ]
+      ],
+      "reload_process_id": 3683359
+    }
+  },
+  "phase4f": {
+    "baseline_metrics": {
+      "fixed": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.0,
+        "horizon": 1,
+        "mae": 4.5,
+        "mse": 23.75,
+        "position_hit_at_plus_minus_1": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 4.873397172404482,
+        "tolerance": 1.0
+      },
+      "frequency": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 0.75,
+        "mse": 1.25,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.118033988749895,
+        "tolerance": 1.0
+      },
+      "last": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.75,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.6583123951777,
+        "tolerance": 1.0
+      },
+      "mean": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.5,
+        "horizon": 1,
+        "mae": 1.362204724409449,
+        "mse": 2.136369272738546,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 1.4616324000030056,
+        "tolerance": 1.0
+      },
+      "median": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.5,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.25,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 1.5,
+        "tolerance": 1.0
+      },
+      "random": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.25,
+        "horizon": 1,
+        "mae": 3.25,
+        "mse": 14.25,
+        "position_hit_at_plus_minus_1": [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 3.774917217635375,
+        "tolerance": 1.0
+      },
+      "seasonal_naive": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.75,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.6583123951777,
+        "tolerance": 1.0
+      }
+    },
+    "data": {
+      "cuda_visible_devices": "",
+      "derived_path": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase4f-sktime-core-smoke-20260826-135959/smoke-input.csv",
+      "derived_sha256": "0ba9eac7c88670bbbc4cf0db65dc69eda5eb4b4cbcda2aedee32cd0bb0ea8489",
+      "draw_no_col": "draw_no",
+      "first_draw": 354,
+      "last_draw": 481,
+      "max_value": 20,
+      "min_value": 1,
+      "position_columns": [
+        "n1",
+        "n2",
+        "n3",
+        "n4"
+      ],
+      "process_id": 3703584,
+      "rows": 128,
+      "sktime": "1.0.1",
+      "source_path": "/mnt/e/env/ts/backups/loto-pre-consolidation-20260802-012717/loto_life_feature_pipeline/data/interim/bingo5_normalized.csv",
+      "source_sha256": "62a2c0984877c58593961052787469272e3f609e9c88472394cc0657c1248a9d"
+    },
+    "dataset_policy": {
+      "accuracy_ranking": false,
+      "kind": "exact_phase4a_verified_real_data_window",
+      "phase6_metrics_pending": [
+        "Hit@±1",
+        "MAE",
+        "MSE",
+        "RMSE",
+        "position_Hit@±1",
+        "all_position_Hit@±1"
+      ]
+    },
+    "dependencies_modified": false,
+    "device_policy": {
+      "cpu_fallback": false,
+      "cuda_visible_devices": "",
+      "gpu_execution_claimed": false,
+      "reason": "CPU is the intended Phase 4F core-runtime contract",
+      "requested": "cpu"
+    },
+    "environment": "environments/sktime-core-py313",
+    "environment_contract": {
+      "dependencies_modified": false,
+      "lockfile_modified": false,
+      "pyproject_path": "/mnt/e/env/ts/worktrees/loto-runtime-audit-20260826-121248/environments/sktime-core-py313/pyproject.toml",
+      "pyproject_sha256": "c8360f847dd449864f3f15ed1cf983b4b0f55089f51cf872c7fdf5132c88826a",
+      "uv_lock_exists": false,
+      "uv_lock_sha256": null
+    },
+    "formal_runtime_certification": true,
+    "gpu": {
+      "fit_monitor": {
+        "duration_seconds": 2.305734872817993,
+        "matched_gpu_pids": [],
+        "peak_matching_gpu_memory_mib": 0,
+        "returncode": 0,
+        "root_pid": 3703670
+      },
+      "matched_gpu_pids": [],
+      "reload_monitor": {
+        "duration_seconds": 2.4109227657318115,
+        "matched_gpu_pids": [],
+        "peak_matching_gpu_memory_mib": 0,
+        "returncode": 0,
+        "root_pid": 3703900
+      }
+    },
+    "lane": {
+      "candidate_probe_status": "PASS",
+      "candidate_python_version": "3.13.13",
+      "candidate_runtime": "/mnt/e/env/ts/loto_forecast_platform/environments/sktime-core-py313/.venv",
+      "candidate_source": "DIRECT_PROJECT_RUNTIME",
+      "cuda_builds": "[]",
+      "decision_reason": "Direct venv, declared dependencies compatible, CPU import verified.",
+      "declared_contract_compatible": "True",
+      "dependency_coverage": "1.0",
+      "environment": "environments/sktime-core-py313",
+      "lane": "CURRENT_CPU_LEGACY",
+      "mapping_status": "DIRECT_PROJECT_RUNTIME",
+      "missing_dependencies": "[]",
+      "phase2_statuses": "[\"IMPORT_VERIFIED_CPU\"]",
+      "phase3c_classification": "",
+      "phase4_priority": "30",
+      "phase4_smoke_allowed": "True",
+      "python_compatible": "True",
+      "torch_versions": "[]",
+      "version_incompatible": "[]"
+    },
+    "lockfile_modified": false,
+    "metrics": {
+      "all_position_hit_at_plus_minus_1": 0.0,
+      "hit_at_plus_minus_1": 0.75,
+      "horizon": 1,
+      "mae": 1.25,
+      "mse": 2.75,
+      "position_hit_at_plus_minus_1": [
+        1.0,
+        1.0,
+        0.0,
+        1.0
+      ],
+      "positions": 4,
+      "rmse": 1.6583123951777,
+      "tolerance": 1.0
+    },
+    "model": {
+      "public_name": "NaiveForecaster",
+      "separate_process_reload": true,
+      "serialization": "python-pickle",
+      "strategy": "last"
+    },
+    "phase": "PHASE4F_SKTIME_CORE_PY313_CPU_LIFECYCLE",
+    "run_id": "20260826-135959",
+    "runtime": {
+      "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/sktime-core-py313/.venv/bin/python",
+      "naive_forecaster_class": "NaiveForecaster",
+      "naive_forecaster_module": "sktime.forecasting.naive._naive",
+      "numpy": "2.3.5",
+      "pandas": "2.3.3",
+      "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/sktime-core-py313/.venv",
+      "python": "3.13.13",
+      "sktime": "1.0.1",
+      "statsmodels": null,
+      "torch_installed": false
+    },
+    "schema_version": 1,
+    "scope": "sktime core Python 3.13 CPU real-data lifecycle smoke",
+    "source_sha": "8af95b2be18280589cbbb13aa1fc32dfb793767c",
+    "status": "VERIFIED",
+    "validation": {
+      "baseline_metrics": {
+        "fixed": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.0,
+          "horizon": 1,
+          "mae": 4.5,
+          "mse": 23.75,
+          "position_hit_at_plus_minus_1": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "positions": 4,
+          "rmse": 4.873397172404482,
+          "tolerance": 1.0
+        },
+        "frequency": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.75,
+          "horizon": 1,
+          "mae": 0.75,
+          "mse": 1.25,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            1.0
+          ],
+          "positions": 4,
+          "rmse": 1.118033988749895,
+          "tolerance": 1.0
+        },
+        "last": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.75,
+          "horizon": 1,
+          "mae": 1.25,
+          "mse": 2.75,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            1.0
+          ],
+          "positions": 4,
+          "rmse": 1.6583123951777,
+          "tolerance": 1.0
+        },
+        "mean": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.5,
+          "horizon": 1,
+          "mae": 1.362204724409449,
+          "mse": 2.136369272738546,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          "positions": 4,
+          "rmse": 1.4616324000030056,
+          "tolerance": 1.0
+        },
+        "median": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.5,
+          "horizon": 1,
+          "mae": 1.25,
+          "mse": 2.25,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          "positions": 4,
+          "rmse": 1.5,
+          "tolerance": 1.0
+        },
+        "random": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.25,
+          "horizon": 1,
+          "mae": 3.25,
+          "mse": 14.25,
+          "position_hit_at_plus_minus_1": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "positions": 4,
+          "rmse": 3.774917217635375,
+          "tolerance": 1.0
+        },
+        "seasonal_naive": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.75,
+          "horizon": 1,
+          "mae": 1.25,
+          "mse": 2.75,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            1.0
+          ],
+          "positions": 4,
+          "rmse": 1.6583123951777,
+          "tolerance": 1.0
+        }
+      },
+      "checks": {
+        "all_critical_checks_pass": true,
+        "baselines_complete": true,
+        "cpu_env_fit": true,
+        "cpu_env_reload": true,
+        "fit_shape_finite_all": true,
+        "fit_status_verified": true,
+        "four_positions_fit": true,
+        "four_positions_reload": true,
+        "metrics_complete": true,
+        "model_identity_fit": true,
+        "no_gpu_pid_fit": true,
+        "no_gpu_pid_reload": true,
+        "prediction_equal_after_reload": true,
+        "reload_shape_finite_all": true,
+        "reload_status_verified": true,
+        "separate_process_reload": true,
+        "sktime_version_fit": true,
+        "sktime_version_reload": true,
+        "strategy_fit": true,
+        "torch_not_imported_fit": true,
+        "torch_not_imported_reload": true,
+        "training_holdout_ordered": true
+      },
+      "fit_predictions": [
+        [
+          5.0
+        ],
+        [
+          10.0
+        ],
+        [
+          12.0
+        ],
+        [
+          16.0
+        ]
+      ],
+      "fit_process_id": 3703670,
+      "metrics": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.75,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.6583123951777,
+        "tolerance": 1.0
+      },
+      "model_artifacts": [
+        {
+          "artifact_sha256": "9b5a27bbc288bbc45f48753186ccb2d0951f1fbefc332a4472df45723602ca97",
+          "model_class": "NaiveForecaster",
+          "native_save_available": true,
+          "position": "n1",
+          "strategy": "last"
+        },
+        {
+          "artifact_sha256": "965a755abc60df0a0b6e9f04a517a13d3db26a547f5eeb2b51bb850cee053d2f",
+          "model_class": "NaiveForecaster",
+          "native_save_available": true,
+          "position": "n2",
+          "strategy": "last"
+        },
+        {
+          "artifact_sha256": "b6050ff2dcc0e70bffe7619ab5f81d77045453514706eee2ace6884cd92c79bf",
+          "model_class": "NaiveForecaster",
+          "native_save_available": true,
+          "position": "n3",
+          "strategy": "last"
+        },
+        {
+          "artifact_sha256": "d8e91a4ae04a5946dcbb70dfcc07cad716b05a75a74f97b27af06f46c2e185d4",
+          "model_class": "NaiveForecaster",
+          "native_save_available": true,
+          "position": "n4",
+          "strategy": "last"
+        }
+      ],
+      "reload_predictions": [
+        [
+          5.0
+        ],
+        [
+          10.0
+        ],
+        [
+          12.0
+        ],
+        [
+          16.0
+        ]
+      ],
+      "reload_process_id": 3703900
+    }
+  },
+  "phase4g": {
+    "baseline_metrics": {
+      "fixed": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.0,
+        "horizon": 1,
+        "mae": 4.5,
+        "mse": 23.75,
+        "position_hit_at_plus_minus_1": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 4.873397172404482,
+        "tolerance": 1.0
+      },
+      "frequency": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 0.75,
+        "mse": 1.25,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.118033988749895,
+        "tolerance": 1.0
+      },
+      "last": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.75,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.6583123951777,
+        "tolerance": 1.0
+      },
+      "mean": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.5,
+        "horizon": 1,
+        "mae": 1.362204724409449,
+        "mse": 2.136369272738546,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 1.4616324000030056,
+        "tolerance": 1.0
+      },
+      "median": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.5,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.25,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 1.5,
+        "tolerance": 1.0
+      },
+      "random": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.25,
+        "horizon": 1,
+        "mae": 3.25,
+        "mse": 14.25,
+        "position_hit_at_plus_minus_1": [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ],
+        "positions": 4,
+        "rmse": 3.774917217635375,
+        "tolerance": 1.0
+      },
+      "seasonal_naive": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.75,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.6583123951777,
+        "tolerance": 1.0
+      }
+    },
+    "data": {
+      "cuda_visible_devices": "",
+      "derived_path": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase4g-statsforecast-smoke-20260826-141608/smoke-input.csv",
+      "derived_sha256": "0ba9eac7c88670bbbc4cf0db65dc69eda5eb4b4cbcda2aedee32cd0bb0ea8489",
+      "draw_no_col": "draw_no",
+      "first_draw": 354,
+      "last_draw": 481,
+      "max_value": 20,
+      "min_value": 1,
+      "position_columns": [
+        "n1",
+        "n2",
+        "n3",
+        "n4"
+      ],
+      "process_id": 3736458,
+      "rows": 128,
+      "source_path": "/mnt/e/env/ts/backups/loto-pre-consolidation-20260802-012717/loto_life_feature_pipeline/data/interim/bingo5_normalized.csv",
+      "source_sha256": "62a2c0984877c58593961052787469272e3f609e9c88472394cc0657c1248a9d",
+      "statsforecast": "2.1.1"
+    },
+    "dataset_policy": {
+      "accuracy_ranking": false,
+      "kind": "exact_phase4a_verified_real_data_window",
+      "phase6_metrics_pending": [
+        "Hit@±1",
+        "MAE",
+        "MSE",
+        "RMSE",
+        "position_Hit@±1",
+        "all_position_Hit@±1"
+      ]
+    },
+    "dependencies_modified": false,
+    "device_policy": {
+      "cpu_fallback": false,
+      "cuda_visible_devices": "",
+      "gpu_execution_claimed": false,
+      "reason": "CPU is the intended Phase 4G StatsForecast runtime contract",
+      "requested": "cpu"
+    },
+    "environment": "environments/statsforecast-py313",
+    "environment_contract": {
+      "dependencies_modified": false,
+      "existing_venv_reused": true,
+      "lockfile_modified": false,
+      "pyproject_path": "/mnt/e/env/ts/worktrees/loto-runtime-audit-20260826-121248/environments/statsforecast-py313/pyproject.toml",
+      "pyproject_sha256": "4a26d9d1f02614b824fcf71fd425b1ee159cb91af8bdccb7fb2e25fc54fb8a5d",
+      "uv_lock_exists": false,
+      "uv_lock_sha256": null
+    },
+    "formal_runtime_certification": true,
+    "gpu": {
+      "fit_monitor": {
+        "duration_seconds": 0.9063735008239746,
+        "matched_gpu_pids": [],
+        "nvidia_smi_failures": 0,
+        "peak_matching_gpu_memory_mib": 0,
+        "returncode": 0,
+        "root_pid": 3736490
+      },
+      "matched_gpu_pids": [],
+      "reload_monitor": {
+        "duration_seconds": 0.9128198623657227,
+        "matched_gpu_pids": [],
+        "nvidia_smi_failures": 0,
+        "peak_matching_gpu_memory_mib": 0,
+        "returncode": 0,
+        "root_pid": 3736553
+      }
+    },
+    "lane": {
+      "candidate_probe_status": "PASS",
+      "candidate_python_version": "3.13.13",
+      "candidate_runtime": "/mnt/e/env/ts/loto_forecast_platform/environments/statsforecast-py313/.venv",
+      "candidate_source": "DIRECT_PROJECT_RUNTIME",
+      "cuda_builds": "[]",
+      "decision_reason": "Direct venv, declared dependencies compatible, CPU import verified.",
+      "declared_contract_compatible": "True",
+      "dependency_coverage": "1.0",
+      "environment": "environments/statsforecast-py313",
+      "lane": "CURRENT_CPU_LEGACY",
+      "mapping_status": "DIRECT_PROJECT_RUNTIME",
+      "missing_dependencies": "[]",
+      "phase2_statuses": "[\"IMPORT_VERIFIED_CPU\"]",
+      "phase3c_classification": "",
+      "phase4_priority": "30",
+      "phase4_smoke_allowed": "True",
+      "python_compatible": "True",
+      "torch_versions": "[]",
+      "version_incompatible": "[]"
+    },
+    "lockfile_modified": false,
+    "metrics": {
+      "all_position_hit_at_plus_minus_1": 0.0,
+      "hit_at_plus_minus_1": 0.75,
+      "horizon": 1,
+      "mae": 1.25,
+      "mse": 2.75,
+      "position_hit_at_plus_minus_1": [
+        1.0,
+        1.0,
+        0.0,
+        1.0
+      ],
+      "positions": 4,
+      "rmse": 1.6583123951777,
+      "tolerance": 1.0
+    },
+    "model": {
+      "public_name": "Naive",
+      "separate_process_reload": true,
+      "serialization": "python-pickle"
+    },
+    "phase": "PHASE4G_STATSFORECAST_PY313_CPU_LIFECYCLE",
+    "run_id": "20260826-141608",
+    "runtime": {
+      "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/statsforecast-py313/.venv/bin/python",
+      "naive_class": "Naive",
+      "naive_module": "statsforecast.models",
+      "numpy": "2.5.2",
+      "packaging": "26.3",
+      "pandas": "2.3.3",
+      "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/statsforecast-py313/.venv",
+      "pydantic": "2.13.4",
+      "python": "3.13.13",
+      "scikit_learn": "1.9.0",
+      "statsforecast": "2.1.1",
+      "torch_installed": false
+    },
+    "schema_version": 1,
+    "scope": "StatsForecast Python 3.13 CPU real-data lifecycle smoke",
+    "source_sha": "8af95b2be18280589cbbb13aa1fc32dfb793767c",
+    "status": "VERIFIED",
+    "validation": {
+      "baseline_metrics": {
+        "fixed": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.0,
+          "horizon": 1,
+          "mae": 4.5,
+          "mse": 23.75,
+          "position_hit_at_plus_minus_1": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "positions": 4,
+          "rmse": 4.873397172404482,
+          "tolerance": 1.0
+        },
+        "frequency": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.75,
+          "horizon": 1,
+          "mae": 0.75,
+          "mse": 1.25,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            1.0
+          ],
+          "positions": 4,
+          "rmse": 1.118033988749895,
+          "tolerance": 1.0
+        },
+        "last": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.75,
+          "horizon": 1,
+          "mae": 1.25,
+          "mse": 2.75,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            1.0
+          ],
+          "positions": 4,
+          "rmse": 1.6583123951777,
+          "tolerance": 1.0
+        },
+        "mean": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.5,
+          "horizon": 1,
+          "mae": 1.362204724409449,
+          "mse": 2.136369272738546,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          "positions": 4,
+          "rmse": 1.4616324000030056,
+          "tolerance": 1.0
+        },
+        "median": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.5,
+          "horizon": 1,
+          "mae": 1.25,
+          "mse": 2.25,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          "positions": 4,
+          "rmse": 1.5,
+          "tolerance": 1.0
+        },
+        "random": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.25,
+          "horizon": 1,
+          "mae": 3.25,
+          "mse": 14.25,
+          "position_hit_at_plus_minus_1": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "positions": 4,
+          "rmse": 3.774917217635375,
+          "tolerance": 1.0
+        },
+        "seasonal_naive": {
+          "all_position_hit_at_plus_minus_1": 0.0,
+          "hit_at_plus_minus_1": 0.75,
+          "horizon": 1,
+          "mae": 1.25,
+          "mse": 2.75,
+          "position_hit_at_plus_minus_1": [
+            1.0,
+            1.0,
+            0.0,
+            1.0
+          ],
+          "positions": 4,
+          "rmse": 1.6583123951777,
+          "tolerance": 1.0
+        }
+      },
+      "checks": {
+        "all_critical_checks_pass": true,
+        "baselines_complete": true,
+        "cpu_env_fit": true,
+        "cpu_env_reload": true,
+        "fit_shape_finite_all": true,
+        "fit_status_verified": true,
+        "four_positions_fit": true,
+        "four_positions_reload": true,
+        "gpu_monitor_fit_healthy": true,
+        "gpu_monitor_reload_healthy": true,
+        "metrics_complete": true,
+        "model_identity_fit": true,
+        "no_gpu_pid_fit": true,
+        "no_gpu_pid_reload": true,
+        "prediction_equal_after_reload": true,
+        "reload_shape_finite_all": true,
+        "reload_status_verified": true,
+        "separate_process_reload": true,
+        "statsforecast_version_fit": true,
+        "statsforecast_version_reload": true,
+        "torch_not_imported_fit": true,
+        "torch_not_imported_reload": true,
+        "training_holdout_ordered": true
+      },
+      "fit_predictions": [
+        [
+          5.0
+        ],
+        [
+          10.0
+        ],
+        [
+          12.0
+        ],
+        [
+          16.0
+        ]
+      ],
+      "fit_process_id": 3736490,
+      "metrics": {
+        "all_position_hit_at_plus_minus_1": 0.0,
+        "hit_at_plus_minus_1": 0.75,
+        "horizon": 1,
+        "mae": 1.25,
+        "mse": 2.75,
+        "position_hit_at_plus_minus_1": [
+          1.0,
+          1.0,
+          0.0,
+          1.0
+        ],
+        "positions": 4,
+        "rmse": 1.6583123951777,
+        "tolerance": 1.0
+      },
+      "model_artifacts": [
+        {
+          "alias": "Naive",
+          "artifact_sha256": "d56f08c0126389d3783db6e191f554306f54f0abbe883461de878e0bde8b2c38",
+          "model_class": "Naive",
+          "position": "n1"
+        },
+        {
+          "alias": "Naive",
+          "artifact_sha256": "ca974c41699f61cdca1b971f59b38a2e383adc6877d37c6ea0c0f6117c18962c",
+          "model_class": "Naive",
+          "position": "n2"
+        },
+        {
+          "alias": "Naive",
+          "artifact_sha256": "4c52aa547803dd88626c7b2f652719f8339b7ca0b7d846921c7aaf35d5f92d58",
+          "model_class": "Naive",
+          "position": "n3"
+        },
+        {
+          "alias": "Naive",
+          "artifact_sha256": "9ad17be8ac7bdea8991f3d2658a710cc32af2219eae7bb96882e8f7b6993b8f4",
+          "model_class": "Naive",
+          "position": "n4"
+        }
+      ],
+      "reload_predictions": [
+        [
+          5.0
+        ],
+        [
+          10.0
+        ],
+        [
+          12.0
+        ],
+        [
+          16.0
+        ]
+      ],
+      "reload_process_id": 3736553
+    }
+  },
+  "phase4h": {
+    "accuracy_ranking": false,
+    "dataset_policy": {
+      "accuracy_ranking": false,
+      "holdout_opened": false,
+      "kind": "deterministic_synthetic_runtime_fixture",
+      "metrics": "NOT_APPLICABLE_PHASE4_RUNTIME_ONLY",
+      "prospective_actual_known": false
+    },
+    "dependencies_modified": false,
+    "device_policy": {
+      "cpu_fallback": false,
+      "external_provider_pid_required": true,
+      "gpu_execution_claimed": true,
+      "positive_vram_required": true,
+      "requested": "cuda",
+      "runtime_scope": "FULL_INFERENCE"
+    },
+    "environment": "environments/toto2-4m-py312",
+    "environment_contract": {
+      "dependencies_modified": false,
+      "existing_compatible_venv_reused": true,
+      "lockfile_modified": false,
+      "pyproject_path": "/mnt/e/env/ts/worktrees/loto-runtime-audit-20260826-121248/environments/toto2-4m-py312/pyproject.toml",
+      "pyproject_sha256": "75d4c1e3cf9f353066eb541d29bf7e6065d5a5fdf92907216c33b06be42ea8d2",
+      "selected_runtime": "/mnt/e/env/ts/loto_forecast_platform/.runtime-envs/toto",
+      "source_uv_lock_exists": false,
+      "source_uv_lock_sha256": null
+    },
+    "formal_runtime_certification": true,
+    "gpu_inventory_after": {
+      "command": [
+        "nvidia-smi",
+        "--query-gpu=index,name,uuid,memory.total,memory.free,driver_version",
+        "--format=csv,noheader,nounits"
+      ],
+      "rows": [
+        {
+          "driver_version": "595.84",
+          "index": 0,
+          "memory_free_mib": 15841,
+          "memory_total_mib": 16303,
+          "name": "NVIDIA GeForce RTX 5070 Ti",
+          "uuid": "GPU-fac07577-072e-c021-9ac4-d7dc9b9711af"
+        }
+      ]
+    },
+    "gpu_inventory_before": {
+      "command": [
+        "nvidia-smi",
+        "--query-gpu=index,name,uuid,memory.total,memory.free,driver_version",
+        "--format=csv,noheader,nounits"
+      ],
+      "rows": [
+        {
+          "driver_version": "595.84",
+          "index": 0,
+          "memory_free_mib": 15841,
+          "memory_total_mib": 16303,
+          "name": "NVIDIA GeForce RTX 5070 Ti",
+          "uuid": "GPU-fac07577-072e-c021-9ac4-d7dc9b9711af"
+        }
+      ]
+    },
+    "lane": {
+      "candidate_probe_status": "PASS",
+      "candidate_python_version": "3.12.13",
+      "candidate_runtime": "/mnt/e/env/ts/loto_forecast_platform/.runtime-envs/toto",
+      "candidate_source": "REUSABLE_COMPATIBLE_VENV",
+      "cuda_builds": "[\"13.0\"]",
+      "decision_reason": "Existing separate venv satisfies declared Python/direct dependency metadata; formal smoke still required.",
+      "declared_contract_compatible": "True",
+      "dependency_coverage": "1.0",
+      "environment": "environments/toto2-4m-py312",
+      "lane": "REUSABLE_COMPATIBLE_VENV",
+      "mapping_status": "MULTIPLE_VENV_CANDIDATES",
+      "missing_dependencies": "[]",
+      "phase2_statuses": "[\"CUDA_KERNEL_PASS\"]",
+      "phase3c_classification": "REUSABLE_COMPATIBLE_VENV",
+      "phase4_priority": "40",
+      "phase4_smoke_allowed": "True",
+      "python_compatible": "True",
+      "torch_versions": "[\"2.13.0+cu130\"]",
+      "version_incompatible": "[]"
+    },
+    "lockfile_modified": false,
+    "phase": "PHASE4H_TOTO2_4M_PY312_CUDA_LIFECYCLE",
+    "request_contract": {
+      "actuals_used": false,
+      "context_length": 128,
+      "decode_block_size": 32,
+      "device": "cuda",
+      "dtype": "float32",
+      "local_files_only": true,
+      "prediction_length": 1,
+      "series_layout": "position_univariate",
+      "synthetic_runtime_fixture": true
+    },
+    "run_id": "20260826-144414",
+    "runtime": {
+      "artifact_sha256": {
+        "README.md": "c8f85b01eae1b586a742d9a0065df252bfe5855644f595969ca111bc206fcfcd",
+        "config.json": "7a926d130e401ab0c5fdb3564f46c8d917bd05c7b3ae26b9c22d2da2ef01d2d8",
+        "model.safetensors": "316660d5afb47943e531f39242e0b02ca0b8bb73be5709dfe07ca80dfce9805e"
+      },
+      "artifact_size_bytes": {
+        "model.safetensors": 16582848
+      },
+      "certified_cuda": "13.0",
+      "certified_python_series": "3.12",
+      "certified_torch_prefix": "2.13.0",
+      "checks": {
+        "cuda_available": true,
+        "cuda_device_count": true,
+        "model_class": true,
+        "model_id": true,
+        "model_import": true,
+        "model_license": true,
+        "model_parameter_count": true,
+        "model_revision": true,
+        "model_weight_sha": true,
+        "model_weight_size": true,
+        "prefix": true,
+        "python": true,
+        "repo_id": true,
+        "source_revision": true,
+        "torch": true,
+        "torch_cuda": true,
+        "toto_2": true,
+        "toto_models": true
+      },
+      "executable": "/mnt/e/env/ts/loto_forecast_platform/.runtime-envs/toto/bin/python",
+      "manifest_toto_2_version": "2.0.0",
+      "manifest_toto_models_version": "1.0.0",
+      "model_class": "Toto2Model",
+      "model_id": "toto-2.0-4m",
+      "model_license": "Apache-2.0",
+      "model_parameter_count": 4144448,
+      "model_revision": "8306a9801cf98c0f5ffe4b2dcc8f496e616d84d9",
+      "prefix": "/mnt/e/env/ts/loto_forecast_platform/.runtime-envs/toto",
+      "python": "3.12.13",
+      "repo_id": "Datadog/Toto-2.0-4m",
+      "source_revision": "44ea4e88852228039564aa3e76fac26aafac0803",
+      "torch": "2.13.0+cu130",
+      "torch_cuda": "13.0",
+      "torch_cuda_available": true,
+      "torch_cuda_device_count": 1,
+      "torch_device_name": "NVIDIA GeForce RTX 5070 Ti",
+      "toto2_model_import_class": "Toto2Model",
+      "toto_2": "2.0.0",
+      "toto_models": "1.0.0"
+    },
+    "runtime_output_lock": {
+      "kind": "runtime-smoke-output-lock-not-prospective-accuracy",
+      "locked_at_utc": "2026-08-26T05:44:44.975020+00:00",
+      "native_output_sha256": "156bbb9314bdd0e455d9e0d2d088758a3530d5cb7e93f9ee52eae94477b5d432",
+      "request_sha256": "5d189e9326e7fbe0c59a31b8c2a7350680eb9dbdfabe3e5592e1cda8184a262a",
+      "response_sha256": "6bd7f49e0580e33decb65789bfed9cef0e761f21c1407dfab36e7b5a7ff6471a",
+      "two_process_native_exact_equal": true
+    },
+    "schema_version": 1,
+    "scope": "Toto 2.0 4M real-checkpoint CUDA full-inference lifecycle smoke",
+    "selected_runtime": "/mnt/e/env/ts/loto_forecast_platform/.runtime-envs/toto",
+    "snapshot": {
+      "files": {
+        "README.md": {
+          "path": "/mnt/e/env/huggingface/hub/models--Datadog--Toto-2.0-4m/snapshots/8306a9801cf98c0f5ffe4b2dcc8f496e616d84d9/README.md",
+          "sha256": "c8f85b01eae1b586a742d9a0065df252bfe5855644f595969ca111bc206fcfcd",
+          "size_bytes": 7307
+        },
+        "config.json": {
+          "path": "/mnt/e/env/huggingface/hub/models--Datadog--Toto-2.0-4m/snapshots/8306a9801cf98c0f5ffe4b2dcc8f496e616d84d9/config.json",
+          "sha256": "7a926d130e401ab0c5fdb3564f46c8d917bd05c7b3ae26b9c22d2da2ef01d2d8",
+          "size_bytes": 592
+        },
+        "model.safetensors": {
+          "path": "/mnt/e/env/huggingface/hub/models--Datadog--Toto-2.0-4m/snapshots/8306a9801cf98c0f5ffe4b2dcc8f496e616d84d9/model.safetensors",
+          "sha256": "316660d5afb47943e531f39242e0b02ca0b8bb73be5709dfe07ca80dfce9805e",
+          "size_bytes": 16582848
+        }
+      },
+      "revision": "8306a9801cf98c0f5ffe4b2dcc8f496e616d84d9",
+      "snapshot_path": "/mnt/e/env/huggingface/hub/models--Datadog--Toto-2.0-4m/snapshots/8306a9801cf98c0f5ffe4b2dcc8f496e616d84d9"
+    },
+    "snapshot_path": "/mnt/e/env/huggingface/hub/models--Datadog--Toto-2.0-4m/snapshots/8306a9801cf98c0f5ffe4b2dcc8f496e616d84d9",
+    "source_sha": "0a13c287e0f0fcc8f983be3512654524dad18b2c",
+    "status": "VERIFIED",
+    "validation": {
+      "checks": {
+        "all_critical_checks_pass": true,
+        "cpu_fallback_false": true,
+        "effective_actuals_unused": true,
+        "effective_native_shape": true,
+        "execution_device_cuda": true,
+        "external_gpu_pid_captured": true,
+        "input_shape": true,
+        "model_device_cuda": true,
+        "model_identity_class": true,
+        "model_identity_id": true,
+        "model_identity_parameter_count": true,
+        "model_identity_repo": true,
+        "model_identity_revision": true,
+        "native_exact_equal": true,
+        "native_finite": true,
+        "native_first_shape": true,
+        "native_second_shape": true,
+        "output_device_cuda": true,
+        "output_finite": true,
+        "output_shape": true,
+        "point_forecast_shape": true,
+        "positive_peak_vram": true,
+        "quantile_count": true,
+        "quantile_monotonicity": true,
+        "requested_device_cuda": true,
+        "response_phase_predict": true,
+        "response_status_ok": true,
+        "response_values_finite": true,
+        "runtime_scope_full_inference": true,
+        "snapshot_revision": true,
+        "snapshot_weight_sha": true,
+        "snapshot_weight_size": true,
+        "two_process_count": true,
+        "two_process_distinct_pid": true,
+        "two_process_exact_replay": true,
+        "two_process_gpu_evidence": true
+      },
+      "effective_arguments": {
+        "actuals_used": false,
+        "batch_size": 1,
+        "context_length": 128,
+        "decode_block_size": 32,
+        "game_geometry": {
+          "candidate_max": 20,
+          "candidate_min": 1,
+          "game_id": "phase4h_synthetic",
+          "position_count": 1,
+          "strictly_increasing": false
+        },
+        "native_shape": [
+          9,
+          1,
+          1,
+          1
+        ],
+        "prediction_length": 1,
+        "quantile_monotonicity": true,
+        "series_layout": "position_univariate"
+      },
+      "gpu_process_evidence": [
+        {
+          "capture_count": 28,
+          "captured": true,
+          "gpu_uuid": "GPU-fac07577-072e-c021-9ac4-d7dc9b9711af",
+          "max_gpu_memory_mib": 356,
+          "min_gpu_memory_mib": 312,
+          "provider_pid": 3808075
+        },
+        {
+          "capture_count": 24,
+          "captured": true,
+          "gpu_uuid": "GPU-fac07577-072e-c021-9ac4-d7dc9b9711af",
+          "max_gpu_memory_mib": 356,
+          "min_gpu_memory_mib": 312,
+          "provider_pid": 3808613
+        }
+      ],
+      "native_output": {
+        "dtype": "float32",
+        "exact_equal": true,
+        "first_finite": true,
+        "first_sha256": "156bbb9314bdd0e455d9e0d2d088758a3530d5cb7e93f9ee52eae94477b5d432",
+        "first_shape": [
+          9,
+          1,
+          1,
+          1
+        ],
+        "second_finite": true,
+        "second_sha256": "156bbb9314bdd0e455d9e0d2d088758a3530d5cb7e93f9ee52eae94477b5d432",
+        "second_shape": [
+          9,
+          1,
+          1,
+          1
+        ]
+      },
+      "point_forecast": [
+        [
+          8.863503456115723
+        ]
+      ],
+      "provider_pids": [
+        3808075,
+        3808613
+      ],
+      "quantiles": {
+        "q0.1": [
+          [
+            8.405832290649414
+          ]
+        ],
+        "q0.2": [
+          [
+            8.583107948303223
+          ]
+        ],
+        "q0.3": [
+          [
+            8.67068099975586
+          ]
+        ],
+        "q0.4": [
+          [
+            8.770241737365723
+          ]
+        ],
+        "q0.5": [
+          [
+            8.863503456115723
+          ]
+        ],
+        "q0.6": [
+          [
+            8.964338302612305
+          ]
+        ],
+        "q0.7": [
+          [
+            9.056843757629395
+          ]
+        ],
+        "q0.8": [
+          [
+            9.172698974609375
+          ]
+        ],
+        "q0.9": [
+          [
+            9.368696212768555
+          ]
+        ]
+      },
+      "replay": {
+        "exact_equal": true,
+        "first_path": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase4h-toto2-4m-smoke-20260826-144414/runtime-certification/process-1/native_output.npy",
+        "first_sha256": "156bbb9314bdd0e455d9e0d2d088758a3530d5cb7e93f9ee52eae94477b5d432",
+        "first_shape": [
+          9,
+          1,
+          1,
+          1
+        ],
+        "max_abs_diff": 0.0,
+        "same_shape": true,
+        "second_path": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase4h-toto2-4m-smoke-20260826-144414/runtime-certification/process-2/native_output.npy",
+        "second_sha256": "156bbb9314bdd0e455d9e0d2d088758a3530d5cb7e93f9ee52eae94477b5d432",
+        "second_shape": [
+          9,
+          1,
+          1,
+          1
+        ]
+      },
+      "runtime_evidence": {
+        "cpu_fallback": false,
+        "execution_device": "cuda:0",
+        "external_gpu_pid_captured": true,
+        "model_device": "cuda:0",
+        "output_device": "cuda:0",
+        "peak_vram_bytes": 373293056,
+        "provider_pid": 3808075,
+        "requested_device": "cuda",
+        "runtime_scope": "FULL_INFERENCE"
+      }
+    }
+  },
+  "phase5a": {
+    "accuracy_ranking": false,
+    "coverage": {
+      "next": "phase5b_adapter_coverage_extension",
+      "phase5_complete": false,
+      "verified_adapter_count": 2,
+      "verified_probe_count": 2
+    },
+    "dependencies_modified": false,
+    "holdout_evaluated": false,
+    "lockfile_modified": false,
+    "phase": "PHASE5A_PARAMETER_EFFECTIVENESS_EXISTING_ADAPTERS",
+    "prospective_evaluated": false,
+    "run_id": "20260826-151111",
+    "runtime_layout": "adapter_specific_existing_runtimes",
+    "runtimes": {
+      "core_test": {
+        "candidate": "/mnt/e/env/ts/loto_forecast_platform/.venv/bin/python",
+        "executable": "/mnt/e/env/ts/loto_forecast_platform/.venv/bin/python",
+        "imports": {
+          "mlforecast": false,
+          "numpy": true,
+          "optuna": true,
+          "pandas": true,
+          "pydantic": true,
+          "pytest": true,
+          "sklearn": true,
+          "statsforecast": false
+        },
+        "prefix": "/mnt/e/env/ts/loto_forecast_platform/.venv",
+        "python": "3.13.13",
+        "returncode": 0,
+        "stderr": "",
+        "versions": {
+          "mlforecast": null,
+          "numpy": "2.4.6",
+          "optuna": "4.9.0",
+          "pandas": "2.3.3",
+          "pydantic": "2.13.4",
+          "pytest": "9.1.1",
+          "scikit-learn": "1.7.2",
+          "statsforecast": null
+        }
+      },
+      "mlforecast": {
+        "candidate": "/mnt/e/env/ts/loto_forecast_platform/.runtime-envs/phase5a-mlforecast-py313/bin/python",
+        "executable": "/mnt/e/env/ts/loto_forecast_platform/.runtime-envs/phase5a-mlforecast-py313/bin/python",
+        "imports": {
+          "mlforecast": true,
+          "numpy": true,
+          "optuna": true,
+          "pandas": true,
+          "pydantic": true,
+          "pytest": false,
+          "sklearn": true,
+          "statsforecast": false
+        },
+        "prefix": "/mnt/e/env/ts/loto_forecast_platform/.runtime-envs/phase5a-mlforecast-py313",
+        "python": "3.13.13",
+        "returncode": 0,
+        "stderr": "",
+        "versions": {
+          "mlforecast": "1.1.0",
+          "numpy": "2.4.6",
+          "optuna": "4.9.0",
+          "pandas": "2.3.3",
+          "pydantic": "2.13.4",
+          "pytest": null,
+          "scikit-learn": "1.7.2",
+          "statsforecast": null
+        }
+      },
+      "statsforecast": {
+        "candidate": "/mnt/e/env/ts/loto_forecast_platform/environments/statsforecast-py313/.venv/bin/python",
+        "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/statsforecast-py313/.venv/bin/python",
+        "imports": {
+          "mlforecast": false,
+          "numpy": true,
+          "optuna": false,
+          "pandas": true,
+          "pydantic": true,
+          "pytest": false,
+          "sklearn": true,
+          "statsforecast": true
+        },
+        "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/statsforecast-py313/.venv",
+        "python": "3.13.13",
+        "returncode": 0,
+        "stderr": "",
+        "versions": {
+          "mlforecast": null,
+          "numpy": "2.5.2",
+          "optuna": null,
+          "pandas": "2.3.3",
+          "pydantic": "2.13.4",
+          "pytest": null,
+          "scikit-learn": "1.9.0",
+          "statsforecast": "2.1.1"
+        }
+      }
+    },
+    "schema_version": 2,
+    "source_contract": {
+      "pyproject_sha256": "e2904a9ed042e83518cc878f5556ea8bdb1d318d9d4b2dcff4e0b607e4df43c2",
+      "source_sha": "0a13c287e0f0fcc8f983be3512654524dad18b2c",
+      "spec_sha256": "bcd97ef293e938b1f8bc487ccdb5ef512f451d68ffc7bac81a310b52d924bb0d",
+      "uv_lock_sha256": "44744e1707fbe342767baf0842ba26bcfa2fa8b855bce914866f755b7370670f"
+    },
+    "source_sha": "0a13c287e0f0fcc8f983be3512654524dad18b2c",
+    "status": "VERIFIED",
+    "validation": {
+      "checks": {
+        "all_critical_checks_pass": true,
+        "all_effective": true,
+        "all_match_fraction_1": true,
+        "all_pairs_2_of_2": true,
+        "dependencies_unchanged": true,
+        "holdout_not_evaluated": true,
+        "lockfile_unchanged": true,
+        "prospective_not_evaluated": true,
+        "separate_runtime_layout_allowed": true,
+        "source_exact": true,
+        "two_probe_results": true
+      },
+      "probe_details": {
+        "mlforecast": {
+          "checks": {
+            "all_pair_observations_valid": true,
+            "effective": true,
+            "holdout_false": true,
+            "library": true,
+            "matched_fraction": true,
+            "model": true,
+            "paired_count": true,
+            "pairs_eligible": true,
+            "pairs_failed": true,
+            "pairs_matched": true,
+            "pairs_total": true,
+            "parameter": true,
+            "probe_id": true,
+            "prospective_false": true,
+            "relation": true,
+            "surface": true
+          },
+          "evidence_dir": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase5a-parameter-effectiveness-v2-20260826-151111/evidence/mlforecast-num-samples-trial-count",
+          "result": {
+            "control_aggregate": {
+              "count": 2,
+              "maximum": 1.0,
+              "mean": 1.0,
+              "minimum": 1.0,
+              "std": 0.0,
+              "worst": 1.0
+            },
+            "expected_relation": "increase",
+            "expected_surface": "trial_count",
+            "holdout_evaluated": false,
+            "library": "mlforecast",
+            "matched_fraction": 1.0,
+            "model": "AutoLinearRegression",
+            "outcome": "effective",
+            "paired": [
+              {
+                "comparison": "control=1; treatment=2; expected=increase",
+                "control": {
+                  "accepted": true,
+                  "error": null,
+                  "finite": true,
+                  "metadata": {
+                    "adapter": "MLForecastParameterAdapter",
+                    "fit_signature": "(self, df: Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], n_windows: int, h: int, num_samples: int, step_size: Optional[int] = None, input_size: Optional[int] = None, refit: Union[bool, int] = False, loss: Optional[Callable[[Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame]], float]] = None, id_col: str = 'unique_id', time_col: str = 'ds', target_col: str = 'y', study_kwargs: Optional[Dict[str, Any]] = None, optimize_kwargs: Optional[Dict[str, Any]] = None, fitted: bool = False, prediction_intervals: Optional[mlforecast.conformal_prediction.PredictionIntervals] = None, weight_col: Optional[numpy.ndarray] = None) -> 'AutoMLForecast'",
+                    "lags": "1,2,3,5,10",
+                    "model_signature": "(config: Optional[Callable[[optuna.trial._trial.Trial], Dict[str, Any]]] = None)"
+                  },
+                  "observables": {
+                    "best_value": 0.09482168970392982,
+                    "history": 48,
+                    "metric": 1.0,
+                    "trial_count": 1
+                  },
+                  "output_shape": [
+                    3,
+                    3
+                  ],
+                  "prediction_sha256": "888a0a076b3dce43ab4c916607ce4a355d62ccbe9a7d6415c559d7aede866307",
+                  "runtime_seconds": 0.1338551640001242,
+                  "success": true
+                },
+                "matched_expectation": true,
+                "repeat": 0,
+                "seed": 1,
+                "treatment": {
+                  "accepted": true,
+                  "error": null,
+                  "finite": true,
+                  "metadata": {
+                    "adapter": "MLForecastParameterAdapter",
+                    "fit_signature": "(self, df: Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], n_windows: int, h: int, num_samples: int, step_size: Optional[int] = None, input_size: Optional[int] = None, refit: Union[bool, int] = False, loss: Optional[Callable[[Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame]], float]] = None, id_col: str = 'unique_id', time_col: str = 'ds', target_col: str = 'y', study_kwargs: Optional[Dict[str, Any]] = None, optimize_kwargs: Optional[Dict[str, Any]] = None, fitted: bool = False, prediction_intervals: Optional[mlforecast.conformal_prediction.PredictionIntervals] = None, weight_col: Optional[numpy.ndarray] = None) -> 'AutoMLForecast'",
+                    "lags": "1,2,3,5,10",
+                    "model_signature": "(config: Optional[Callable[[optuna.trial._trial.Trial], Dict[str, Any]]] = None)"
+                  },
+                  "observables": {
+                    "best_value": 0.09482168970392982,
+                    "history": 48,
+                    "metric": 1.0,
+                    "trial_count": 2
+                  },
+                  "output_shape": [
+                    3,
+                    3
+                  ],
+                  "prediction_sha256": "888a0a076b3dce43ab4c916607ce4a355d62ccbe9a7d6415c559d7aede866307",
+                  "runtime_seconds": 0.027575077998335473,
+                  "success": true
+                }
+              },
+              {
+                "comparison": "control=1; treatment=2; expected=increase",
+                "control": {
+                  "accepted": true,
+                  "error": null,
+                  "finite": true,
+                  "metadata": {
+                    "adapter": "MLForecastParameterAdapter",
+                    "fit_signature": "(self, df: Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], n_windows: int, h: int, num_samples: int, step_size: Optional[int] = None, input_size: Optional[int] = None, refit: Union[bool, int] = False, loss: Optional[Callable[[Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame]], float]] = None, id_col: str = 'unique_id', time_col: str = 'ds', target_col: str = 'y', study_kwargs: Optional[Dict[str, Any]] = None, optimize_kwargs: Optional[Dict[str, Any]] = None, fitted: bool = False, prediction_intervals: Optional[mlforecast.conformal_prediction.PredictionIntervals] = None, weight_col: Optional[numpy.ndarray] = None) -> 'AutoMLForecast'",
+                    "lags": "1,2,3,5,10",
+                    "model_signature": "(config: Optional[Callable[[optuna.trial._trial.Trial], Dict[str, Any]]] = None)"
+                  },
+                  "observables": {
+                    "best_value": 0.09813654002999916,
+                    "history": 48,
+                    "metric": 1.0,
+                    "trial_count": 1
+                  },
+                  "output_shape": [
+                    3,
+                    3
+                  ],
+                  "prediction_sha256": "d0b3468c9ede5fbd185f65d28f0073b4b0802e07caa908994095b505d8f4f22b",
+                  "runtime_seconds": 0.016375386003346648,
+                  "success": true
+                },
+                "matched_expectation": true,
+                "repeat": 0,
+                "seed": 42,
+                "treatment": {
+                  "accepted": true,
+                  "error": null,
+                  "finite": true,
+                  "metadata": {
+                    "adapter": "MLForecastParameterAdapter",
+                    "fit_signature": "(self, df: Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], n_windows: int, h: int, num_samples: int, step_size: Optional[int] = None, input_size: Optional[int] = None, refit: Union[bool, int] = False, loss: Optional[Callable[[Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame]], float]] = None, id_col: str = 'unique_id', time_col: str = 'ds', target_col: str = 'y', study_kwargs: Optional[Dict[str, Any]] = None, optimize_kwargs: Optional[Dict[str, Any]] = None, fitted: bool = False, prediction_intervals: Optional[mlforecast.conformal_prediction.PredictionIntervals] = None, weight_col: Optional[numpy.ndarray] = None) -> 'AutoMLForecast'",
+                    "lags": "1,2,3,5,10",
+                    "model_signature": "(config: Optional[Callable[[optuna.trial._trial.Trial], Dict[str, Any]]] = None)"
+                  },
+                  "observables": {
+                    "best_value": 0.04936151676150657,
+                    "history": 48,
+                    "metric": 1.0,
+                    "trial_count": 2
+                  },
+                  "output_shape": [
+                    3,
+                    3
+                  ],
+                  "prediction_sha256": "49b680bdde0ccfc6bbd31d2d5b97be17bf94172de2398f88919390072d9f9109",
+                  "runtime_seconds": 0.026599372002237942,
+                  "success": true
+                }
+              }
+            ],
+            "pairs_eligible": 2,
+            "pairs_failed": 0,
+            "pairs_matched": 2,
+            "pairs_total": 2,
+            "parameter": "num_samples",
+            "probe_id": "mlforecast-num-samples-trial-count",
+            "prospective_evaluated": false,
+            "support_reason": null,
+            "supported": true,
+            "treatment_aggregate": {
+              "count": 2,
+              "maximum": 2.0,
+              "mean": 2.0,
+              "minimum": 2.0,
+              "std": 0.0,
+              "worst": 2.0
+            }
+          },
+          "runtime": {
+            "candidate": "/mnt/e/env/ts/loto_forecast_platform/.runtime-envs/phase5a-mlforecast-py313/bin/python",
+            "executable": "/mnt/e/env/ts/loto_forecast_platform/.runtime-envs/phase5a-mlforecast-py313/bin/python",
+            "imports": {
+              "mlforecast": true,
+              "numpy": true,
+              "optuna": true,
+              "pandas": true,
+              "pydantic": true,
+              "pytest": false,
+              "sklearn": true,
+              "statsforecast": false
+            },
+            "prefix": "/mnt/e/env/ts/loto_forecast_platform/.runtime-envs/phase5a-mlforecast-py313",
+            "python": "3.13.13",
+            "returncode": 0,
+            "stderr": "",
+            "versions": {
+              "mlforecast": "1.1.0",
+              "numpy": "2.4.6",
+              "optuna": "4.9.0",
+              "pandas": "2.3.3",
+              "pydantic": "2.13.4",
+              "pytest": null,
+              "scikit-learn": "1.7.2",
+              "statsforecast": null
+            }
+          }
+        },
+        "statsforecast": {
+          "checks": {
+            "all_pair_observations_valid": true,
+            "effective": true,
+            "holdout_false": true,
+            "library": true,
+            "matched_fraction": true,
+            "model": true,
+            "paired_count": true,
+            "pairs_eligible": true,
+            "pairs_failed": true,
+            "pairs_matched": true,
+            "pairs_total": true,
+            "parameter": true,
+            "probe_id": true,
+            "prospective_false": true,
+            "relation": true,
+            "surface": true
+          },
+          "evidence_dir": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase5a-parameter-effectiveness-v2-20260826-151111/evidence/statsforecast-season-length-prediction",
+          "result": {
+            "control_aggregate": null,
+            "expected_relation": "change",
+            "expected_surface": "prediction",
+            "holdout_evaluated": false,
+            "library": "statsforecast",
+            "matched_fraction": 1.0,
+            "model": "SeasonalNaive",
+            "outcome": "effective",
+            "paired": [
+              {
+                "comparison": "control='a66ab855a998e62a02741a13b584779d24f52d7fc8f057c161f7f328e85e3f3b'; treatment='565e142f442be713db61c07189d0c74a3c69998aeb0b447243195af96fc9bd1b'; expected=change",
+                "control": {
+                  "accepted": true,
+                  "error": null,
+                  "finite": true,
+                  "metadata": {
+                    "adapter": "StatsForecastParameterAdapter",
+                    "forecast_column": "SeasonalNaive",
+                    "model_signature": "(season_length: int, alias: str = 'SeasonalNaive', prediction_intervals: Optional[statsforecast.utils.ConformalIntervals] = None)"
+                  },
+                  "observables": {
+                    "metric": 0.14285714285714285
+                  },
+                  "output_shape": [
+                    7,
+                    3
+                  ],
+                  "prediction_sha256": "a66ab855a998e62a02741a13b584779d24f52d7fc8f057c161f7f328e85e3f3b",
+                  "runtime_seconds": 0.0038346759974956512,
+                  "success": true
+                },
+                "matched_expectation": true,
+                "repeat": 0,
+                "seed": 1,
+                "treatment": {
+                  "accepted": true,
+                  "error": null,
+                  "finite": true,
+                  "metadata": {
+                    "adapter": "StatsForecastParameterAdapter",
+                    "forecast_column": "SeasonalNaive",
+                    "model_signature": "(season_length: int, alias: str = 'SeasonalNaive', prediction_intervals: Optional[statsforecast.utils.ConformalIntervals] = None)"
+                  },
+                  "observables": {
+                    "metric": 0.7142857142857143
+                  },
+                  "output_shape": [
+                    7,
+                    3
+                  ],
+                  "prediction_sha256": "565e142f442be713db61c07189d0c74a3c69998aeb0b447243195af96fc9bd1b",
+                  "runtime_seconds": 0.001428081995982211,
+                  "success": true
+                }
+              },
+              {
+                "comparison": "control='c2f5a1f2398b44e1efe198951463bc81381863efaf58aa3ae4b8a1ba3fae2a78'; treatment='509fca4afba24ff6395235fe46d6a4f4f18a12d395a67cf0d2eb88b40b0c3f0e'; expected=change",
+                "control": {
+                  "accepted": true,
+                  "error": null,
+                  "finite": true,
+                  "metadata": {
+                    "adapter": "StatsForecastParameterAdapter",
+                    "forecast_column": "SeasonalNaive",
+                    "model_signature": "(season_length: int, alias: str = 'SeasonalNaive', prediction_intervals: Optional[statsforecast.utils.ConformalIntervals] = None)"
+                  },
+                  "observables": {
+                    "metric": 0.14285714285714285
+                  },
+                  "output_shape": [
+                    7,
+                    3
+                  ],
+                  "prediction_sha256": "c2f5a1f2398b44e1efe198951463bc81381863efaf58aa3ae4b8a1ba3fae2a78",
+                  "runtime_seconds": 0.001243152997631114,
+                  "success": true
+                },
+                "matched_expectation": true,
+                "repeat": 0,
+                "seed": 42,
+                "treatment": {
+                  "accepted": true,
+                  "error": null,
+                  "finite": true,
+                  "metadata": {
+                    "adapter": "StatsForecastParameterAdapter",
+                    "forecast_column": "SeasonalNaive",
+                    "model_signature": "(season_length: int, alias: str = 'SeasonalNaive', prediction_intervals: Optional[statsforecast.utils.ConformalIntervals] = None)"
+                  },
+                  "observables": {
+                    "metric": 0.7142857142857143
+                  },
+                  "output_shape": [
+                    7,
+                    3
+                  ],
+                  "prediction_sha256": "509fca4afba24ff6395235fe46d6a4f4f18a12d395a67cf0d2eb88b40b0c3f0e",
+                  "runtime_seconds": 0.0011630709996097721,
+                  "success": true
+                }
+              }
+            ],
+            "pairs_eligible": 2,
+            "pairs_failed": 0,
+            "pairs_matched": 2,
+            "pairs_total": 2,
+            "parameter": "season_length",
+            "probe_id": "statsforecast-season-length-prediction",
+            "prospective_evaluated": false,
+            "support_reason": null,
+            "supported": true,
+            "treatment_aggregate": null
+          },
+          "runtime": {
+            "candidate": "/mnt/e/env/ts/loto_forecast_platform/environments/statsforecast-py313/.venv/bin/python",
+            "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/statsforecast-py313/.venv/bin/python",
+            "imports": {
+              "mlforecast": false,
+              "numpy": true,
+              "optuna": false,
+              "pandas": true,
+              "pydantic": true,
+              "pytest": false,
+              "sklearn": true,
+              "statsforecast": true
+            },
+            "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/statsforecast-py313/.venv",
+            "python": "3.13.13",
+            "returncode": 0,
+            "stderr": "",
+            "versions": {
+              "mlforecast": null,
+              "numpy": "2.5.2",
+              "optuna": null,
+              "pandas": "2.3.3",
+              "pydantic": "2.13.4",
+              "pytest": null,
+              "scikit-learn": "1.9.0",
+              "statsforecast": "2.1.1"
+            }
+          }
+        }
+      },
+      "results": [
+        {
+          "control_aggregate": {
+            "count": 2,
+            "maximum": 1.0,
+            "mean": 1.0,
+            "minimum": 1.0,
+            "std": 0.0,
+            "worst": 1.0
+          },
+          "expected_relation": "increase",
+          "expected_surface": "trial_count",
+          "holdout_evaluated": false,
+          "library": "mlforecast",
+          "matched_fraction": 1.0,
+          "model": "AutoLinearRegression",
+          "outcome": "effective",
+          "paired": [
+            {
+              "comparison": "control=1; treatment=2; expected=increase",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "MLForecastParameterAdapter",
+                  "fit_signature": "(self, df: Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], n_windows: int, h: int, num_samples: int, step_size: Optional[int] = None, input_size: Optional[int] = None, refit: Union[bool, int] = False, loss: Optional[Callable[[Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame]], float]] = None, id_col: str = 'unique_id', time_col: str = 'ds', target_col: str = 'y', study_kwargs: Optional[Dict[str, Any]] = None, optimize_kwargs: Optional[Dict[str, Any]] = None, fitted: bool = False, prediction_intervals: Optional[mlforecast.conformal_prediction.PredictionIntervals] = None, weight_col: Optional[numpy.ndarray] = None) -> 'AutoMLForecast'",
+                  "lags": "1,2,3,5,10",
+                  "model_signature": "(config: Optional[Callable[[optuna.trial._trial.Trial], Dict[str, Any]]] = None)"
+                },
+                "observables": {
+                  "best_value": 0.09482168970392982,
+                  "history": 48,
+                  "metric": 1.0,
+                  "trial_count": 1
+                },
+                "output_shape": [
+                  3,
+                  3
+                ],
+                "prediction_sha256": "888a0a076b3dce43ab4c916607ce4a355d62ccbe9a7d6415c559d7aede866307",
+                "runtime_seconds": 0.1338551640001242,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 1,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "MLForecastParameterAdapter",
+                  "fit_signature": "(self, df: Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], n_windows: int, h: int, num_samples: int, step_size: Optional[int] = None, input_size: Optional[int] = None, refit: Union[bool, int] = False, loss: Optional[Callable[[Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame]], float]] = None, id_col: str = 'unique_id', time_col: str = 'ds', target_col: str = 'y', study_kwargs: Optional[Dict[str, Any]] = None, optimize_kwargs: Optional[Dict[str, Any]] = None, fitted: bool = False, prediction_intervals: Optional[mlforecast.conformal_prediction.PredictionIntervals] = None, weight_col: Optional[numpy.ndarray] = None) -> 'AutoMLForecast'",
+                  "lags": "1,2,3,5,10",
+                  "model_signature": "(config: Optional[Callable[[optuna.trial._trial.Trial], Dict[str, Any]]] = None)"
+                },
+                "observables": {
+                  "best_value": 0.09482168970392982,
+                  "history": 48,
+                  "metric": 1.0,
+                  "trial_count": 2
+                },
+                "output_shape": [
+                  3,
+                  3
+                ],
+                "prediction_sha256": "888a0a076b3dce43ab4c916607ce4a355d62ccbe9a7d6415c559d7aede866307",
+                "runtime_seconds": 0.027575077998335473,
+                "success": true
+              }
+            },
+            {
+              "comparison": "control=1; treatment=2; expected=increase",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "MLForecastParameterAdapter",
+                  "fit_signature": "(self, df: Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], n_windows: int, h: int, num_samples: int, step_size: Optional[int] = None, input_size: Optional[int] = None, refit: Union[bool, int] = False, loss: Optional[Callable[[Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame]], float]] = None, id_col: str = 'unique_id', time_col: str = 'ds', target_col: str = 'y', study_kwargs: Optional[Dict[str, Any]] = None, optimize_kwargs: Optional[Dict[str, Any]] = None, fitted: bool = False, prediction_intervals: Optional[mlforecast.conformal_prediction.PredictionIntervals] = None, weight_col: Optional[numpy.ndarray] = None) -> 'AutoMLForecast'",
+                  "lags": "1,2,3,5,10",
+                  "model_signature": "(config: Optional[Callable[[optuna.trial._trial.Trial], Dict[str, Any]]] = None)"
+                },
+                "observables": {
+                  "best_value": 0.09813654002999916,
+                  "history": 48,
+                  "metric": 1.0,
+                  "trial_count": 1
+                },
+                "output_shape": [
+                  3,
+                  3
+                ],
+                "prediction_sha256": "d0b3468c9ede5fbd185f65d28f0073b4b0802e07caa908994095b505d8f4f22b",
+                "runtime_seconds": 0.016375386003346648,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 42,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "MLForecastParameterAdapter",
+                  "fit_signature": "(self, df: Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], n_windows: int, h: int, num_samples: int, step_size: Optional[int] = None, input_size: Optional[int] = None, refit: Union[bool, int] = False, loss: Optional[Callable[[Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame], Union[pandas.core.frame.DataFrame, utilsforecast.compat.pl_DataFrame]], float]] = None, id_col: str = 'unique_id', time_col: str = 'ds', target_col: str = 'y', study_kwargs: Optional[Dict[str, Any]] = None, optimize_kwargs: Optional[Dict[str, Any]] = None, fitted: bool = False, prediction_intervals: Optional[mlforecast.conformal_prediction.PredictionIntervals] = None, weight_col: Optional[numpy.ndarray] = None) -> 'AutoMLForecast'",
+                  "lags": "1,2,3,5,10",
+                  "model_signature": "(config: Optional[Callable[[optuna.trial._trial.Trial], Dict[str, Any]]] = None)"
+                },
+                "observables": {
+                  "best_value": 0.04936151676150657,
+                  "history": 48,
+                  "metric": 1.0,
+                  "trial_count": 2
+                },
+                "output_shape": [
+                  3,
+                  3
+                ],
+                "prediction_sha256": "49b680bdde0ccfc6bbd31d2d5b97be17bf94172de2398f88919390072d9f9109",
+                "runtime_seconds": 0.026599372002237942,
+                "success": true
+              }
+            }
+          ],
+          "pairs_eligible": 2,
+          "pairs_failed": 0,
+          "pairs_matched": 2,
+          "pairs_total": 2,
+          "parameter": "num_samples",
+          "probe_id": "mlforecast-num-samples-trial-count",
+          "prospective_evaluated": false,
+          "support_reason": null,
+          "supported": true,
+          "treatment_aggregate": {
+            "count": 2,
+            "maximum": 2.0,
+            "mean": 2.0,
+            "minimum": 2.0,
+            "std": 0.0,
+            "worst": 2.0
+          }
+        },
+        {
+          "control_aggregate": null,
+          "expected_relation": "change",
+          "expected_surface": "prediction",
+          "holdout_evaluated": false,
+          "library": "statsforecast",
+          "matched_fraction": 1.0,
+          "model": "SeasonalNaive",
+          "outcome": "effective",
+          "paired": [
+            {
+              "comparison": "control='a66ab855a998e62a02741a13b584779d24f52d7fc8f057c161f7f328e85e3f3b'; treatment='565e142f442be713db61c07189d0c74a3c69998aeb0b447243195af96fc9bd1b'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "StatsForecastParameterAdapter",
+                  "forecast_column": "SeasonalNaive",
+                  "model_signature": "(season_length: int, alias: str = 'SeasonalNaive', prediction_intervals: Optional[statsforecast.utils.ConformalIntervals] = None)"
+                },
+                "observables": {
+                  "metric": 0.14285714285714285
+                },
+                "output_shape": [
+                  7,
+                  3
+                ],
+                "prediction_sha256": "a66ab855a998e62a02741a13b584779d24f52d7fc8f057c161f7f328e85e3f3b",
+                "runtime_seconds": 0.0038346759974956512,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 1,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "StatsForecastParameterAdapter",
+                  "forecast_column": "SeasonalNaive",
+                  "model_signature": "(season_length: int, alias: str = 'SeasonalNaive', prediction_intervals: Optional[statsforecast.utils.ConformalIntervals] = None)"
+                },
+                "observables": {
+                  "metric": 0.7142857142857143
+                },
+                "output_shape": [
+                  7,
+                  3
+                ],
+                "prediction_sha256": "565e142f442be713db61c07189d0c74a3c69998aeb0b447243195af96fc9bd1b",
+                "runtime_seconds": 0.001428081995982211,
+                "success": true
+              }
+            },
+            {
+              "comparison": "control='c2f5a1f2398b44e1efe198951463bc81381863efaf58aa3ae4b8a1ba3fae2a78'; treatment='509fca4afba24ff6395235fe46d6a4f4f18a12d395a67cf0d2eb88b40b0c3f0e'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "StatsForecastParameterAdapter",
+                  "forecast_column": "SeasonalNaive",
+                  "model_signature": "(season_length: int, alias: str = 'SeasonalNaive', prediction_intervals: Optional[statsforecast.utils.ConformalIntervals] = None)"
+                },
+                "observables": {
+                  "metric": 0.14285714285714285
+                },
+                "output_shape": [
+                  7,
+                  3
+                ],
+                "prediction_sha256": "c2f5a1f2398b44e1efe198951463bc81381863efaf58aa3ae4b8a1ba3fae2a78",
+                "runtime_seconds": 0.001243152997631114,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 42,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "StatsForecastParameterAdapter",
+                  "forecast_column": "SeasonalNaive",
+                  "model_signature": "(season_length: int, alias: str = 'SeasonalNaive', prediction_intervals: Optional[statsforecast.utils.ConformalIntervals] = None)"
+                },
+                "observables": {
+                  "metric": 0.7142857142857143
+                },
+                "output_shape": [
+                  7,
+                  3
+                ],
+                "prediction_sha256": "509fca4afba24ff6395235fe46d6a4f4f18a12d395a67cf0d2eb88b40b0c3f0e",
+                "runtime_seconds": 0.0011630709996097721,
+                "success": true
+              }
+            }
+          ],
+          "pairs_eligible": 2,
+          "pairs_failed": 0,
+          "pairs_matched": 2,
+          "pairs_total": 2,
+          "parameter": "season_length",
+          "probe_id": "statsforecast-season-length-prediction",
+          "prospective_evaluated": false,
+          "support_reason": null,
+          "supported": true,
+          "treatment_aggregate": null
+        }
+      ]
+    }
+  },
+  "phase5b": {
+    "accuracy_ranking": false,
+    "coverage": {
+      "next": "phase6_formal_accuracy_evaluation",
+      "phase4_runtime_target_total": 8,
+      "phase4_runtime_targets_with_parameter_effectiveness": 8,
+      "phase5_complete": true,
+      "phase5a_verified_probe_count": 2,
+      "phase5b_runtime_target_count": 7
+    },
+    "dependencies_modified": false,
+    "focused_tests": {
+      "returncode": 0,
+      "runtime": "/mnt/e/env/ts/loto_forecast_platform/.venv/bin/python",
+      "stdout_tail": "........                                                                 [100%]\n"
+    },
+    "holdout_evaluated": false,
+    "lockfile_modified": false,
+    "phase": "PHASE5B_RUNTIME_FAMILY_PARAMETER_EFFECTIVENESS",
+    "prospective_evaluated": false,
+    "run_id": "20260826-153243",
+    "schema_version": 1,
+    "source_contract": {
+      "pyproject_sha256": "e2904a9ed042e83518cc878f5556ea8bdb1d318d9d4b2dcff4e0b607e4df43c2",
+      "source_sha": "03c366ed929d897e80f6541c26132ba5419f440d",
+      "spec_sha256": "f2044096e469cf978ec070ff20c6e33e3ae7674f44d7024791ca15937007c37b",
+      "uv_lock_sha256": "44744e1707fbe342767baf0842ba26bcfa2fa8b855bce914866f755b7370670f"
+    },
+    "source_sha": "03c366ed929d897e80f6541c26132ba5419f440d",
+    "status": "VERIFIED",
+    "targets": [
+      {
+        "checks": {
+          "all_observations_valid": true,
+          "effective": true,
+          "holdout_false": true,
+          "matched_fraction": true,
+          "paired_count": true,
+          "pairs_eligible": true,
+          "pairs_failed": true,
+          "pairs_matched": true,
+          "pairs_total": true,
+          "prospective_false": true
+        },
+        "evidence_dir": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase5b-runtime-family-effectiveness-20260826-153243/evidence/darts-torch",
+        "identity": {
+          "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/darts-torch/.venv/bin/python",
+          "import_error": null,
+          "imported": true,
+          "library": "darts",
+          "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/darts-torch/.venv",
+          "python": "3.13.13",
+          "version": null
+        },
+        "result": {
+          "control_aggregate": null,
+          "expected_relation": "change",
+          "expected_surface": "prediction",
+          "holdout_evaluated": false,
+          "library": "darts",
+          "matched_fraction": 1.0,
+          "model": "NaiveSeasonal",
+          "outcome": "effective",
+          "paired": [
+            {
+              "comparison": "control='73f183198d086df4339401ee240c6535d1347d9000764e3ac06b70d7d682968d'; treatment='130c6b827b5e841ffc093bc609a2f9ff8029fc24bbe6b52cee7267a0ef9cf76a'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "DartsParameterAdapterV2",
+                  "model_signature": "(*args, **kwargs)"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7,
+                  1
+                ],
+                "prediction_sha256": "73f183198d086df4339401ee240c6535d1347d9000764e3ac06b70d7d682968d",
+                "runtime_seconds": 0.0006841040012659505,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 1,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "DartsParameterAdapterV2",
+                  "model_signature": "(*args, **kwargs)"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7,
+                  1
+                ],
+                "prediction_sha256": "130c6b827b5e841ffc093bc609a2f9ff8029fc24bbe6b52cee7267a0ef9cf76a",
+                "runtime_seconds": 0.0002507940007490106,
+                "success": true
+              }
+            },
+            {
+              "comparison": "control='d65148fc3239bdc9417076e5163107507327abf20ad3cb25fa6e4e634cd429de'; treatment='96c7ff0e442e68bf4105025ba81290a37762c25bd13c82a389386d48163bb953'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "DartsParameterAdapterV2",
+                  "model_signature": "(*args, **kwargs)"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7,
+                  1
+                ],
+                "prediction_sha256": "d65148fc3239bdc9417076e5163107507327abf20ad3cb25fa6e4e634cd429de",
+                "runtime_seconds": 0.00019053000141866505,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 42,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "DartsParameterAdapterV2",
+                  "model_signature": "(*args, **kwargs)"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7,
+                  1
+                ],
+                "prediction_sha256": "96c7ff0e442e68bf4105025ba81290a37762c25bd13c82a389386d48163bb953",
+                "runtime_seconds": 0.00014989399642217904,
+                "success": true
+              }
+            }
+          ],
+          "pairs_eligible": 2,
+          "pairs_failed": 0,
+          "pairs_matched": 2,
+          "pairs_total": 2,
+          "parameter": "K",
+          "probe_id": "darts-naive-seasonal-k-prediction",
+          "prospective_evaluated": false,
+          "support_reason": null,
+          "supported": true,
+          "treatment_aggregate": null
+        },
+        "target": "darts-torch"
+      },
+      {
+        "checks": {
+          "all_observations_valid": true,
+          "effective": true,
+          "holdout_false": true,
+          "matched_fraction": true,
+          "paired_count": true,
+          "pairs_eligible": true,
+          "pairs_failed": true,
+          "pairs_matched": true,
+          "pairs_total": true,
+          "prospective_false": true
+        },
+        "evidence_dir": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase5b-runtime-family-effectiveness-20260826-153243/evidence/darts-notorch",
+        "identity": {
+          "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/darts-notorch/.venv/bin/python",
+          "import_error": null,
+          "imported": true,
+          "library": "darts",
+          "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/darts-notorch/.venv",
+          "python": "3.13.13",
+          "version": null
+        },
+        "result": {
+          "control_aggregate": null,
+          "expected_relation": "change",
+          "expected_surface": "prediction",
+          "holdout_evaluated": false,
+          "library": "darts",
+          "matched_fraction": 1.0,
+          "model": "NaiveSeasonal",
+          "outcome": "effective",
+          "paired": [
+            {
+              "comparison": "control='73f183198d086df4339401ee240c6535d1347d9000764e3ac06b70d7d682968d'; treatment='130c6b827b5e841ffc093bc609a2f9ff8029fc24bbe6b52cee7267a0ef9cf76a'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "DartsParameterAdapterV2",
+                  "model_signature": "(*args, **kwargs)"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7,
+                  1
+                ],
+                "prediction_sha256": "73f183198d086df4339401ee240c6535d1347d9000764e3ac06b70d7d682968d",
+                "runtime_seconds": 0.0038709630025550723,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 1,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "DartsParameterAdapterV2",
+                  "model_signature": "(*args, **kwargs)"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7,
+                  1
+                ],
+                "prediction_sha256": "130c6b827b5e841ffc093bc609a2f9ff8029fc24bbe6b52cee7267a0ef9cf76a",
+                "runtime_seconds": 0.00031803199817659333,
+                "success": true
+              }
+            },
+            {
+              "comparison": "control='d65148fc3239bdc9417076e5163107507327abf20ad3cb25fa6e4e634cd429de'; treatment='96c7ff0e442e68bf4105025ba81290a37762c25bd13c82a389386d48163bb953'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "DartsParameterAdapterV2",
+                  "model_signature": "(*args, **kwargs)"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7,
+                  1
+                ],
+                "prediction_sha256": "d65148fc3239bdc9417076e5163107507327abf20ad3cb25fa6e4e634cd429de",
+                "runtime_seconds": 0.0002262579946545884,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 42,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "DartsParameterAdapterV2",
+                  "model_signature": "(*args, **kwargs)"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7,
+                  1
+                ],
+                "prediction_sha256": "96c7ff0e442e68bf4105025ba81290a37762c25bd13c82a389386d48163bb953",
+                "runtime_seconds": 0.0001753209944581613,
+                "success": true
+              }
+            }
+          ],
+          "pairs_eligible": 2,
+          "pairs_failed": 0,
+          "pairs_matched": 2,
+          "pairs_total": 2,
+          "parameter": "K",
+          "probe_id": "darts-naive-seasonal-k-prediction",
+          "prospective_evaluated": false,
+          "support_reason": null,
+          "supported": true,
+          "treatment_aggregate": null
+        },
+        "target": "darts-notorch"
+      },
+      {
+        "checks": {
+          "all_observations_valid": true,
+          "effective": true,
+          "holdout_false": true,
+          "matched_fraction": true,
+          "paired_count": true,
+          "pairs_eligible": true,
+          "pairs_failed": true,
+          "pairs_matched": true,
+          "pairs_total": true,
+          "prospective_false": true
+        },
+        "evidence_dir": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase5b-runtime-family-effectiveness-20260826-153243/evidence/gluonts-latest",
+        "identity": {
+          "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/gluonts-latest/.venv/bin/python",
+          "import_error": null,
+          "imported": true,
+          "library": "gluonts",
+          "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/gluonts-latest/.venv",
+          "python": "3.13.13",
+          "version": "0.17.0"
+        },
+        "result": {
+          "control_aggregate": null,
+          "expected_relation": "change",
+          "expected_surface": "prediction",
+          "holdout_evaluated": false,
+          "library": "gluonts",
+          "matched_fraction": 1.0,
+          "model": "SeasonalNaivePredictor",
+          "outcome": "effective",
+          "paired": [
+            {
+              "comparison": "control='65425a465bd26289aa3051fedf7620871a7601d7c7ae2000da1b389722bcbe66'; treatment='63032b6eac9aff112ed6fa49efd673a71b6ccb803fd13f3507c20b37fccfa5eb'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "GluonTSParameterAdapter",
+                  "model_signature": "(prediction_length: int, season_length: Union[int, Callable], imputation_method: gluonts.transform.feature.MissingValueImputation = gluonts.transform.feature.LastValueImputation()) -> None"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "65425a465bd26289aa3051fedf7620871a7601d7c7ae2000da1b389722bcbe66",
+                "runtime_seconds": 0.0006892029996379279,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 1,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "GluonTSParameterAdapter",
+                  "model_signature": "(prediction_length: int, season_length: Union[int, Callable], imputation_method: gluonts.transform.feature.MissingValueImputation = gluonts.transform.feature.LastValueImputation()) -> None"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "63032b6eac9aff112ed6fa49efd673a71b6ccb803fd13f3507c20b37fccfa5eb",
+                "runtime_seconds": 0.0002462859993102029,
+                "success": true
+              }
+            },
+            {
+              "comparison": "control='c8e6b69428e6b248e9c197ab47d5006a06b74dfdf08f2f9c34802eb87f8ac297'; treatment='543cf5d86525a63a78debb1ead5438af0752d46c41278eeee7ea47389af82309'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "GluonTSParameterAdapter",
+                  "model_signature": "(prediction_length: int, season_length: Union[int, Callable], imputation_method: gluonts.transform.feature.MissingValueImputation = gluonts.transform.feature.LastValueImputation()) -> None"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "c8e6b69428e6b248e9c197ab47d5006a06b74dfdf08f2f9c34802eb87f8ac297",
+                "runtime_seconds": 0.00019216299551771954,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 42,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "GluonTSParameterAdapter",
+                  "model_signature": "(prediction_length: int, season_length: Union[int, Callable], imputation_method: gluonts.transform.feature.MissingValueImputation = gluonts.transform.feature.LastValueImputation()) -> None"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "543cf5d86525a63a78debb1ead5438af0752d46c41278eeee7ea47389af82309",
+                "runtime_seconds": 0.00016457099991384894,
+                "success": true
+              }
+            }
+          ],
+          "pairs_eligible": 2,
+          "pairs_failed": 0,
+          "pairs_matched": 2,
+          "pairs_total": 2,
+          "parameter": "season_length",
+          "probe_id": "gluonts-seasonal-naive-season-length-prediction",
+          "prospective_evaluated": false,
+          "support_reason": null,
+          "supported": true,
+          "treatment_aggregate": null
+        },
+        "target": "gluonts-latest"
+      },
+      {
+        "checks": {
+          "all_observations_valid": true,
+          "effective": true,
+          "holdout_false": true,
+          "matched_fraction": true,
+          "paired_count": true,
+          "pairs_eligible": true,
+          "pairs_failed": true,
+          "pairs_matched": true,
+          "pairs_total": true,
+          "prospective_false": true
+        },
+        "evidence_dir": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase5b-runtime-family-effectiveness-20260826-153243/evidence/gluonts-compat",
+        "identity": {
+          "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/gluonts-compat/.venv/bin/python",
+          "import_error": null,
+          "imported": true,
+          "library": "gluonts",
+          "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/gluonts-compat/.venv",
+          "python": "3.13.13",
+          "version": "0.16.3"
+        },
+        "result": {
+          "control_aggregate": null,
+          "expected_relation": "change",
+          "expected_surface": "prediction",
+          "holdout_evaluated": false,
+          "library": "gluonts",
+          "matched_fraction": 1.0,
+          "model": "SeasonalNaivePredictor",
+          "outcome": "effective",
+          "paired": [
+            {
+              "comparison": "control='65425a465bd26289aa3051fedf7620871a7601d7c7ae2000da1b389722bcbe66'; treatment='63032b6eac9aff112ed6fa49efd673a71b6ccb803fd13f3507c20b37fccfa5eb'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "GluonTSParameterAdapter",
+                  "model_signature": "(prediction_length: int, season_length: Union[int, Callable], imputation_method: gluonts.transform.feature.MissingValueImputation = gluonts.transform.feature.LastValueImputation()) -> None"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "65425a465bd26289aa3051fedf7620871a7601d7c7ae2000da1b389722bcbe66",
+                "runtime_seconds": 0.0007497490005334839,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 1,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "GluonTSParameterAdapter",
+                  "model_signature": "(prediction_length: int, season_length: Union[int, Callable], imputation_method: gluonts.transform.feature.MissingValueImputation = gluonts.transform.feature.LastValueImputation()) -> None"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "63032b6eac9aff112ed6fa49efd673a71b6ccb803fd13f3507c20b37fccfa5eb",
+                "runtime_seconds": 0.0002713130015763454,
+                "success": true
+              }
+            },
+            {
+              "comparison": "control='c8e6b69428e6b248e9c197ab47d5006a06b74dfdf08f2f9c34802eb87f8ac297'; treatment='543cf5d86525a63a78debb1ead5438af0752d46c41278eeee7ea47389af82309'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "GluonTSParameterAdapter",
+                  "model_signature": "(prediction_length: int, season_length: Union[int, Callable], imputation_method: gluonts.transform.feature.MissingValueImputation = gluonts.transform.feature.LastValueImputation()) -> None"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "c8e6b69428e6b248e9c197ab47d5006a06b74dfdf08f2f9c34802eb87f8ac297",
+                "runtime_seconds": 0.00020980699628125876,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 42,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "GluonTSParameterAdapter",
+                  "model_signature": "(prediction_length: int, season_length: Union[int, Callable], imputation_method: gluonts.transform.feature.MissingValueImputation = gluonts.transform.feature.LastValueImputation()) -> None"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "543cf5d86525a63a78debb1ead5438af0752d46c41278eeee7ea47389af82309",
+                "runtime_seconds": 0.00017241599562112242,
+                "success": true
+              }
+            }
+          ],
+          "pairs_eligible": 2,
+          "pairs_failed": 0,
+          "pairs_matched": 2,
+          "pairs_total": 2,
+          "parameter": "season_length",
+          "probe_id": "gluonts-seasonal-naive-season-length-prediction",
+          "prospective_evaluated": false,
+          "support_reason": null,
+          "supported": true,
+          "treatment_aggregate": null
+        },
+        "target": "gluonts-compat"
+      },
+      {
+        "checks": {
+          "all_observations_valid": true,
+          "effective": true,
+          "holdout_false": true,
+          "matched_fraction": true,
+          "paired_count": true,
+          "pairs_eligible": true,
+          "pairs_failed": true,
+          "pairs_matched": true,
+          "pairs_total": true,
+          "prospective_false": true
+        },
+        "evidence_dir": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase5b-runtime-family-effectiveness-20260826-153243/evidence/sktime-classic-py312",
+        "identity": {
+          "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/sktime-classic-py312/.venv/bin/python",
+          "import_error": null,
+          "imported": true,
+          "library": "sktime",
+          "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/sktime-classic-py312/.venv",
+          "python": "3.12.13",
+          "version": "1.0.1"
+        },
+        "result": {
+          "control_aggregate": null,
+          "expected_relation": "change",
+          "expected_surface": "prediction",
+          "holdout_evaluated": false,
+          "library": "sktime",
+          "matched_fraction": 1.0,
+          "model": "NaiveForecaster",
+          "outcome": "effective",
+          "paired": [
+            {
+              "comparison": "control='73f183198d086df4339401ee240c6535d1347d9000764e3ac06b70d7d682968d'; treatment='00e14215e2f5ddb6b646ad62918f3bc14ed27479e0e745a2cd6b1bf6f79155c1'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "SktimeParameterAdapter",
+                  "model_signature": "(strategy='last', window_length=None, sp=1)"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "73f183198d086df4339401ee240c6535d1347d9000764e3ac06b70d7d682968d",
+                "runtime_seconds": 0.01684870399913052,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 1,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "SktimeParameterAdapter",
+                  "model_signature": "(strategy='last', window_length=None, sp=1)"
+                },
+                "observables": {
+                  "metric": 0.42857142857142855
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "00e14215e2f5ddb6b646ad62918f3bc14ed27479e0e745a2cd6b1bf6f79155c1",
+                "runtime_seconds": 0.0026233829994453117,
+                "success": true
+              }
+            },
+            {
+              "comparison": "control='d65148fc3239bdc9417076e5163107507327abf20ad3cb25fa6e4e634cd429de'; treatment='f423e6ffe7aecef95efe1402f4f28a2775012afb0a3c9c6aece1acaaa415ed68'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "SktimeParameterAdapter",
+                  "model_signature": "(strategy='last', window_length=None, sp=1)"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "d65148fc3239bdc9417076e5163107507327abf20ad3cb25fa6e4e634cd429de",
+                "runtime_seconds": 0.005634669003484305,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 42,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "SktimeParameterAdapter",
+                  "model_signature": "(strategy='last', window_length=None, sp=1)"
+                },
+                "observables": {
+                  "metric": 0.42857142857142855
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "f423e6ffe7aecef95efe1402f4f28a2775012afb0a3c9c6aece1acaaa415ed68",
+                "runtime_seconds": 0.0022763759989175014,
+                "success": true
+              }
+            }
+          ],
+          "pairs_eligible": 2,
+          "pairs_failed": 0,
+          "pairs_matched": 2,
+          "pairs_total": 2,
+          "parameter": "strategy",
+          "probe_id": "sktime-naive-strategy-prediction",
+          "prospective_evaluated": false,
+          "support_reason": null,
+          "supported": true,
+          "treatment_aggregate": null
+        },
+        "target": "sktime-classic-py312"
+      },
+      {
+        "checks": {
+          "all_observations_valid": true,
+          "effective": true,
+          "holdout_false": true,
+          "matched_fraction": true,
+          "paired_count": true,
+          "pairs_eligible": true,
+          "pairs_failed": true,
+          "pairs_matched": true,
+          "pairs_total": true,
+          "prospective_false": true
+        },
+        "evidence_dir": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase5b-runtime-family-effectiveness-20260826-153243/evidence/sktime-core-py313",
+        "identity": {
+          "executable": "/mnt/e/env/ts/loto_forecast_platform/environments/sktime-core-py313/.venv/bin/python",
+          "import_error": null,
+          "imported": true,
+          "library": "sktime",
+          "prefix": "/mnt/e/env/ts/loto_forecast_platform/environments/sktime-core-py313/.venv",
+          "python": "3.13.13",
+          "version": "1.0.1"
+        },
+        "result": {
+          "control_aggregate": null,
+          "expected_relation": "change",
+          "expected_surface": "prediction",
+          "holdout_evaluated": false,
+          "library": "sktime",
+          "matched_fraction": 1.0,
+          "model": "NaiveForecaster",
+          "outcome": "effective",
+          "paired": [
+            {
+              "comparison": "control='73f183198d086df4339401ee240c6535d1347d9000764e3ac06b70d7d682968d'; treatment='00e14215e2f5ddb6b646ad62918f3bc14ed27479e0e745a2cd6b1bf6f79155c1'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "SktimeParameterAdapter",
+                  "model_signature": "(strategy='last', window_length=None, sp=1)"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "73f183198d086df4339401ee240c6535d1347d9000764e3ac06b70d7d682968d",
+                "runtime_seconds": 0.01992112700099824,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 1,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "SktimeParameterAdapter",
+                  "model_signature": "(strategy='last', window_length=None, sp=1)"
+                },
+                "observables": {
+                  "metric": 0.42857142857142855
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "00e14215e2f5ddb6b646ad62918f3bc14ed27479e0e745a2cd6b1bf6f79155c1",
+                "runtime_seconds": 0.0030019789992365986,
+                "success": true
+              }
+            },
+            {
+              "comparison": "control='d65148fc3239bdc9417076e5163107507327abf20ad3cb25fa6e4e634cd429de'; treatment='f423e6ffe7aecef95efe1402f4f28a2775012afb0a3c9c6aece1acaaa415ed68'; expected=change",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "SktimeParameterAdapter",
+                  "model_signature": "(strategy='last', window_length=None, sp=1)"
+                },
+                "observables": {
+                  "metric": 0.2857142857142857
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "d65148fc3239bdc9417076e5163107507327abf20ad3cb25fa6e4e634cd429de",
+                "runtime_seconds": 0.005376061002607457,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 42,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "SktimeParameterAdapter",
+                  "model_signature": "(strategy='last', window_length=None, sp=1)"
+                },
+                "observables": {
+                  "metric": 0.42857142857142855
+                },
+                "output_shape": [
+                  7
+                ],
+                "prediction_sha256": "f423e6ffe7aecef95efe1402f4f28a2775012afb0a3c9c6aece1acaaa415ed68",
+                "runtime_seconds": 0.002283970999997109,
+                "success": true
+              }
+            }
+          ],
+          "pairs_eligible": 2,
+          "pairs_failed": 0,
+          "pairs_matched": 2,
+          "pairs_total": 2,
+          "parameter": "strategy",
+          "probe_id": "sktime-naive-strategy-prediction",
+          "prospective_evaluated": false,
+          "support_reason": null,
+          "supported": true,
+          "treatment_aggregate": null
+        },
+        "target": "sktime-core-py313"
+      },
+      {
+        "checks": {
+          "all_observations_valid": true,
+          "effective": true,
+          "holdout_false": true,
+          "matched_fraction": true,
+          "paired_count": true,
+          "pairs_eligible": true,
+          "pairs_failed": true,
+          "pairs_matched": true,
+          "pairs_total": true,
+          "prospective_false": true,
+          "toto_cuda_execution": true
+        },
+        "evidence_dir": "/mnt/e/env/ts/loto_forecast_platform/artifacts/phase5b-runtime-family-effectiveness-20260826-153243/evidence/toto2-4m-py312",
+        "identity": {
+          "executable": "/mnt/e/env/ts/loto_forecast_platform/.runtime-envs/toto/bin/python",
+          "import_error": null,
+          "imported": true,
+          "library": "toto2",
+          "prefix": "/mnt/e/env/ts/loto_forecast_platform/.runtime-envs/toto",
+          "python": "3.12.13",
+          "version": "2.0.0"
+        },
+        "result": {
+          "control_aggregate": {
+            "count": 2,
+            "maximum": 128.0,
+            "mean": 128.0,
+            "minimum": 128.0,
+            "std": 0.0,
+            "worst": 128.0
+          },
+          "expected_relation": "increase",
+          "expected_surface": "history",
+          "holdout_evaluated": false,
+          "library": "toto2",
+          "matched_fraction": 1.0,
+          "model": "toto-2.0-4m",
+          "outcome": "effective",
+          "paired": [
+            {
+              "comparison": "control=128; treatment=256; expected=increase",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "Toto2MinimalParameterAdapter",
+                  "cpu_fallback": false,
+                  "execution_device": "cuda:0",
+                  "input_shape": [
+                    1,
+                    1,
+                    128
+                  ],
+                  "model_device": "cuda:0",
+                  "output_device": "cuda:0",
+                  "peak_vram_bytes": 64238592
+                },
+                "observables": {
+                  "history": 128
+                },
+                "output_shape": [
+                  9,
+                  1,
+                  1,
+                  1
+                ],
+                "prediction_sha256": "dc2eaa751ce0daa4d4148661885e60e8f803dd129ffe8ca17348da42d3eb02df",
+                "runtime_seconds": 2.758100874001684,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 1,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "Toto2MinimalParameterAdapter",
+                  "cpu_fallback": false,
+                  "execution_device": "cuda:0",
+                  "input_shape": [
+                    1,
+                    1,
+                    256
+                  ],
+                  "model_device": "cuda:0",
+                  "output_device": "cuda:0",
+                  "peak_vram_bytes": 80894464
+                },
+                "observables": {
+                  "history": 256
+                },
+                "output_shape": [
+                  9,
+                  1,
+                  1,
+                  1
+                ],
+                "prediction_sha256": "99c214935bb05d2e6efd077d04659022c38ada26acd5fc13b97af4e43709280b",
+                "runtime_seconds": 0.06132295999850612,
+                "success": true
+              }
+            },
+            {
+              "comparison": "control=128; treatment=256; expected=increase",
+              "control": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "Toto2MinimalParameterAdapter",
+                  "cpu_fallback": false,
+                  "execution_device": "cuda:0",
+                  "input_shape": [
+                    1,
+                    1,
+                    128
+                  ],
+                  "model_device": "cuda:0",
+                  "output_device": "cuda:0",
+                  "peak_vram_bytes": 64238592
+                },
+                "observables": {
+                  "history": 128
+                },
+                "output_shape": [
+                  9,
+                  1,
+                  1,
+                  1
+                ],
+                "prediction_sha256": "e02b219eaf2f46cd6a2d499fcb6a07058af1c62cce17873a1c75901879eacc61",
+                "runtime_seconds": 0.24286145200312603,
+                "success": true
+              },
+              "matched_expectation": true,
+              "repeat": 0,
+              "seed": 42,
+              "treatment": {
+                "accepted": true,
+                "error": null,
+                "finite": true,
+                "metadata": {
+                  "adapter": "Toto2MinimalParameterAdapter",
+                  "cpu_fallback": false,
+                  "execution_device": "cuda:0",
+                  "input_shape": [
+                    1,
+                    1,
+                    256
+                  ],
+                  "model_device": "cuda:0",
+                  "output_device": "cuda:0",
+                  "peak_vram_bytes": 80894464
+                },
+                "observables": {
+                  "history": 256
+                },
+                "output_shape": [
+                  9,
+                  1,
+                  1,
+                  1
+                ],
+                "prediction_sha256": "5dc916b5f20486464aa4e4ec6c4527944f510a82399b2946bf735a7bfcc5f00d",
+                "runtime_seconds": 0.04036761699535418,
+                "success": true
+              }
+            }
+          ],
+          "pairs_eligible": 2,
+          "pairs_failed": 0,
+          "pairs_matched": 2,
+          "pairs_total": 2,
+          "parameter": "context_length",
+          "probe_id": "toto2-context-length-history",
+          "prospective_evaluated": false,
+          "support_reason": null,
+          "supported": true,
+          "treatment_aggregate": {
+            "count": 2,
+            "maximum": 256.0,
+            "mean": 256.0,
+            "minimum": 256.0,
+            "std": 0.0,
+            "worst": 256.0
+          }
+        },
+        "target": "toto2-4m-py312"
+      }
+    ],
+    "validation": {
+      "checks": {
+        "all_critical_checks_pass": true,
+        "all_match_fraction_1": true,
+        "all_targets_2_of_2": true,
+        "all_targets_effective": true,
+        "dependencies_unchanged": true,
+        "holdout_not_evaluated": true,
+        "lockfile_unchanged": true,
+        "phase5a_verified": true,
+        "prospective_not_evaluated": true,
+        "seven_targets": true,
+        "source_exact": true
+      }
+    }
+  },
+  "schema_version": 1,
+  "source_sha": "8af95b2be18280589cbbb13aa1fc32dfb793767c",
+  "updated_at_utc": "2026-08-26T06:33:01.456970+00:00"
+}

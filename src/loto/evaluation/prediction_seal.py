@@ -93,7 +93,9 @@ def _atomic_write_once(path: Path, payload: bytes) -> None:
             handle.flush()
             os.fsync(handle.fileno())
 
-        os.replace(temporary, path)
+        # Atomic no-replace publication on the same filesystem.
+        os.link(temporary, path)
+        temporary.unlink()
         _fsync_directory(path.parent)
 
     except BaseException:
@@ -181,6 +183,10 @@ def verify_sealed_prediction(
 
     seal = json.loads(sealed.seal_path.read_text(encoding="utf-8"))
 
+    if seal.get("schema_version") != "oof-prediction-seal.v1":
+        raise ValueError("unexpected prediction seal schema")
+    if seal.get("sealed_at_utc") != sealed.sealed_at_utc:
+        raise ValueError("prediction seal timestamp mismatch")
     if seal["prediction_record"] != sealed.record_path.name:
         raise ValueError("seal prediction path mismatch")
 

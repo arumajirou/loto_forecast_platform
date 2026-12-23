@@ -15,10 +15,10 @@ dependencies = [
   "scipy>=1.14",
   "PyYAML>=6.0",
   "prometheus-client>=0.21",
-  "neuralforecast==3.2.0",
-  "torch==2.9.1",
-  "transformers==4.57.6",
-  "huggingface-hub==0.36.2",
+  "neuralforecast==3.4.1",
+  "torch==2.15.0",
+  "transformers==5.27.1",
+  "huggingface-hub==2.8.0",
   "pyarrow>=24.0.0,<25",
   "optuna-dashboard>=0.20.0,<0.21",
   "tabulate>=0.10.0,<0.11",
@@ -101,3 +101,9 @@ dev = [
 [tool.mypy]
 python_version = "3.13"
 ignore_missing_imports = true
+
+[tool.uv]
+# torch (cu13) and xgboost (cu12) each pull an NCCL wheel, and both wheels install
+# nvidia/nccl/lib/libnccl.so.2. When cu12 lands last, `import torch` fails with
+# "undefined symbol: ncclCommResume". Keep only the cu13 wheel that torch needs.
+override-dependencies = ["nvidia-nccl-cu12 ; sys_platform == 'never'"]
