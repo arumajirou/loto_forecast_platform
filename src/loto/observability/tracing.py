@@ -6,6 +6,8 @@ import time
 from collections.abc import Iterator
 from typing import Any
 
+from loto.telemetry.redaction import redact_mapping
+
 
 class TraceManager:
     def __init__(
@@ -43,5 +45,16 @@ class TraceManager:
                     "span %s %.6fs", name, time.perf_counter() - started
                 )
             return
-        with self.tracer.start_as_current_span(name, attributes=attributes or {}):
-            yield
+        from opentelemetry.trace import Status, StatusCode
+
+        with self.tracer.start_as_current_span(
+            name,
+            attributes=redact_mapping(attributes or {}),
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as span:
+            try:
+                yield
+            except BaseException:
+                span.set_status(Status(StatusCode.ERROR))
+                raise
