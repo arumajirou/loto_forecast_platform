@@ -3,6 +3,12 @@
 
 * @arumajirou
 
+# Broad source and documentation areas.
+/specs/ @arumajirou
+/docs/ @arumajirou
+/src/ @arumajirou
+/scripts/ @arumajirou
+
 # Scientific contracts and promotion/phase boundaries.
 /src/loto/evaluation/ @arumajirou
 /src/loto/sealing/ @arumajirou
