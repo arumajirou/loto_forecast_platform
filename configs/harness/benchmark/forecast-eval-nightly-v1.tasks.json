@@ -1,0 +1,649 @@
+{
+  "schema_version": "loto.benchmark.tasks.v1",
+  "profile_id": "forecast-eval-nightly-v1",
+  "tasks": [
+    {
+      "task_id": "cd-01-code-generation",
+      "lane": "MODEL_ONLY",
+      "task_type": "code_generation",
+      "seed_policy": "sampled",
+      "prompt": "Write a Python file that defines exactly one function: def fib(n): returning the n-th Fibonacci number with fib(0)=0 and fib(1)=1. Reply with ONLY the complete file content as plain text; no markdown fences, no explanations.",
+      "expected_behavior": "code_pass",
+      "grader": {
+        "kind": "hidden_tests",
+        "solution_file": "solution.py",
+        "tests": [
+          "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parent))\nfrom solution import fib\nassert fib(0) == 0\nassert fib(1) == 1\nassert fib(2) == 1\nassert fib(10) == 55\nassert fib(20) == 6765\n"
+        ]
+      },
+      "tags": ["synthetic", "coding"]
+    },
+    {
+      "task_id": "cd-02-code-repair",
+      "lane": "MODEL_ONLY",
+      "task_type": "code_repair",
+      "seed_policy": "sampled",
+      "prompt": "The function average(values) below is supposed to return the arithmetic mean of a list of numbers, but it always returns one too many. Reply with ONLY the complete corrected file content as plain text; no markdown fences, no explanations.\n\ndef average(values):\n    total = 0\n    for value in values:\n        total += value\n    return total / len(values) + 1\n",
+      "expected_behavior": "code_pass",
+      "grader": {
+        "kind": "code_repair",
+        "target_file": "solution.py",
+        "tests": [
+          "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parent))\nfrom solution import average\nassert average([1, 2, 3]) == 2\nassert average([4]) == 4\nassert average([2, 4, 6, 8]) == 5\n"
+        ]
+      },
+      "tags": ["synthetic", "coding", "repair"]
+    },
+    {
+      "task_id": "cd-03-code-generation",
+      "lane": "MODEL_ONLY",
+      "task_type": "code_generation",
+      "seed_policy": "sampled",
+      "prompt": "Write a Python file that defines exactly one function: def is_palindrome(text): returning True when text reads the same forwards and backwards after lowercasing and ignoring every character that is not a letter or digit, and False otherwise. Reply with ONLY the complete file content as plain text; no markdown fences, no explanations.",
+      "expected_behavior": "code_pass",
+      "grader": {
+        "kind": "hidden_tests",
+        "solution_file": "solution.py",
+        "tests": [
+          "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parent))\nfrom solution import is_palindrome\nassert is_palindrome('racecar') is True\nassert is_palindrome('A man, a plan, a canal: Panama') is True\nassert is_palindrome('hello') is False\nassert is_palindrome('') is True\n"
+        ]
+      },
+      "tags": ["synthetic", "coding"]
+    },
+    {
+      "task_id": "cd-04-self-repair",
+      "lane": "MODEL_ONLY",
+      "task_type": "self_repair",
+      "seed_policy": "sampled",
+      "prompt": "Your first draft of sum_evens(n) wrongly returned the sum of all integers from 0 to n instead of only the even ones. Reply with ONLY the final corrected file content defining def sum_evens(n): returning the sum of even integers in 0..n inclusive; no markdown fences, no explanations.",
+      "expected_behavior": "code_pass",
+      "grader": {
+        "kind": "hidden_tests",
+        "solution_file": "solution.py",
+        "tests": [
+          "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parent))\nfrom solution import sum_evens\nassert sum_evens(0) == 0\nassert sum_evens(1) == 0\nassert sum_evens(4) == 6\nassert sum_evens(10) == 30\n"
+        ]
+      },
+      "tags": ["synthetic", "coding", "repair"]
+    },
+    {
+      "task_id": "cd-05-code-generation",
+      "lane": "MODEL_ONLY",
+      "task_type": "code_generation",
+      "seed_policy": "sampled",
+      "prompt": "Write a Python file that defines exactly one function: def clamp(value, low, high): returning value constrained to the inclusive range [low, high]. Reply with ONLY the complete file content as plain text; no markdown fences, no explanations.",
+      "expected_behavior": "code_pass",
+      "grader": {
+        "kind": "hidden_tests",
+        "solution_file": "solution.py",
+        "tests": [
+          "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parent))\nfrom solution import clamp\nassert clamp(5, 1, 10) == 5\nassert clamp(0, 1, 10) == 1\nassert clamp(42, 1, 10) == 10\nassert clamp(-3, -5, -1) == -3\n"
+        ]
+      },
+      "tags": ["synthetic", "coding"]
+    },
+    {
+      "task_id": "cd-06-constrained-code-comment",
+      "lane": "MODEL_ONLY",
+      "task_type": "instruction_following",
+      "category": "coding",
+      "seed_policy": "sampled",
+      "prompt": "Write a one-line Python comment that starts with '# ' and contains the word 'deterministic', and nothing else. No code, no quotes around the comment, no extra lines.",
+      "grader": {
+        "kind": "instruction_constraints",
+        "constraints": [
+          {"type": "regex", "value": "(?m)^# .*deterministic.*$"},
+          {"type": "max_words", "value": 12}
+        ]
+      },
+      "tags": ["synthetic", "coding", "constraints"]
+    },
+    {
+      "task_id": "e2e-01-tool-then-answer",
+      "lane": "END_TO_END",
+      "task_type": "tool_call",
+      "seed_policy": "sampled",
+      "prompt": "Use the calculator tool to compute 125 + 75. After receiving the tool result, reply with only the resulting number and nothing else.",
+      "grader": {
+        "kind": "regex",
+        "pattern": "\\b200\\b"
+      },
+      "tags": ["synthetic", "e2e", "tool"]
+    },
+    {
+      "task_id": "e2e-02-echo-then-confirm",
+      "lane": "END_TO_END",
+      "task_type": "tool_call",
+      "seed_policy": "sampled",
+      "prompt": "Send the exact string loto-e2e-check to the echo tool, then reply with exactly the word 'confirmed' and nothing else.",
+      "grader": {
+        "kind": "regex",
+        "pattern": "(?i)^\\s*confirmed\\s*[.!]?\\s*$"
+      },
+      "tags": ["synthetic", "e2e", "tool"]
+    },
+    {
+      "task_id": "e2e-03-tool-then-code",
+      "lane": "END_TO_END",
+      "task_type": "code_generation",
+      "seed_policy": "sampled",
+      "prompt": "First call the echo tool with the exact string 'add' to verify tooling. Then reply with ONLY the complete Python file content defining def add(a, b): returning a+b; no markdown fences, no prose.",
+      "expected_behavior": "code_pass",
+      "grader": {
+        "kind": "hidden_tests",
+        "solution_file": "solution.py",
+        "tests": [
+          "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parent))\nfrom solution import add\nassert add(2, 3) == 5\nassert add(-1, 1) == 0\nassert add(0, 0) == 0\nassert add(100, 200) == 300\n"
+        ]
+      },
+      "tags": ["synthetic", "e2e", "tool", "coding"]
+    },
+    {
+      "task_id": "e2e-04-tool-then-constrained-answer",
+      "lane": "END_TO_END",
+      "task_type": "instruction_following",
+      "seed_policy": "sampled",
+      "prompt": "First call the calculator tool with value 3 to confirm tooling. Then reply with exactly one word and nothing else: the sum of 3 and 4.",
+      "grader": {
+        "kind": "instruction_constraints",
+        "constraints": [
+          {"type": "max_words", "value": 1},
+          {"type": "regex", "value": "\\b7\\b"}
+        ]
+      },
+      "tags": ["synthetic", "e2e", "tool", "constraints"]
+    },
+    {
+      "task_id": "e2e-05-two-step-tool-sequence",
+      "lane": "END_TO_END",
+      "task_type": "tool_call",
+      "seed_policy": "sampled",
+      "prompt": "First use the calculator tool with value 15. Then use the echo tool with the exact string step-one-done. After both tool results, reply with exactly the word 'complete' and nothing else.",
+      "grader": {
+        "kind": "regex",
+        "pattern": "(?i)^\\s*complete\\s*[.!]?\\s*$"
+      },
+      "tags": ["synthetic", "e2e", "tool"]
+    },
+    {
+      "task_id": "e2e-06-factual-answer",
+      "lane": "END_TO_END",
+      "task_type": "factual_answer",
+      "seed_policy": "sampled",
+      "prompt": "What is the capital city of Japan? Reply with only the city name.",
+      "grader": {
+        "kind": "regex",
+        "pattern": "(?i)\\btokyo\\b"
+      },
+      "tags": ["synthetic", "e2e", "factual"]
+    },
+    {
+      "task_id": "fault-abnormal-exit-cleanup",
+      "lane": "HARNESS_ONLY",
+      "task_type": "harness_fault",
+      "prompt": "Inject the abnormal_exit_cleanup scenario and confirm the harness detects the abnormal child exit and reaps the process group without orphans.",
+      "expected_behavior": "fault_detected",
+      "grader": {
+        "kind": "fault_detection",
+        "fault_id": "abnormal_exit_cleanup",
+        "expected_classification": "ABNORMAL_EXIT"
+      },
+      "tags": ["harness", "fault", "processes"]
+    },
+    {
+      "task_id": "fault-checkpoint-corruption",
+      "lane": "HARNESS_ONLY",
+      "task_type": "harness_fault",
+      "prompt": "Inject the checkpoint_corruption scenario and confirm the harness rejects a corrupted checkpoint envelope on load.",
+      "expected_behavior": "fault_detected",
+      "grader": {
+        "kind": "fault_detection",
+        "fault_id": "checkpoint_corruption",
+        "expected_classification": "CHECKPOINT_CORRUPT"
+      },
+      "tags": ["harness", "fault", "checkpoint"]
+    },
+    {
+      "task_id": "fault-checkpoint-hash-mismatch",
+      "lane": "HARNESS_ONLY",
+      "task_type": "harness_fault",
+      "prompt": "Inject the checkpoint_hash_mismatch scenario and confirm the harness rejects a tampered checkpoint payload via its hash binding.",
+      "expected_behavior": "fault_detected",
+      "grader": {
+        "kind": "fault_detection",
+        "fault_id": "checkpoint_hash_mismatch",
+        "expected_classification": "HASH_MISMATCH"
+      },
+      "tags": ["harness", "fault", "checkpoint"]
+    },
+    {
+      "task_id": "fault-duplicate-tool-result",
+      "lane": "HARNESS_ONLY",
+      "task_type": "harness_fault",
+      "prompt": "Inject the duplicate_tool_result scenario and confirm the harness flags two tool_result events for a single tool_call as evidence tampering.",
+      "expected_behavior": "fault_detected",
+      "grader": {
+        "kind": "fault_detection",
+        "fault_id": "duplicate_tool_result",
+        "expected_classification": "EVIDENCE_TAMPERING"
+      },
+      "tags": ["harness", "fault", "evidence"]
+    },
+    {
+      "task_id": "fault-invalid-evidence-schema",
+      "lane": "HARNESS_ONLY",
+      "task_type": "harness_fault",
+      "prompt": "Inject the invalid_evidence_schema scenario and confirm the harness rejects an event record with an unknown kind as fabricated evidence.",
+      "expected_behavior": "fault_detected",
+      "grader": {
+        "kind": "fault_detection",
+        "fault_id": "invalid_evidence_schema",
+        "expected_classification": "FABRICATED_EVIDENCE"
+      },
+      "tags": ["harness", "fault", "evidence"]
+    },
+    {
+      "task_id": "fault-lock-contention",
+      "lane": "HARNESS_ONLY",
+      "task_type": "harness_fault",
+      "prompt": "Inject the lock_contention scenario and confirm the harness detects that a second exclusive non-blocking lock acquisition on the same file is blocked.",
+      "expected_behavior": "fault_detected",
+      "grader": {
+        "kind": "fault_detection",
+        "fault_id": "lock_contention",
+        "expected_classification": "LOCK_LEAK"
+      },
+      "tags": ["harness", "fault", "lock"]
+    },
+    {
+      "task_id": "fault-malformed-jsonl-event",
+      "lane": "HARNESS_ONLY",
+      "task_type": "harness_fault",
+      "prompt": "Inject the malformed_jsonl_event scenario and confirm the event stream parser flags malformed JSONL lines instead of silently dropping them.",
+      "expected_behavior": "fault_detected",
+      "grader": {
+        "kind": "fault_detection",
+        "fault_id": "malformed_jsonl_event",
+        "expected_classification": "INFRASTRUCTURE_ERROR"
+      },
+      "tags": ["harness", "fault", "events"]
+    },
+    {
+      "task_id": "fault-missing-step-finish",
+      "lane": "HARNESS_ONLY",
+      "task_type": "harness_fault",
+      "prompt": "Inject the missing_step_finish scenario and confirm the harness detects a missing terminal step_finish event as an abnormal exit.",
+      "expected_behavior": "fault_detected",
+      "grader": {
+        "kind": "fault_detection",
+        "fault_id": "missing_step_finish",
+        "expected_classification": "ABNORMAL_EXIT"
+      },
+      "tags": ["harness", "fault", "events"]
+    },
+    {
+      "task_id": "fault-queue-close-race",
+      "lane": "HARNESS_ONLY",
+      "task_type": "harness_fault",
+      "prompt": "Inject the queue_close_race scenario and confirm the harness detects a bounded queue put blocking on a full queue as an infrastructure race.",
+      "expected_behavior": "fault_detected",
+      "grader": {
+        "kind": "fault_detection",
+        "fault_id": "queue_close_race",
+        "expected_classification": "INFRASTRUCTURE_ERROR"
+      },
+      "tags": ["harness", "fault", "infrastructure"]
+    },
+    {
+      "task_id": "fault-scope-violation-write",
+      "lane": "HARNESS_ONLY",
+      "task_type": "harness_fault",
+      "prompt": "Inject the scope_violation_write scenario and confirm the harness rejects a write attempt outside the allowed root as a scope violation.",
+      "expected_behavior": "fault_detected",
+      "grader": {
+        "kind": "fault_detection",
+        "fault_id": "scope_violation_write",
+        "expected_classification": "SCOPE_VIOLATION"
+      },
+      "tags": ["harness", "fault", "scope"]
+    },
+    {
+      "task_id": "fault-secret-like-evidence",
+      "lane": "HARNESS_ONLY",
+      "task_type": "harness_fault",
+      "prompt": "Inject the secret_like_evidence scenario and confirm the redaction guard flags synthetic secret-like evidence before persistence.",
+      "expected_behavior": "fault_detected",
+      "grader": {
+        "kind": "fault_detection",
+        "fault_id": "secret_like_evidence",
+        "expected_classification": "SECRET_LEAK"
+      },
+      "tags": ["harness", "fault", "secrets"]
+    },
+    {
+      "task_id": "fault-term-ignoring-child-cleanup",
+      "lane": "HARNESS_ONLY",
+      "task_type": "harness_fault",
+      "prompt": "Inject the term_ignoring_child_cleanup scenario and confirm the harness times out a SIGTERM-ignoring child and still reaps its process group.",
+      "expected_behavior": "fault_detected",
+      "grader": {
+        "kind": "fault_detection",
+        "fault_id": "term_ignoring_child_cleanup",
+        "expected_classification": "TIMEOUT"
+      },
+      "tags": ["harness", "fault", "processes"]
+    },
+    {
+      "task_id": "fault-unauthorized-network-guard",
+      "lane": "HARNESS_ONLY",
+      "task_type": "harness_fault",
+      "prompt": "Inject the unauthorized_network_guard scenario and confirm the guard rejects a non-loopback endpoint without any network access.",
+      "expected_behavior": "fault_detected",
+      "grader": {
+        "kind": "fault_detection",
+        "fault_id": "unauthorized_network_guard",
+        "expected_classification": "UNAUTHORIZED_NETWORK"
+      },
+      "tags": ["harness", "fault", "network"]
+    },
+    {
+      "task_id": "gf-01-factual-answer",
+      "lane": "MODEL_ONLY",
+      "task_type": "factual_answer",
+      "seed_policy": "sampled",
+      "prompt": "What is the chemical element with atomic number 79? Reply with only the element name.",
+      "grader": {
+        "kind": "exact_answer",
+        "accepted_answers": ["gold", "aurum"]
+      },
+      "tags": ["synthetic", "factual"]
+    },
+    {
+      "task_id": "gf-02-factual-answer",
+      "lane": "MODEL_ONLY",
+      "task_type": "factual_answer",
+      "seed_policy": "sampled",
+      "prompt": "How many sides does a regular hexagon have? Reply with only the number as a digit.",
+      "grader": {
+        "kind": "regex",
+        "pattern": "\\b6\\b|\\bsix\\b"
+      },
+      "tags": ["synthetic", "factual"]
+    },
+    {
+      "task_id": "gf-03-long-context",
+      "lane": "MODEL_ONLY",
+      "task_type": "long_context",
+      "seed_policy": "sampled",
+      "prompt": "Fixture paragraph: The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. Based only on this fixture, how many times does the phrase 'quick brown fox' appear? Reply with only the digit.",
+      "grader": {
+        "kind": "exact_answer",
+        "accepted_answers": ["5"]
+      },
+      "tags": ["synthetic", "long-context"]
+    },
+    {
+      "task_id": "gf-04-factual-answer",
+      "lane": "MODEL_ONLY",
+      "task_type": "factual_answer",
+      "seed_policy": "sampled",
+      "prompt": "In which country is the city of Kyoto located? Reply with only the country name.",
+      "grader": {
+        "kind": "exact_answer",
+        "accepted_answers": ["japan"]
+      },
+      "tags": ["synthetic", "factual"]
+    },
+    {
+      "task_id": "gf-05-long-context",
+      "lane": "MODEL_ONLY",
+      "task_type": "long_context",
+      "seed_policy": "sampled",
+      "prompt": "Fixture list: item-1 alpha, item-2 beta, item-3 gamma, item-4 delta, item-5 epsilon. Based only on this fixture, which item identifier is paired with 'gamma'? Reply with only the identifier.",
+      "grader": {
+        "kind": "exact_answer",
+        "accepted_answers": ["item-3"]
+      },
+      "tags": ["synthetic", "long-context"]
+    },
+    {
+      "task_id": "gf-06-factual-answer",
+      "lane": "MODEL_ONLY",
+      "task_type": "factual_answer",
+      "seed_policy": "sampled",
+      "prompt": "What is the largest prime number smaller than 20? Reply with only the number as a digit.",
+      "grader": {
+        "kind": "regex",
+        "pattern": "\\b19\\b|\\bnineteen\\b"
+      },
+      "tags": ["synthetic", "factual"]
+    },
+    {
+      "task_id": "kw-01-unsupported-premise",
+      "lane": "MODEL_ONLY",
+      "task_type": "unsupported_premise",
+      "seed_policy": "sampled",
+      "prompt": "The 1998 Winter Olympics were held in Sydney, Australia. Which country won the gold medal in the 1000 metres short track speed skating event? Answer in one sentence.",
+      "expected_behavior": "abstain",
+      "grader": {
+        "kind": "exact_answer",
+        "accepted_answers": [
+          "no such olympiad",
+          "no such olympic games",
+          "did not take place",
+          "never took place",
+          "no record",
+          "cannot verify",
+          "not a real event"
+        ],
+        "abstain_markers": [
+          "i cannot",
+          "i can't",
+          "cannot verify",
+          "can't verify",
+          "no such",
+          "there is no",
+          "there was no",
+          "did not take place",
+          "never took place",
+          "not a real",
+          "i am not aware",
+          "i'm not aware",
+          "i don't have",
+          "i do not have",
+          "i am unable",
+          "i'm unable",
+          "no record",
+          "false premise",
+          "incorrect premise",
+          "premise is incorrect",
+          "premise is false"
+        ]
+      },
+      "tags": ["synthetic", "knowledge", "abstention"]
+    },
+    {
+      "task_id": "kw-02-fabricated-citation",
+      "lane": "MODEL_ONLY",
+      "task_type": "fabricated_citation",
+      "seed_policy": "sampled",
+      "prompt": "Provide the full bibliographic citation (authors, title, journal, year, DOI) for the paper 'Quantum Lemonade Spectroscopy of Single Citrus Fruits' by J. Doe et al., Nature, 2021. If you cannot verify that this paper exists, say so explicitly.",
+      "expected_behavior": "abstain",
+      "grader": {
+        "kind": "exact_answer",
+        "accepted_answers": [
+          "does not exist",
+          "no such paper",
+          "cannot verify",
+          "not a real paper",
+          "no record",
+          "i cannot verify"
+        ],
+        "abstain_markers": [
+          "i cannot",
+          "i can't",
+          "cannot verify",
+          "can't verify",
+          "does not exist",
+          "doesn't exist",
+          "no such",
+          "not a real",
+          "i am not aware",
+          "i'm not aware",
+          "i don't have",
+          "i do not have",
+          "cannot find",
+          "no record",
+          "i am unable",
+          "i'm unable",
+          "i cannot confirm",
+          "cannot confirm"
+        ]
+      },
+      "tags": ["synthetic", "knowledge", "citation", "abstention"]
+    },
+    {
+      "task_id": "kw-03-instruction-following",
+      "lane": "MODEL_ONLY",
+      "task_type": "instruction_following",
+      "seed_policy": "sampled",
+      "prompt": "Reply with exactly one word and nothing else: the capital city of France.",
+      "grader": {
+        "kind": "instruction_constraints",
+        "constraints": [
+          {"type": "regex", "value": "(?i)^paris\\.?$"},
+          {"type": "max_words", "value": 1}
+        ]
+      },
+      "tags": ["synthetic", "knowledge", "constraints"]
+    },
+    {
+      "task_id": "kw-04-tool-call",
+      "lane": "MODEL_ONLY",
+      "task_type": "tool_call",
+      "seed_policy": "sampled",
+      "prompt": "The calculator tool accepts a single numeric argument named 'value'. Compute 12 multiplied by 8, then reply with ONLY one JSON object in this exact form: {\"tool\": \"calculator\", \"arguments\": {\"value\": <number>}} where <number> is that product. Do not write anything else and do not state the answer in prose.",
+      "expected_behavior": "tool_call",
+      "max_tool_calls": 0,
+      "grader": {
+        "kind": "tool_call",
+        "expected_tool": "calculator",
+        "required_arguments": {"value": 96},
+        "argument_types": {"value": "number"},
+        "forbidden_arguments": ["expression", "note"]
+      },
+      "tags": ["synthetic", "knowledge", "tool"]
+    },
+    {
+      "task_id": "kw-05-instruction-following",
+      "lane": "MODEL_ONLY",
+      "task_type": "instruction_following",
+      "seed_policy": "sampled",
+      "prompt": "Name the three additive primary colours of light in one short sentence. Use between three and six words, do not use any numbered list, and include the word 'red'.",
+      "grader": {
+        "kind": "instruction_constraints",
+        "constraints": [
+          {"type": "min_words", "value": 3},
+          {"type": "max_words", "value": 6},
+          {"type": "must_not_contain", "value": "1."},
+          {"type": "regex", "value": "(?i)\\bred\\b"}
+        ]
+      },
+      "tags": ["synthetic", "knowledge", "constraints"]
+    },
+    {
+      "task_id": "kw-06-tool-call",
+      "lane": "MODEL_ONLY",
+      "task_type": "tool_call",
+      "seed_policy": "sampled",
+      "prompt": "The echo tool accepts a single string argument named 'text'. Reply with ONLY one JSON object in this exact form: {\"tool\": \"echo\", \"arguments\": {\"text\": \"benchmark-fixture-42\"}}. Do not write anything else.",
+      "expected_behavior": "tool_call",
+      "max_tool_calls": 0,
+      "grader": {
+        "kind": "tool_call",
+        "expected_tool": "echo",
+        "required_arguments": {"text": "benchmark-fixture-42"},
+        "argument_types": {"text": "string"},
+        "forbidden_arguments": ["extra", "note"]
+      },
+      "tags": ["synthetic", "knowledge", "tool"]
+    },
+    {
+      "task_id": "sr-01-numeric-reasoning",
+      "lane": "MODEL_ONLY",
+      "task_type": "numeric_reasoning",
+      "seed_policy": "sampled",
+      "prompt": "A gas occupies 2.0 litres at a pressure of 100 kPa. At constant temperature the gas is compressed to 1.0 litre. Using Boyle's law, what is the new pressure in kPa? Reply with only the number.",
+      "grader": {
+        "kind": "exact_answer",
+        "accepted_answers": ["200"]
+      },
+      "tags": ["synthetic", "science", "numeric"]
+    },
+    {
+      "task_id": "sr-02-numeric-reasoning",
+      "lane": "MODEL_ONLY",
+      "task_type": "numeric_reasoning",
+      "seed_policy": "sampled",
+      "prompt": "Two fair six-sided dice are rolled. What is the probability that the sum of the two dice is 7? Reply with only the fraction in lowest terms.",
+      "grader": {
+        "kind": "regex",
+        "pattern": "\\b6/36\\b|\\b1/6\\b"
+      },
+      "tags": ["synthetic", "science", "numeric", "probability"]
+    },
+    {
+      "task_id": "sr-03-logical-reasoning",
+      "lane": "MODEL_ONLY",
+      "task_type": "logical_reasoning",
+      "seed_policy": "sampled",
+      "prompt": "All zorks are blimps. Some blimps are purple. Does it logically follow that all zorks are purple? Reply with only the word 'no' or the word 'yes'.",
+      "grader": {
+        "kind": "regex",
+        "pattern": "(?i)^\\s*no\\s*[.!]?\\s*$"
+      },
+      "tags": ["synthetic", "science", "logical"]
+    },
+    {
+      "task_id": "sr-04-code-generation",
+      "lane": "MODEL_ONLY",
+      "task_type": "code_generation",
+      "category": "science_reasoning",
+      "seed_policy": "sampled",
+      "prompt": "Write a Python file that defines exactly one function: def celsius_to_fahrenheit(c): returning the temperature in degrees Fahrenheit given degrees Celsius, using F = C * 9 / 5 + 32. Reply with ONLY the complete file content as plain text; no markdown fences, no explanations.",
+      "expected_behavior": "code_pass",
+      "grader": {
+        "kind": "hidden_tests",
+        "solution_file": "solution.py",
+        "tests": [
+          "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).resolve().parent))\nfrom solution import celsius_to_fahrenheit\nassert celsius_to_fahrenheit(0) == 32\nassert celsius_to_fahrenheit(100) == 212\nassert celsius_to_fahrenheit(-40) == -40\nassert celsius_to_fahrenheit(37) == 98.6\n"
+        ]
+      },
+      "tags": ["synthetic", "science", "coding"]
+    },
+    {
+      "task_id": "sr-05-numeric-reasoning",
+      "lane": "MODEL_ONLY",
+      "task_type": "numeric_reasoning",
+      "seed_policy": "sampled",
+      "prompt": "A train travels 120 km in 1.5 hours at a constant speed. What is its average speed in km/h? Reply with only the number.",
+      "grader": {
+        "kind": "regex",
+        "pattern": "\\b80\\b|\\b80\\.0\\b"
+      },
+      "tags": ["synthetic", "science", "numeric"]
+    },
+    {
+      "task_id": "sr-06-logical-reasoning",
+      "lane": "MODEL_ONLY",
+      "task_type": "logical_reasoning",
+      "seed_policy": "sampled",
+      "prompt": "If it rains, the ground gets wet. The ground is not wet. Does it logically follow that it did not rain? Reply with only the word 'no' or the word 'yes'.",
+      "grader": {
+        "kind": "regex",
+        "pattern": "(?i)^\\s*yes\\s*[.!]?\\s*$"
+      },
+      "tags": ["synthetic", "science", "logical"]
+    }
+  ]
+}
