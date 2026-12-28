@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -38,23 +39,28 @@ def _no_skill(game: str):
     return forecast
 
 
+def _one_run(run: int) -> tuple[bool, bool]:
+    config = ControlConfig(
+        holdout_size=0,
+        min_train=20,
+        n_boot=2000,
+        seeds=(3 * run + 1, 3 * run + 2, 3 * run + 3),
+    )
+    histories = {
+        game: _history(game, seed=10_000 + 10 * run + index)
+        for index, game in enumerate(known_games())
+    }
+    report = run_controls(histories, _no_skill, "no-skill", config)
+    return report.status == "TRIPPED", all(report.known_leak_detected.values())
+
+
 def test_simulated_error_rates() -> None:
-    tripped = 0
-    detected = 0
-    for run in range(RUNS):
-        config = ControlConfig(
-            holdout_size=0,
-            min_train=20,
-            n_boot=2000,
-            seeds=(3 * run + 1, 3 * run + 2, 3 * run + 3),
-        )
-        histories = {
-            game: _history(game, seed=10_000 + 10 * run + index)
-            for index, game in enumerate(known_games())
-        }
-        report = run_controls(histories, _no_skill, "no-skill", config)
-        tripped += report.status == "TRIPPED"
-        detected += all(report.known_leak_detected.values())
+    with ProcessPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(_one_run, range(RUNS)))
+    assert len(results) == RUNS
+    tripped = sum(flag for flag, _ in results) / RUNS
+    detected = sum(flag for _, flag in results) / RUNS
     simulation_error = 2.33 * (0.05 * 0.95 / RUNS) ** 0.5
-    assert tripped / RUNS <= 0.05 + simulation_error
-    assert detected / RUNS >= 0.90
+    print(f"tripped={tripped:.4f} detected={detected:.4f} runs={RUNS}")
+    assert tripped <= 0.05 + simulation_error
+    assert detected >= 0.90

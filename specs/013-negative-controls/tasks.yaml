@@ -8,8 +8,8 @@ tasks:
     paths: [tests/evaluation/test_null_controls.py, tests/evaluation/test_null_controls_rates.py]
     test_hash:
       tests/evaluation/test_null_controls.py: sha256:141ec1ea4318e75e00e7370e36892265c96058a23498aa900fd80c9b6428eac5
-      tests/evaluation/test_null_controls_rates.py: sha256:e952760367cc2f3b828b6c4efeb770d9c7c06e90bec38e448dd6057307760b85
-    evidence: "RED 2026-12-28: both files fail at collection, ModuleNotFoundError loto.evaluation.null_controls"
+      tests/evaluation/test_null_controls_rates.py: sha256:05097c0a13c33a7471f69782fa9d88c652d0c6083482b38c6ef9ec3abb982e28
+    evidence: "RED 2026-12-28: both files fail at collection, ModuleNotFoundError loto.evaluation.null_controls. Changed 2026-12-28 after the first GREEN run, assertions unchanged: import order (Ruff); the simulation now uses 4 processes (130 s to 34 s) and prints its rates"
   - id: T-1302
     title: Generators and history validation (null_series.py)
     owner: claude
