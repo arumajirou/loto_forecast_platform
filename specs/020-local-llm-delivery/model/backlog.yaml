@@ -541,7 +541,7 @@ tasks:
         (`hit_at_1_drop` 1.0 -> `CRITICAL`).
   - id: T-5025
     issue: 482
-    state: ready
+    state: done
     title: Read the documented LM Studio model list
     depends_on: [T-5021]
     edits: [src/loto/gpu_exclusive/adapters.py]

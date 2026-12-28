@@ -158,7 +158,7 @@ tasks:
 - id: T-5025
   title: Read the documented LM Studio model list
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5021
   card: cards/T-5025.md
