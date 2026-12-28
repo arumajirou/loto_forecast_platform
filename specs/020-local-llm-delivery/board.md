@@ -4,7 +4,7 @@
 
 | 順番 | Issue | 優先度 | 内容 | 依存 | 着手可 | テスト待ち | 判断待ち | 完了 |
 |---:|---|---|---|---|---:|---:|---:|---:|
-| 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 0 | 1 | 0 | 7 |
+| 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 1 | 0 | 0 | 7 |
 | 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 0 | 3 | 0 | 1 |
 | 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 0 | 3 | 0 | 0 |
 | 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 4 | 1 | 0 |
@@ -38,7 +38,7 @@
 - [x] [T-5006](cards/T-5006.md) `done` Use the integer rule in the paired OOF summary (after T-5003)
 - [x] [T-5007](cards/T-5007.md) `done` Use the integer rule in the prospective prediction rows (after T-5003)
 - [x] [T-5008](cards/T-5008.md) `done` Round half up in the auto campaign selection (after T-5003, T-5007)
-- [ ] [T-5004](cards/T-5004.md) `needs_red` Refuse to rank results that used different rounding rules (after T-5002, T-5006, T-5007, T-5008)
+- [ ] [T-5004](cards/T-5004.md) `ready` Refuse to rank results that used different rounding rules (after T-5002, T-5006, T-5007, T-5008)
 - [x] [T-5005](cards/T-5005.md) `done` Generate the theoretical bounds document from code
 
 ## #489 情報漏れ検査を実際のモデルに適用

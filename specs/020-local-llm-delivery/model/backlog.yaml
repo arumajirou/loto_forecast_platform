@@ -216,12 +216,10 @@ tasks:
       - Case 2 checks `hit_pm1` on a prediction above the game range (35 clipped to 31 against actual 31).
   - id: T-5004
     issue: 480
-    state: needs_red
     title: Refuse to rank results that used different rounding rules
     depends_on: [T-5002, T-5006, T-5007, T-5008]
     edits: [src/loto/evaluation/protocol_v2.py]
     updates_tests: [tests/evaluation/test_protocol_v2_completeness.py]
-    read: ["src/loto/evaluation/hit_pm1.py"]
     test: tests/evaluation/test_hit_rounding_identity.py
     goal: The protocol identity contains `hit_rounding`; comparing two different values is an error.
     cases:
@@ -230,6 +228,24 @@ tasks:
       - "`read_protocol_artifact` reads a stored 2.0.0 record without the field as `raw_v0`, and the bytes of the file stay the same."
       - "`assert_protocols_comparable` raises ValueError that names `hit_rounding` when the two values differ; equal protocols still pass."
     notes: In the old test only add `hit_rounding` to the fixed field list. Its other tests stay. The default must not be `raw_v0`, because the scorers round since T-5002.
+    state: ready
+    red_author: local-llm
+    read: ["src/loto/evaluation/protocol_v2.py", "src/loto/evaluation/protocol_diff.py", "src/loto/evaluation/hit_pm1.py"]
+    regression: ["tests/test_protocol_v2_runtime_serialization.py", "tests/adapters/autogluon/test_protocol_v2.py"]
+    body: |
+      # Change
+      1. `EvaluationProtocolV2`: add the field `hit_rounding: Literal["raw_v0", "half_up_v1"]` with default `"half_up_v1"` (the rule of `hit_pm1.HIT_ROUNDING`; never `raw_v0`, because the scorers round since T-5002). Any other value is a `ValidationError`.
+      2. `read_protocol_artifact`: a stored 2.0.0 record without `hit_rounding` reads as `raw_v0`; the bytes of the file stay the same.
+      3. `assert_protocols_comparable`: raise `ValueError` whose message names `hit_rounding` when the two values differ; equal protocols still pass.
+
+      # Rules
+      - Do not change any other field, any result key, or any other function.
+      - The default must not be `raw_v0`.
+      - Changing only `hit_rounding` must change `protocol_hash`.
+
+      # Assumptions
+      - `ProtocolComparisonRefused` is a `RuntimeError`, so the new error is a plain `ValueError` naming `hit_rounding`.
+      - A stored record without the field is read as `raw_v0` because it predates the rounding rule.
   - id: T-5005
     issue: 480
     state: done
