@@ -233,7 +233,7 @@ tasks:
 - id: T-5042
   title: Keep sealed values away from the proposer
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5041
   card: cards/T-5042.md

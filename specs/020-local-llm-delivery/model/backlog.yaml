@@ -1266,7 +1266,7 @@ tasks:
         build prefix, and its internal 60 % cut coincides with the select boundary.
   - id: T-5042
     issue: 484
-    state: ready
+    state: done
     title: Keep sealed values away from the proposer
     depends_on: [T-5041]
     edits: [src/loto/kpi_lab/state_machine.py, src/loto/kpi_lab/proposer.py]

@@ -313,8 +313,8 @@ class LlmProposer:
             "game": str(context.get("game", "")),
             "n_experiments_done": int(context.get("n_experiments_done", 0)),
             "budget_remaining": int(context.get("budget_remaining", 0)),
-            "best_coverage": float(context.get("best_coverage", 0.0)),
-            "reference_coverage": float(context.get("reference_coverage", 0.0)),
+            "search_best_coverage": float(context.get("search_best_coverage", 0.0)),
+            "search_reference_coverage": float(context.get("search_reference_coverage", 0.0)),
             "n_tickets": int(context.get("n_tickets", 0)),
             "tolerance": int(context.get("tolerance", 1)),
         }

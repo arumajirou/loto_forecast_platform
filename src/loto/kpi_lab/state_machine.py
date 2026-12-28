@@ -338,12 +338,14 @@ class KpiLab:
         return history, select, score, sealed
 
     def _build_reference_arm(
-        self, kpi: KpiDefinition, budget: SearchBudget, sealed: _SealedWindow
+        self, kpi: KpiDefinition, budget: SearchBudget, score: np.ndarray
     ) -> Any:
+        # T-5042: the reference arm is scored on the `score` window during search;
+        # the sealed window stays closed until confirmation.
         reference = build_reference_arm(
             game=kpi.game,
             n_tickets=kpi.n_tickets,
-            sealed_draws=sealed.open("score reference arm"),
+            sealed_draws=score,
             tolerance=kpi.tolerance,
             construction=kpi.reference_construction,
             seed=self.config.seed,
@@ -581,8 +583,8 @@ class KpiLab:
         history, select, score, sealed = self._freeze_protocol(draws)
 
         # ---- BASELINE_ARM_A -----------------------------------------------------------
-        # Arm A is built without the sealed window, then scored on it once.
-        reference = self._build_reference_arm(kpi, budget, sealed)
+        # Arm A is scored on the `score` window; the sealed window stays closed.
+        reference = self._build_reference_arm(kpi, budget, score)
 
         # ---- NEGATIVE_CONTROL_CALIB ---------------------------------------------------
         controls = self._run_negative_controls(kpi, np.vstack([select, score]), reference)
@@ -631,8 +633,8 @@ class KpiLab:
                     "game": kpi.game,
                     "n_experiments_done": len(experiments),
                     "budget_remaining": budget.max_experiments - len(experiments),
-                    "best_coverage": max(best_delta, 0.0) + reference.sealed_coverage,
-                    "reference_coverage": reference.sealed_coverage,
+                    "search_reference_coverage": reference.sealed_coverage,
+                    "search_best_coverage": max(best_delta, 0.0) + reference.sealed_coverage,
                     "n_tickets": kpi.n_tickets,
                     "tolerance": kpi.tolerance,
                 },
