@@ -106,6 +106,7 @@ tasks:
       - The hit is `hit_pm1_matrix(actual, to_integer_forecast(predicted))`.
       - Do not change `mae`, `mse`, `rmse`, `exact_hit`, result keys, seal checks or the order of reads.
   - id: T-5006
+    reviewed: true
     issue: 480
     title: Use the integer rule in the paired OOF summary
     depends_on: [T-5003]
@@ -149,6 +150,7 @@ tasks:
         required baseline, including the mean baseline, to isolate summary aggregation.
       - The selected series is `n1`, so the baseline value at column slot 0 is scored.
   - id: T-5007
+    reviewed: true
     issue: 480
     title: Use the integer rule in the prospective prediction rows
     depends_on: [T-5003]
@@ -215,6 +217,7 @@ tasks:
       - `accuracy._score_vector` is exercised directly by name; the card names it as one of the three scorers.
       - Case 2 checks `hit_pm1` on a prediction above the game range (35 clipped to 31 against actual 31).
   - id: T-5004
+    reviewed: true
     issue: 480
     title: Refuse to rank results that used different rounding rules
     depends_on: [T-5002, T-5006, T-5007, T-5008]

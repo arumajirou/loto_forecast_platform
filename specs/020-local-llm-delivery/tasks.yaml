@@ -43,14 +43,14 @@ tasks:
 - id: T-5006
   title: Use the integer rule in the paired OOF summary
   owner: local-llm
-  status: EXECUTED
+  status: VERIFIED
   depends_on:
   - T-5003
   card: cards/T-5006.md
 - id: T-5007
   title: Use the integer rule in the prospective prediction rows
   owner: local-llm
-  status: EXECUTED
+  status: VERIFIED
   depends_on:
   - T-5003
   card: cards/T-5007.md
@@ -65,7 +65,7 @@ tasks:
 - id: T-5004
   title: Refuse to rank results that used different rounding rules
   owner: local-llm
-  status: EXECUTED
+  status: VERIFIED
   depends_on:
   - T-5002
   - T-5006
