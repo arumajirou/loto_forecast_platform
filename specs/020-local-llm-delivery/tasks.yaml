@@ -226,7 +226,7 @@ tasks:
 - id: T-5041
   title: Split calibration into select and score
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on: []
   card: cards/T-5041.md
 - id: T-5042

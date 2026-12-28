@@ -1194,7 +1194,7 @@ tasks:
   # ---------------------------------------------------------------- 484
   - id: T-5041
     issue: 484
-    state: ready
+    state: done
     title: Split calibration into select and score
     edits: [src/loto/kpi_lab/state_machine.py]
     test: tests/test_kpi_lab_select_score_split.py
