@@ -46,7 +46,7 @@ tasks:
     title: Start the provider runners without loto installed, and repair the old Chronos-3 tests
     depends_on: [T-5014, T-5242]
     edits: [scripts/run_chronos_3_provider.py, scripts/run_granite_ttm_provider.py, scripts/run_tirex_provider.py]
-    read: ["scripts/run_chronos_3_provider.py:1-40", "src/loto/models/providers/chronos3.py", "tests/scripts/test_chronos3_six_games.py"]
+    read: ["scripts/run_chronos_3_provider.py:1-40", "scripts/run_granite_ttm_provider.py:1-20", "scripts/run_tirex_provider.py:1-20", "tests/scripts/test_chronos3_six_games.py:28-58", "tests/scripts/test_chronos3_six_games.py:126-150"]
     test: tests/scripts/test_provider_runner_isolated_import.py
     updates_tests: [tests/scripts/test_chronos3_inference_settings.py]
     regression: [tests/scripts/test_run_chronos_3_provider.py, tests/scripts/test_chronos3_six_games.py, tests/scripts/test_chronos3_weight_hash.py, tests/provider_sandbox/test_runner_weight_check.py]
@@ -127,7 +127,7 @@ tasks:
     title: Confirm on the real second half in run_research
     depends_on: [T-5103]
     edits: [src/loto/orchestration/research_v3.py]
-    read: ["src/loto/orchestration/research_v3.py::confirm_frozen_candidate", "src/loto/orchestration/research_v3.py::run_research", "src/loto/evaluation/pace_gate.py"]
+    read: ["src/loto/orchestration/research_v3.py::confirm_frozen_candidate", "src/loto/orchestration/research_v3.py:431-460", "src/loto/orchestration/research_v3.py:603-638", "src/loto/evaluation/pace_gate.py"]
     test: tests/test_research_v3_confirmation_draws.py
     regression: [tests/test_research_v3.py, tests/test_selection_confirmation_split.py, tests/test_research_v3_hit_loss.py, tests/test_research_v3_model_audit.py]
     goal: The candidate is chosen on the first half of the test draws only, and PACE gets one update for each draw of the second half.
@@ -149,7 +149,7 @@ tasks:
     title: Put the ranking loss in the protocol hash
     depends_on: [T-5101, T-5105]
     edits: [src/loto/orchestration/research_v3.py, src/loto/evaluation/protocol.py]
-    read: ["src/loto/evaluation/protocol.py::HASHED_FIELDS", "src/loto/evaluation/protocol.py::ProtocolSpec", "src/loto/orchestration/research_v3.py::ResearchConfig", "src/loto/orchestration/research_v3.py::run_research"]
+    read: ["src/loto/evaluation/protocol.py::HASHED_FIELDS", "src/loto/evaluation/protocol.py::ProtocolSpec", "src/loto/orchestration/research_v3.py::ResearchConfig", "src/loto/orchestration/research_v3.py:377-402", "src/loto/orchestration/research_v3.py:488-498"]
     test: tests/test_protocol_loss_name.py
     regression: [tests/test_research_v3.py, tests/test_protocol_hash.py, tests/test_research_v3_hit_loss.py, tests/evaluation/test_campaign_half_up_legalise.py]
     goal: "`ProtocolSpec` has `loss_name`, and `run_research` records the loss it really ranks by."
@@ -468,7 +468,7 @@ tasks:
     title: Name the reference coverage after the draws it was measured on
     depends_on: [T-5042, T-5044, T-5045]
     edits: [src/loto/kpi_lab/state_machine.py, src/loto/kpi_lab/runner.py]
-    read: ["src/loto/kpi_lab/state_machine.py::KpiLab", "src/loto/kpi_lab/runner.py", "src/loto/kpi_lab/metrics.py", "tests/test_kpi_lab_ledger_schema.py"]
+    read: ["src/loto/kpi_lab/state_machine.py:345-361", "src/loto/kpi_lab/state_machine.py:685-800", "src/loto/kpi_lab/runner.py::run_lab", "src/loto/kpi_lab/metrics.py"]
     test: tests/test_kpi_lab_reference_label.py
     regression: [tests/test_kpi_lab_state_machine.py, tests/test_kpi_lab_sealed_isolation.py, tests/test_kpi_lab_ledger_schema.py]
     goal: A value measured on the `score` draws is never reported as sealed coverage.

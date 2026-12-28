@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from scripts.sdd import backlog as tool
-from scripts.sdd import red, repair
+from scripts.sdd import earlier, red, repair
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = tool.SPEC
@@ -334,7 +334,7 @@ def add_second_card(repo: Path) -> None:
 def run_auto(
     repo: Path, tmp_path: Path, answers: dict[str, str], code: int = 0, **extra: str
 ) -> str:
-    for name in ("backlog.py", "red.py", "repair.py", "qwen4-auto.sh"):
+    for name in ("backlog.py", "red.py", "repair.py", "earlier.py", "qwen4-auto.sh"):
         (repo / "scripts/sdd").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "scripts/sdd" / name, repo / "scripts/sdd" / name)
     git(repo, "add", "-A")
@@ -746,3 +746,91 @@ def test_auto_script_waits_for_an_old_conversation_but_not_for_a_manual_one(
         for process in (manual, old):
             process.kill()
             process.wait()
+
+
+EARLIER = "import limits\n\n\ndef test_ten() -> None:\n    assert limits.limit(10) == {}\n"
+
+
+def add_finished_card(repo: Path, value: int = 10) -> None:
+    """An older card is done; its test expects `value` for 10."""
+    add_second_card(repo)
+    write(repo, {"tests/test_more.py": EARLIER.format(value)})
+    backlog = tool.Backlog(repo)
+    tool.freeze(backlog, backlog.task("T-5002"), repo / "tests/test_more.py")
+    path = repo / SPEC / "model/backlog.yaml"
+    head, tail = path.read_text(encoding="utf-8").split("  - id: T-5002\n")
+    tail = tail.replace("needs_red", "done\n    body: Older change.")
+    path.write_text(f"{head}  - id: T-5002\n{tail}", encoding="utf-8")
+    tool.render(tool.Backlog(repo), check=False)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "older card")
+
+
+def older(repo: Path, *args: str) -> int:
+    return earlier.main(["--repo-root", str(repo), *args])
+
+
+def test_a_broken_test_of_a_finished_card_is_found(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_finished_card(repo)
+    assert older(repo, "card", "T-5001") == 0
+    write(repo, {"src/limits.py": SOLUTION})
+    capsys.readouterr()
+    assert older(repo, "card", "T-5001") == 1
+    printed = capsys.readouterr().out
+    assert "new_failures=1 known_failures=0" in printed
+    assert "BROKEN: tests/test_more.py::test_ten" in printed
+    # The same comparison over the whole suite, against a commit from before the change.
+    git(repo, "commit", "-qam", "break it")
+    assert older(repo, "full", "HEAD") == 0
+    assert older(repo, "full", "HEAD~1") == 1
+
+
+def test_failures_from_before_the_card_do_not_count(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(repo, {"tests/test_unloadable.py": "import not_there\n"})
+    add_finished_card(repo, value=77)
+    write(repo, {"src/limits.py": SOLUTION})
+    assert older(repo, "card", "T-5001") == 0
+    assert "new_failures=0 known_failures=1" in capsys.readouterr().out
+    assert older(repo, "full", "HEAD") == 0
+    assert "new_failures=0 known_failures=2" in capsys.readouterr().out
+
+
+def test_older_tests_get_no_database_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("LOTO_POSTGRES_DSN", "PGPASSWORD", "DATABASE_URL", "TIMESCALE_DSN"):
+        monkeypatch.setenv(name, "secret")
+    environment = earlier.clean_environment(ROOT)
+    assert "secret" not in environment.values()
+    assert environment["CUDA_VISIBLE_DEVICES"] == ""
+
+
+def test_auto_script_refuses_code_that_breaks_an_older_card(repo: Path, tmp_path: Path) -> None:
+    add_finished_card(repo)
+    answers = {
+        "red-1/tests/test_limits.py": TEST.replace("    assert limits.limit(10) == 9\n", ""),
+        f"red-1/{SPEC}/drafts/T-5001.md": DRAFT,
+        "green-1/src/limits.py": SOLUTION,  # 10 becomes 9, which the older card forbids
+        "green-2/src/limits.py": SOLUTION.replace("highest + 1", "highest + 2"),
+    }
+    output = run_auto(repo, tmp_path, answers)
+    assert "T-5001 実装 合格=yes 試行=2" in output
+    assert "全体テスト files=3 new_failures=0" in output
+    retry = next((tmp_path / "logs").rglob("T-5001-green-retry.md")).read_text("utf-8")
+    assert "BROKEN: tests/test_more.py::test_ten" in retry
+
+
+def test_auto_script_reports_what_the_batch_broke_elsewhere(repo: Path, tmp_path: Path) -> None:
+    hidden = "import importlib\n\n\ndef test_ten() -> None:\n"
+    hidden += '    assert importlib.import_module("lim" + "its").limit(10) == 10\n'
+    write(repo, {"tests/test_hidden.py": hidden})  # no search by name finds this one
+    answers = {
+        "red-1/tests/test_limits.py": TEST,
+        f"red-1/{SPEC}/drafts/T-5001.md": DRAFT,
+        "green-1/src/limits.py": SOLUTION,
+    }
+    output = run_auto(repo, tmp_path, answers)
+    assert "T-5001 実装 合格=yes" in output
+    assert "新しい失敗: tests/test_hidden.py::test_ten" in output

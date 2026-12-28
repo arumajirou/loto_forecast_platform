@@ -3,6 +3,8 @@
 # 使い方: bash scripts/sdd/qwen4-auto.sh [新しく作るテストの枚数。省略すると最後まで]
 # モデルを分ける場合: QWEN4_RED_MODEL=提供元/名前 QWEN4_GREEN_MODEL=提供元/名前 bash scripts/sdd/qwen4-auto.sh
 # 失敗したカードは、新しい会話でカードを直してから、もう一度だけ試す（scripts/sdd/repair.py。目的と確認項目は変えられない）。
+# 合格したカードごとに、終わったカードのテストも流す。最後に全体テストを1回流し、始める前になかった失敗だけを知らせる。
+# 最後の全体テストを省く場合: QWEN4_FULL=no bash scripts/sdd/qwen4-auto.sh
 # 飛ばしたいカードがある場合: QWEN4_SKIP="T-5092 T-5093" bash scripts/sdd/qwen4-auto.sh
 # 2つが違うときは切り替えを減らすため、作れるテストをまとめて作ってから実装に移る。
 set -uo pipefail
@@ -58,8 +60,12 @@ for name in ${QWEN4_SKIP//,/ }; do
   grep -qxF "  - id: $name" "$model" || { echo "QWEN4_SKIP のカードがありません: $name"; exit 1; }
   tried+="green:$name red:$name "
 done
+first=$(git rev-parse HEAD)
 trap interrupted INT TERM HUP
 py() { uv run --no-sync python "scripts/sdd/$1.py" "${@:2}"; }
+check_code() { # カードの検査に通ったら、前のカードのテストを壊していないかも調べる
+  py backlog check "$1" && py earlier card "$1"
+}
 note() { echo "$*" | tee -a "$logs/summary.txt"; }
 
 pick() { # まだ試していない先頭のカード番号
@@ -251,7 +257,7 @@ while :; do
     tried+="green:$card "
     py backlog start "$card" > "$logs/$card-green.md" || { note "$card 実装 開始できず"; undo "$card-start"; continue; }
     ask "$card-green" 20m "Implement the attached card. Follow its rules exactly. Never edit the test." \
-      py backlog check "$card"; result=$?
+      check_code "$card"; result=$?
     ((result == 2)) && { postpone "$card-green"; continue; }
     server_errors=0
     if ((result == 0)); then
@@ -264,7 +270,8 @@ while :; do
     else
       undo "$card-green-failed"
       note "$card 実装 合格=no 試行=$tries $((SECONDS - began))秒（テストの誤りの可能性もあり、要確認）" \
-        "$(sed -n 's/^COMMAND: /落ちた検査: /p' "$logs/$card-green-check.txt")"
+        "$(sed -n 's/^COMMAND: /落ちた検査: /p' "$logs/$card-green-check.txt" | tail -n 1)" \
+        "$(grep -q '^BROKEN: ' "$logs/$card-green-check.txt" && echo '（前のカードのテストを壊したため）')"
       last_words "$card-green"
       repair "$card" green "$logs/$card-green-check.txt" "$logs/$card-green-last-words.txt" "$logs/$card-green-failed.patch"
     fi
@@ -291,5 +298,12 @@ while :; do
     break
   fi
 done
+if [[ ${QWEN4_FULL:-yes} != no && $(git rev-parse HEAD) != "$first" ]]; then
+  echo "== 全体テスト（数分から十数分かかります）"
+  py earlier full "$first" > "$logs/full-tests.txt" 2>&1; result=$?
+  counts=$(sed -n 's/^EARLIER_TESTS: //p' "$logs/full-tests.txt")
+  note "全体テスト ${counts:-実行できず（$logs/full-tests.txt）}"
+  ((result == 1)) && sed -n 's/^BROKEN: /  新しい失敗: /p' "$logs/full-tests.txt" | tee -a "$logs/summary.txt"
+fi
 echo "=== 結果"; cat "$logs/summary.txt" 2> /dev/null || echo "渡せるカードはありません"
 echo "ログ: $logs"; git log --oneline -n 10

@@ -26,3 +26,7 @@ REQ-024,test_auto_script_ends_a_conversation_that_writes_nothing,T-5000
 REQ-025,test_auto_script_thinks_briefly_only_on_the_first_try,T-5000
 REQ-026,test_auto_script_stops_the_whole_conversation,T-5000
 REQ-027,test_auto_script_waits_for_an_old_conversation_but_not_for_a_manual_one,T-5000
+REQ-028,test_auto_script_refuses_code_that_breaks_an_older_card,T-5000
+REQ-029,test_auto_script_reports_what_the_batch_broke_elsewhere,T-5000
+REQ-030,test_failures_from_before_the_card_do_not_count,T-5000
+REQ-031,test_older_tests_get_no_database_address,T-5000
