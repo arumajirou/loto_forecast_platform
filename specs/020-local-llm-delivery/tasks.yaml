@@ -180,7 +180,7 @@ tasks:
 - id: T-5014
   title: Verify the pinned Chronos-3 weight hashes
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5012
   card: cards/T-5014.md

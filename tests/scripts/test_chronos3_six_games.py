@@ -128,8 +128,17 @@ class FakeFactory:
 
 @pytest.mark.parametrize("game,positions,prefix", SIX_GAMES)
 def test_six_game_output_shapes(
-    runner: ModuleType, snapshot: Path, game: str, positions: int, prefix: str
+    runner: ModuleType,
+    snapshot: Path,
+    game: str,
+    positions: int,
+    prefix: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(
+        runner, "EXPECTED_WEIGHT_SHA256", runner._sha256(snapshot / "model.safetensors")
+    )
+    monkeypatch.setattr(runner, "EXPECTED_CONFIG_SHA256", runner._sha256(snapshot / "config.json"))
     factory = FakeFactory(positions)
     request = _request(runner, snapshot, game=game, history=_history(positions, prefix))
 
@@ -149,8 +158,14 @@ def test_six_game_output_shapes(
 # ---------------------------------------------------------------- case 2
 
 
-def test_extra_position_is_rejected(runner: ModuleType, snapshot: Path) -> None:
+def test_extra_position_is_rejected(
+    runner: ModuleType, snapshot: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # loto6 has six positions (n1..n6); an n7 column is an extra position.
+    monkeypatch.setattr(
+        runner, "EXPECTED_WEIGHT_SHA256", runner._sha256(snapshot / "model.safetensors")
+    )
+    monkeypatch.setattr(runner, "EXPECTED_CONFIG_SHA256", runner._sha256(snapshot / "config.json"))
     factory = FakeFactory(7)
     request = _request(runner, snapshot, game="loto6", history=_history(7, "n"))
 
@@ -160,8 +175,14 @@ def test_extra_position_is_rejected(runner: ModuleType, snapshot: Path) -> None:
     assert factory.calls == []
 
 
-def test_missing_position_is_not_padded(runner: ModuleType, snapshot: Path) -> None:
+def test_missing_position_is_not_padded(
+    runner: ModuleType, snapshot: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # bingo5 has eight positions; a history that stops at n7 must not be padded.
+    monkeypatch.setattr(
+        runner, "EXPECTED_WEIGHT_SHA256", runner._sha256(snapshot / "model.safetensors")
+    )
+    monkeypatch.setattr(runner, "EXPECTED_CONFIG_SHA256", runner._sha256(snapshot / "config.json"))
     factory = FakeFactory(7)
     request = _request(runner, snapshot, game="bingo5", history=_history(7, "n"))
 
@@ -174,7 +195,13 @@ def test_missing_position_is_not_padded(runner: ModuleType, snapshot: Path) -> N
 # ---------------------------------------------------------------- case 3
 
 
-def test_omitting_game_keeps_seven_column_contract(runner: ModuleType, snapshot: Path) -> None:
+def test_omitting_game_keeps_seven_column_contract(
+    runner: ModuleType, snapshot: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        runner, "EXPECTED_WEIGHT_SHA256", runner._sha256(snapshot / "model.safetensors")
+    )
+    monkeypatch.setattr(runner, "EXPECTED_CONFIG_SHA256", runner._sha256(snapshot / "config.json"))
     factory = FakeFactory(7)
 
     response = runner.run_provider(_request(runner, snapshot), factory)

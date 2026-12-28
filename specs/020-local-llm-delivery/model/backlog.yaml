@@ -924,7 +924,7 @@ tasks:
     notes: "Added by a card repair (green): Checked in the real files. src/loto/models/providers/chronos.py defines ChronosProvider (line 30) and has no CHRONOS_3_*, game, or runner references. src/loto/models/providers/chronos3.py defines Chronos3Provider (line 48), CHRONOS_3_ENV/CHRONOS_3_PYTHON/CHRONOS_3_RUNNER (lines 19-21), POSITIONS and SERIES_COUNT (lines 29-30). The frozen test sets MODULE_NAME = \"loto.models.providers.chronos3\", imports geometry_for and ModelSpec, monkeypatches chronos3.CHRONOS_3_ENV/CHRONOS_3_PYTHON/CHRONOS_3_RUNNER, and builds chronos3.Chronos3Provider directly; it does not import src/loto/models/workers.py, so workers.py is not required by the two cases (workers.py already passes self.params through at line 992). The failure report's blocker is \"changed files outside allowed_paths: src/loto/models/providers/chronos3.py\". The edits list must name chronos3.py."
   - id: T-5014
     issue: 481
-    state: ready
+    state: done
     title: Verify the pinned Chronos-3 weight hashes
     depends_on: [T-5012]
     edits: [scripts/run_chronos_3_provider.py]

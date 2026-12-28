@@ -30,8 +30,8 @@ WEIGHT_FILENAME = "model.safetensors"
 CONFIG_FILENAME = "config.json"
 
 # "" = not checked here. Hashes recorded in tasks.yaml T-0606; the runner tests use a fake snapshot.
-EXPECTED_WEIGHT_SHA256 = ""
-EXPECTED_CONFIG_SHA256 = ""
+EXPECTED_WEIGHT_SHA256 = "ff8ec0605f8fa6114fa8b9a379a016babb547c7dada91c007ac9bea7643a8ccc"
+EXPECTED_CONFIG_SHA256 = "1ddbfda3e4cdd21e7c00868d15e23a2d4ae7ec2c6afef832cd487518b246322b"
 
 QUANTILE_LEVELS = [0.01, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99]
 MEDIAN_INDEX = QUANTILE_LEVELS.index(0.5)
