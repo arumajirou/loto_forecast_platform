@@ -5,3 +5,4 @@ scripts/sdd/check_spec_trace.py
 scripts/sdd/ledger.py
 src/loto/evaluation/null_controls.py
 src/loto/evaluation/null_series.py
+src/loto/probabilistic/integer_pmf.py

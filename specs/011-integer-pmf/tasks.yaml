@@ -12,21 +12,24 @@ tasks:
   - id: T-1102
     title: Conversion of quantiles and class probabilities to an integer PMF
     owner: claude
-    status: PROPOSED
+    status: EXECUTED
     depends_on: [T-1101]
     paths: [src/loto/probabilistic/integer_pmf.py]
+    evidence: "GREEN 2026-12-28: conversion tests pass on the first run, 0 repairs; committed together with T-1103; independent review not yet run"
   - id: T-1103
     title: Point forecast, legal decoding, support per position
     owner: claude
-    status: PROPOSED
+    status: EXECUTED
     depends_on: [T-1102]
     paths: [src/loto/probabilistic/integer_pmf.py]
+    evidence: "GREEN 2026-12-28: point and decoding tests pass on the first run, 0 repairs; independent review not yet run"
   - id: T-1104
     title: Simulation, negative controls, regression, lint and type checks
     owner: claude
-    status: PROPOSED
+    status: EXECUTED
     depends_on: [T-1103]
     paths: [.github/mypy-scope.txt]
+    evidence: "EXECUTED 2026-12-28: simulated gain over the rounded median mini +0.046, loto6 +0.036, loto7 +0.037, other games 0; tests/probabilistic, tests/harness, tests/sdd, decoder, Bingo5 and null-control tests exit 0; Ruff on changed files and scoped mypy exit 0; full repository suite not run; no real model or real data evaluated"
   - id: T-1105
     title: Independent review and ledger entry
     owner: claude-reviewer
