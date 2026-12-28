@@ -46,6 +46,7 @@ tasks:
     specs/020-local-llm-delivery/red/T-5101/tests/test_research_v3_hit_loss.py: sha256:3e901676380055cba23ff65f9aad5d77e929894c8f28854c68c92736a8f47c28
     specs/020-local-llm-delivery/red/T-5102/tests/test_promotion_hit_rule.py: sha256:2837d62c18ca840c89604d188da557961fced36c34037d64aeb76d4caf1d9e7e
     specs/020-local-llm-delivery/red/T-5102/tests/test_promotion.py: sha256:1734dca2e6059edd1dc63e62a36795757ede4abaee0f8f603c8d0b44db831bcc
+    specs/020-local-llm-delivery/red/T-5103/tests/test_selection_confirmation_split.py: sha256:75e28a7d744edaa52d9ff2465be121f167a8516145d0e50736d4a13573dae1b5
     tests/sdd/test_backlog.py: sha256:8c1d72ab0dfb05ff8a28f72ea10ffa3628ff5fb4b635a5bf53437ae5692b00e0
     tests/sdd/test_red.py: sha256:8fbb2d39870c96808285d012a3306dd9db130ba639d32cf5cd0cb3df8764fc7e
 - id: T-5001
@@ -319,7 +320,7 @@ tasks:
 - id: T-5103
   title: Select on the first half and confirm on the second
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5102
   card: cards/T-5103.md
