@@ -1,7 +1,7 @@
 # 011 Integer PMF and ±1-optimal point forecast — requirements
 
 ## Status
-PROPOSED. Waiting for owner approval of this file and `design.md`. No code has been written.
+PROPOSED. Approved by the owner on 2026-12-28; progress is in `tasks.yaml`.
 
 ## Context
 Program: `specs/005-latest-research-integration` (FR-RES-01; contract in `pm/detailed-design.md` §4).
@@ -44,7 +44,7 @@ These files SHALL NOT be modified by this spec.
 | REQ-013 | THE points and PMF SHALL be accepted unchanged by `null_controls.run_controls`, and an unskilled quantile forecaster on synthetic data SHALL NOT be reported as `ELIGIBLE_FOR_JUDGE`. | test_works_with_negative_controls |
 | REQ-014 | THE same input SHALL always give the same output; the input arrays SHALL stay unchanged. | test_pure_and_deterministic |
 
-## Differences from the program contract (§4) — need approval
+## Differences from the program contract (§4) — approved with this spec
 - MODIFIED, ties: §4 sends ties to the smaller k. On a flat digit distribution that is 1 instead of 4: the same Hit@±1 (0.3),
   but MAE 3.7 instead of 2.5. REQ-008 uses the tie rule of `theoretical_bounds`.
 - ADDED, legality (REQ-009): §4 is per position only. With noisy quantiles 1–26% of simulated select-game forecasts were illegal.

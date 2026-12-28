@@ -1,7 +1,7 @@
 # 011 Integer PMF and ±1-optimal point forecast — design
 
 ## Status
-PROPOSED. Waiting for owner approval.
+PROPOSED. Approved by the owner on 2026-12-28; progress is in `tasks.yaml`.
 
 ## Files
 ```

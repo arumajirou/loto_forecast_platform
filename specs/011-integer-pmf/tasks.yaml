@@ -1,0 +1,34 @@
+spec: 011-integer-pmf
+tasks:
+  - id: T-1101
+    title: Failing tests, test plan and trace (RED)
+    owner: claude
+    status: EXECUTED
+    depends_on: []
+    paths: [tests/probabilistic/test_integer_pmf.py]
+    test_hash:
+      tests/probabilistic/test_integer_pmf.py: sha256:c5aec2d5aab38852df3742711a53e66d1cb8d607cdf80827d26aad343ef09811
+    evidence: "RED 2026-12-28: the file fails at collection, ModuleNotFoundError loto.probabilistic.integer_pmf"
+  - id: T-1102
+    title: Conversion of quantiles and class probabilities to an integer PMF
+    owner: claude
+    status: PROPOSED
+    depends_on: [T-1101]
+    paths: [src/loto/probabilistic/integer_pmf.py]
+  - id: T-1103
+    title: Point forecast, legal decoding, support per position
+    owner: claude
+    status: PROPOSED
+    depends_on: [T-1102]
+    paths: [src/loto/probabilistic/integer_pmf.py]
+  - id: T-1104
+    title: Simulation, negative controls, regression, lint and type checks
+    owner: claude
+    status: PROPOSED
+    depends_on: [T-1103]
+    paths: [.github/mypy-scope.txt]
+  - id: T-1105
+    title: Independent review and ledger entry
+    owner: claude-reviewer
+    status: PROPOSED
+    depends_on: [T-1104]
