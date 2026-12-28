@@ -148,7 +148,7 @@ tasks:
   # ---------------------------------------------------------------- 489
   - id: T-5091
     issue: 489
-    state: ready
+    state: done
     title: Do not treat missing values as zero in the causality audit
     edits: [src/loto/evaluation/sentinel.py]
     read: ["src/loto/evaluation/sentinel.py:156-191"]
