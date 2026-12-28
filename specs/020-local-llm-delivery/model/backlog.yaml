@@ -1412,7 +1412,7 @@ tasks:
   # ---------------------------------------------------------------- 495
   - id: T-5151
     issue: 495
-    state: ready
+    state: done
     title: Exact position probabilities for conditional Bernoulli
     creates: [src/loto/probabilistic/math/position_marginals.py]
     test: tests/probabilistic/test_position_marginals.py

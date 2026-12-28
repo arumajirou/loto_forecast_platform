@@ -257,7 +257,7 @@ tasks:
 - id: T-5151
   title: Exact position probabilities for conditional Bernoulli
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on: []
   card: cards/T-5151.md
 - id: T-5152
