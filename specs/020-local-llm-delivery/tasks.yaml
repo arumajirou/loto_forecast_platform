@@ -113,7 +113,7 @@ tasks:
 - id: T-5093
   title: History-replacement checks for one forecaster
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5092
   card: cards/T-5093.md

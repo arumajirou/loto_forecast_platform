@@ -468,7 +468,7 @@ tasks:
       - Changing only test-segment values must not change the forecast.
       - On regenerated random series the model must not beat the best constant significantly.
       - A closure that holds the real answers is caught because it exceeds `within_tau_ceiling`.
-    state: ready
+    state: done
     red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
     read: ["src/loto/orchestration/research_v3.py::PositionPredictor", "src/loto/combinatorics/estimate.py::uniform_outcomes", "src/loto/evaluation/theory_general.py::theoretical_bounds", "src/loto/evaluation/theory_general.py::TheoryBounds", "src/loto/game/geometry.py::GameGeometry"]
     regression: ["tests/evaluation/test_null_controls.py"]
