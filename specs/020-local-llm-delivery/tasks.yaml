@@ -28,6 +28,7 @@ tasks:
     specs/020-local-llm-delivery/red/T-5253/tests/autogluon_campaign/test_paired_drift.py: sha256:c17755a352156a430933ae9431630a511df56248ddf38aabe36753c516a4fb80
     specs/020-local-llm-delivery/red/test_chronos3_inference_settings.py: sha256:8a86d1390f25c9b62d789bd694dafc41a329e0f9a1a982f42557c59b4b7d5f99
     specs/020-local-llm-delivery/red/test_chronos3_six_games.py: sha256:5f3eff58b72c5efb655c8083075bf6071c49e3743db15e5b2b7d833685d57238
+    specs/020-local-llm-delivery/red/T-5013/tests/models/providers/test_chronos3_six_games.py: sha256:10f56637e3e3ad627b5fe60883a1c2bbd066cd9a85265c48f55420bd97a7cada
     specs/020-local-llm-delivery/red/test_lmstudio_runtime.py: sha256:461242f4e40a591d702837aa3d43707482bb33df1fe0609b2eaaa601beebb1f5
     specs/020-local-llm-delivery/red/test_llm_busy.py: sha256:b51d554a6ba1e760bd1c32240f5acab4285ed305db1b2031f83d09138fccc118
     specs/020-local-llm-delivery/red/test_llm_restore.py: sha256:7359c64e278877bfbaa8f7463d5201685c6ebfd0ce6cbae7dbb64a90ed5667b5
@@ -169,7 +170,7 @@ tasks:
 - id: T-5013
   title: Six-game support in the Chronos-3 provider class
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5012
   card: cards/T-5013.md

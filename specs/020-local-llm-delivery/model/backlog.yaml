@@ -874,7 +874,7 @@ tasks:
         output shapes and the INVALID_REQUEST contract.
   - id: T-5013
     issue: 481
-    state: needs_red
+    state: ready
     title: Six-game support in the Chronos-3 provider class
     depends_on: [T-5012]
     edits: [src/loto/models/providers/chronos.py, src/loto/models/workers.py]
@@ -883,6 +883,43 @@ tasks:
     cases:
       - The request contains the game.
       - Bolt, T5 and Chronos-2 tests pass unchanged.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/models/providers/chronos3.py", "src/loto/models/workers.py::PositionSeriesWorker._foundation", "src/loto/game/geometry.py::geometry_for"]
+    regression: ["tests/models/providers/test_chronos3_provider.py", "tests/test_chronos_bolt_runtime_certification.py", "tests/test_chronos_2_runtime_audit.py"]
+    body: |
+      # Change
+      1. `chronos3.Chronos3Provider`: read the game name from `params["game"]`
+         (default `"loto7"` when absent). Derive position count and column names
+         from `geometry_for(game).column_names()` instead of the hard-coded
+         `POSITIONS` / `SERIES_COUNT` constants. Validate that the history frame
+         contains exactly those columns plus `draw_date`. Include `"game"` in the
+         request JSON sent to the runner. The response quantiles must have shape
+         `(P, Q)` and predictions shape `(P,)` where `P` is the game's position
+         count. Update `_validated_quantiles` and `_validated_predictions` to use
+         the game-derived position count rather than `SERIES_COUNT`.
+
+      2. `workers.PositionSeriesWorker._foundation`: the game name is already
+         reachable through `self.params`; no signature change is required, but
+         verify the provider receives it.
+
+      # Rules
+      - Default game is `"loto7"` when `params["game"]` is not set.
+      - Column names come from `geometry_for(game).column_names()`.
+      - The request JSON must include a `"game"` field.
+      - Prediction shape must be `(P,)` where P matches the game's positions.
+      - Quantile shape must be `(P, Q)` where Q is `len(QUANTILE_LEVELS)`.
+      - Do not change other providers (timesfm, tirex, moirai, granite_ttm,
+        sundial, tabpfn_ts) or the `ChronosProvider` in `chronos.py`.
+      - Existing `test_chronos3_provider.py` tests must continue to pass
+        unchanged (they exercise the loto7 default path).
+
+      # Assumptions
+      - The card's `edits` list names `src/loto/models/providers/chronos.py`, but
+        the Chronos-3 provider class lives in `chronos3.py`. This draft assumes the
+        implementer changes `chronos3.py` and `workers.py`.
+      - Case 1 tests only the loto7 game because the current provider rejects
+        non-loto7 column sets before the change. After implementation the same
+        contract extends to all six games; the test verifies the loto7 path.
   - id: T-5014
     issue: 481
     state: needs_red
