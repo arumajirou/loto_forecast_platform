@@ -30,7 +30,7 @@ steering, new exogenous variables (Q22), new hand-made features for tabular mode
 |---|---|---|---|---|
 | FR-TS-01 | THE platform SHALL provide a `chronos-3-base` foundation provider (Chronos3Pipeline, zero-shot) as a new provider class. | 006 | P1 | P0 |
 | FR-TS-02 | THE platform SHALL provide a TimesFM-3.0 provider as a new class; existing TimesFM-2.x providers stay unchanged (Q11). | 007 | P1 | P0 |
-| FR-TS-03 | THE platform SHALL provide a Timestral-209M provider. Install source is unconfirmed (not on PyPI) and SHALL be resolved before design. | 008 | P1 | P0 |
+| FR-TS-03 | THE platform SHALL provide a Timestral-209M provider. Install source: `mistralai/timestral` on GitHub at the commit pinned in spec 008 (not on PyPI). | 008 | P1 | P0 |
 | FR-TAB-01 | THE platform SHALL provide TabPFN-3.5 classification and regression using the existing exogenous-feature-platform outputs only (Q12). | 009 | P2 | P0 |
 | FR-TAB-02 | THE platform SHALL provide Kumo-Tabular (structured-data-models). Numbers games use 10-class classification; Loto games use regression + PMF conversion (Q13). | 010 | P2 | P0 |
 | FR-RES-01 | THE platform SHALL convert quantile outputs of any provider into an integer PMF and a Hit@±1-optimal point forecast through one shared function. | 011 | P1 | P0 |

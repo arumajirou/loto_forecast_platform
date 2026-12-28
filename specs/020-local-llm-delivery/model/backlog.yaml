@@ -963,8 +963,10 @@ tasks:
     owner: operator
     title: Commit the Chronos-3 lock file and run the GPU check
     depends_on: [T-5011, T-5012, T-5013, T-5014]
-    creates: [environments/chronos3-py313/uv.lock]
     goal: Lock the environment, then run T-0607 on the real GPU.
+    notes: >-
+      The lock file is committed (67 packages audited, no known vulnerability on 2026-12-28).
+      What remains is the GPU run, which the owner approved.
 
   # ---------------------------------------------------------------- 482
   - id: T-5021
@@ -1601,7 +1603,7 @@ tasks:
     state: needs_red
     title: Replace rows per game in one transaction
     edits: [src/loto/data/integrated.py]
-    red_wait: "The operator prepares a throwaway PostgreSQL database first. A test must never reach the real one."
+    red_wait: "The throwaway database runs on 127.0.0.1:55432. The operator still installs the `postgres` extra."
     test: tests/test_postgres_multi_game_store.py
     goal: Saving one game deletes and inserts only its own rows, all tables in one transaction.
     cases:
@@ -1609,7 +1611,7 @@ tasks:
       - Rewriting one game leaves the other five unchanged; a second identical write adds no row.
       - A failure in the middle restores the previous state.
       - A shared table without a `game` column is refused.
-    notes: Use a throwaway database only. Without one the result is BLOCKED, never a skip that looks green.
+    notes: Use the throwaway database on 127.0.0.1:55432 only; the test refuses port 5432, where the real one is. Without one the result is BLOCKED, never a skip that looks green.
   - id: T-5162
     issue: 496
     state: needs_red
@@ -2024,6 +2026,8 @@ tasks:
     title: Measure out-of-range probability and choose the edge policy
     depends_on: [T-5033]
     goal: Run development segments on the GPU and let the owner decide REQ-006.
+    notes: >-
+      Owner approved the measurement on 2026-12-28. The owner decides REQ-006 after seeing the result.
 
   # ---------------------------------------------------------------- 497
   - id: T-5171
@@ -2149,13 +2153,12 @@ tasks:
     title: Separate draw date, draw time and availability time
     depends_on: [T-5171]
     edits: [src/loto/data/canonical.py, src/loto/data/datasets.py]
-    red_wait: "The operator confirms the official draw times and records the source."
     test: tests/test_draw_availability_time.py
-    goal: Timezone-aware `drawn_at` and `available_at`; unknown periods use the next day 00:00 JST.
+    goal: Timezone-aware `drawn_at` and `available_at`; `available_at` is the day after the draw, 00:00 JST, for every game.
     cases:
       - Using a result at noon of the draw day is a ledger violation.
       - A changed availability time changes the data version.
-    notes: The operator confirms official draw times and records the source before RED is written.
+    notes: Owner decision 2026-12-28. `drawn_at` stays empty when no official draw time is recorded; never guess one.
   - id: T-5174
     issue: 497
     state: done
@@ -2461,6 +2464,11 @@ tasks:
     title: Audit and update the isolated environments
     depends_on: [T-5242]
     goal: Change CI, Dependabot and lock files one environment at a time.
+    notes: >-
+      Audit of 2026-12-28 with pip-audit 2.10.1, packages with a known vulnerability per lock: chronos3 0, timesfm3 0,
+      timestral 0, root 2, forecast-mcp 3, timesfm 3, timer 4, sundial 6, granite-ttm 8, tirex 8, tabpfn-ts 9,
+      autogluon 16, moirai 16, moirai2 16. About 20 environments have no lock and could not be audited.
+      Owner decision: update one environment at a time, each in its own pull request.
 
   # ---------------------------------------------------------------- 500
   - id: T-5201
@@ -2788,20 +2796,47 @@ tasks:
       - The power table and the 80%-power detectable bias size are outside this card's two cases; this report only fixes wording and the no-recommendation rule.
   - id: T-5123
     issue: 492
-    state: needs_owner
+    state: done
     owner: operator
     title: Run the fairness tests on real development draws
     depends_on: [T-5122]
     goal: One run after the owner approves it.
+    notes: >-
+      One run on 2026-12-28, development segment only (last 50 draws cut), 999 simulations, 27 tests, Holm.
+      One section of BINGO5 (31 to 35) had p 0.001 (Holm 0.027), the smallest value 999 simulations can give.
+      A later analytic check of the same statistic gives p 0.0022 (Holm about 0.059), so no bias is established.
+      No other test was below 0.05 after Holm. This does not prove fairness, and the run is not repeated.
+
+  - id: T-5125
+    issue: 492
+    state: needs_red
+    title: Use the right null for BINGO5 sections and a stronger overlap statistic
+    depends_on: [T-5122]
+    edits: [src/loto/analysis/draw_fairness.py]
+    regression: [tests/analysis/test_draw_fairness.py]
+    test: tests/analysis/test_draw_fairness_null.py
+    goal: The section test simulates one number per section, and the overlap test can detect repeated draws.
+    cases:
+      - Fair synthetic draws with one number per section give p-values that are not concentrated near 0 or 1.
+      - Synthetic draws where one section prefers one number give a small p-value for that section only.
+      - Synthetic draws that often repeat numbers from the draw before give a small overlap p-value.
+      - The counts, pairs and adjacency p-values for a fixed seed are unchanged.
+    notes: >-
+      Today `section_p_values` draws 8 of 40 numbers freely, while BINGO5 takes one number per section.
+      The overlap statistic takes the maximum over pairs of draws, so it is about 1 for every game.
+      Use synthetic data only; never read real draws.
 
   # ---------------------------------------------------------------- 493
   - id: T-5131
     issue: 493
-    state: needs_owner
+    state: done
     owner: operator
     title: Pin Optuna 4 in every extra
     edits: [pyproject.toml, uv.lock]
     goal: Dependency files are outside the local-LLM boundary; the operator changes and locks them.
+    notes: >-
+      Done 2026-12-28: `optuna>=4,<5` in both extras; the lock keeps Optuna 4.9.0.
+      Darts and Optuna 5 are evaluated later, in separate pull requests (T-5133).
   - id: T-5132
     issue: 493
     state: needs_red
@@ -2935,7 +2970,9 @@ tasks:
     cases:
       - Changing any of them breaks verification.
       - Old seals load as TIME_UNVERIFIED.
-      - A seal at or after the planned draw time is LATE_SEAL.
+      - A seal made at or after 00:00 JST of the draw day is LATE_SEAL; one second earlier is accepted.
+    notes: >-
+      Owner decision 2026-12-28: the deadline is 00:00 JST of the draw day, so same-day forecasts are excluded.
   - id: T-5192
     issue: 499
     state: needs_owner
@@ -2943,16 +2980,22 @@ tasks:
     title: External time evidence
     depends_on: [T-5191]
     goal: The owner chooses the time authority, because a hash is sent outside.
+    notes: >-
+      Owner decision 2026-12-28: RFC 3161, only a hash is sent. After T-5191 the operator shows the owner the
+      candidates (FreeTSA, DigiCert, Sigstore) and the owner picks one. The client `rfc3161-client` must be 1.0.6 or newer.
 
   # ---------------------------------------------------------------- 486 / 487 / 502
   - id: T-5061
     issue: 486
-    state: needs_owner
+    state: done
     owner: operator
     title: Write spec 007 and lock the TimesFM-3.0 environment
     depends_on: [T-5031]
     creates: [specs/007-timesfm3-provider/requirements.md, environments/timesfm3-py313/uv.lock]
     goal: Confirm revision, hashes and the research-only licence.
+    notes: >-
+      Done 2026-12-28: spec 007 holds the revision, hashes and licence. pip-audit 2.10.1 found no known
+      vulnerability in the 48 packages for Linux. The environment is locked, not installed.
   - id: T-5062
     issue: 486
     state: needs_red
@@ -2965,6 +3008,7 @@ tasks:
     cases:
       - Six games give the right shapes with a fake model.
       - Wrong hashes stop before loading; there is no fallback model.
+    notes: Follow `specs/007-timesfm3-provider/requirements.md`; it pins the call, the shapes and the hashes.
   - id: T-5063
     issue: 486
     state: needs_red
@@ -2975,14 +3019,18 @@ tasks:
     goal: "`timesfm-3.0` returns a QuantileForecast; TimesFM 2.x is unchanged."
     cases:
       - Missing or crossing quantiles are errors.
+    notes: Follow `specs/007-timesfm3-provider/requirements.md`. The tails outside 0.1 to 0.9 are unknown; label it `research-only`.
   - id: T-5071
     issue: 487
-    state: needs_owner
+    state: done
     owner: operator
     title: Write spec 008 and lock the Timestral environment
     depends_on: [T-5031]
     creates: [specs/008-timestral-provider/requirements.md, environments/timestral-py313/uv.lock]
     goal: Pin the commit SHA and record the hashes.
+    notes: >-
+      Done 2026-12-28: spec 008 holds the commit, revision, hashes and licence. pip-audit 2.10.1 found no known
+      vulnerability in the 47 PyPI packages for Linux; the GitHub package itself is outside its data. Locked, not installed.
   - id: T-5072
     issue: 487
     state: needs_red
@@ -2995,6 +3043,7 @@ tasks:
     cases:
       - A `(1, P, T)` call fails the test.
       - Quantile levels are compared with the model's own list.
+    notes: Follow `specs/008-timestral-provider/requirements.md`; it pins the call, the shapes and the hashes.
   - id: T-5073
     issue: 487
     state: needs_red
@@ -3005,20 +3054,25 @@ tasks:
     goal: "`timestral-209m` returns a QuantileForecast without any fallback."
     cases:
       - Wrong commit, revision, hash or levels are errors.
+    notes: Follow `specs/008-timestral-provider/requirements.md`. Never sort or repair crossing quantiles.
   - id: T-5221
     issue: 502
     state: needs_red
     title: Allow the four pinned Chronos-3 variants
     depends_on: [T-5014, T-5033]
     edits: [scripts/run_chronos_3_provider.py]
-    red_wait: "The operator confirms the four revisions and weight hashes."
     test: tests/scripts/test_chronos3_variants.py
     goal: Each variant has its own id, revision, hashes and training-data label.
     cases:
       - Unknown names are refused.
       - Only the model differs between two paired requests.
       - The `chronos-3-base` request and response are unchanged.
-    notes: The operator confirms the revisions and hashes before RED is written.
+    notes: |-
+      Confirmed by the operator on 2026-12-28 (repository `amazon/<id>`: revision, model.safetensors SHA-256, config.json SHA-256).
+      - `chronos-3-base`: b65dbfd2bd25406babf520e5da5a13a5e94beca2 / ff8ec0605f8fa6114fa8b9a379a016babb547c7dada91c007ac9bea7643a8ccc / 1ddbfda3e4cdd21e7c00868d15e23a2d4ae7ec2c6afef832cd487518b246322b
+      - `chronos-3-synth-base`: 4fd8fc67ace6a2c77567042f42dfc9d295c9d23a / aeb9b2386b99c019082f2ab969bfbdead270557f3179909435d617219a86b1aa / 1ddbfda3e4cdd21e7c00868d15e23a2d4ae7ec2c6afef832cd487518b246322b
+      - `chronos-3-tiny`: 54f1ce6f9b179e4d276c025ba91ccb17c93df235 / cb2bcc4c3fdd82bf1a76c19f1265c2eea42eb0639f010239e5f35bd9417ed582 / 987951c221b210544209b1a5bf35dd7406f5eb5923d92a796c1667fcd9e383d5
+      - `chronos-3-synth-tiny`: 93409134b8e43dc29d3c3db93f762eba2dc19b56 / 35d8fe88bbbe1e0e48ff32dafc9b1934daf24fb50c844c852b7d250cc10dea73 / 987951c221b210544209b1a5bf35dd7406f5eb5923d92a796c1667fcd9e383d5
   - id: T-5222
     issue: 502
     state: needs_red

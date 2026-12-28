@@ -19,12 +19,12 @@
 | 3 | #504 | P1 | 重みの照合と専用環境の検査 | なし | 0 | 0 | 1 | 2 |
 | 3 | #500 | P1 | 規則を仕込んだ合成データで検出力を測定 | #480 | 0 | 0 | 0 | 2 |
 | 4 | #491 | P1 | 配当倍率の基準を修正 | なし | 0 | 0 | 0 | 2 |
-| 4 | #492 | P1 | 抽せんの偏りの検定 | なし | 0 | 0 | 1 | 2 |
-| 4 | #493 | P1 | Optuna と Darts の版を固定して更新 | なし | 0 | 1 | 2 | 0 |
+| 4 | #492 | P1 | 抽せんの偏りの検定 | なし | 0 | 1 | 0 | 3 |
+| 4 | #493 | P1 | Optuna と Darts の版を固定して更新 | なし | 0 | 1 | 1 | 1 |
 | 4 | #498 | P1 | kpi_lab の比較相手を強化 | #484 | 0 | 0 | 0 | 2 |
 | 4 | #499 | P1 | 予測の固定時刻を証明 | #497 | 0 | 1 | 1 | 0 |
-| 5 | #486 | P1 | TimesFM-3.0 を追加 | #481, #483 | 0 | 2 | 1 | 0 |
-| 5 | #487 | P1 | Timestral-209M を追加 | #481, #483 | 0 | 2 | 1 | 0 |
+| 5 | #486 | P1 | TimesFM-3.0 を追加 | #481, #483 | 0 | 2 | 0 | 1 |
+| 5 | #487 | P1 | Timestral-209M を追加 | #481, #483 | 0 | 2 | 0 | 1 |
 | 5 | #502 | P1 | Chronos-3-Synth を比較用に追加 | #481, #483 | 0 | 2 | 0 | 0 |
 | 5 | #501 | P1 | 公正な分布から学習する小型モデル | #480, #489, #490, #495, #500 | 0 | 0 | 0 | 2 |
 | 5 | #494 | P2 | 確率分布の段階でアンサンブル | #483, #490 | 0 | 0 | 0 | 2 |
@@ -138,11 +138,12 @@
 
 - [x] [T-5121](cards/T-5121.md) `done` Fairness tests on unordered draws
 - [x] [T-5122](cards/T-5122.md) `done` Power table and Holm correction (after T-5121)
-- [ ] [T-5123](cards/T-5123.md) `needs_owner` Run the fairness tests on real development draws (after T-5122)
+- [x] [T-5123](cards/T-5123.md) `done` Run the fairness tests on real development draws (after T-5122)
+- [ ] [T-5125](cards/T-5125.md) `needs_red` Use the right null for BINGO5 sections and a stronger overlap statistic (after T-5122)
 
 ## #493 Optuna と Darts の版を固定して更新
 
-- [ ] [T-5131](cards/T-5131.md) `needs_owner` Pin Optuna 4 in every extra
+- [x] [T-5131](cards/T-5131.md) `done` Pin Optuna 4 in every extra
 - [ ] [T-5132](cards/T-5132.md) `needs_red` Explicit TPE sampler settings (after T-5131)
 - [ ] [T-5133](cards/T-5133.md) `needs_owner` Update Darts, then evaluate Optuna 5 (after T-5132)
 
@@ -158,13 +159,13 @@
 
 ## #486 TimesFM-3.0 を追加
 
-- [ ] [T-5061](cards/T-5061.md) `needs_owner` Write spec 007 and lock the TimesFM-3.0 environment (after T-5031)
+- [x] [T-5061](cards/T-5061.md) `done` Write spec 007 and lock the TimesFM-3.0 environment (after T-5031)
 - [ ] [T-5062](cards/T-5062.md) `needs_red` TimesFM-3.0 runner (after T-5061)
 - [ ] [T-5063](cards/T-5063.md) `needs_red` TimesFM-3.0 provider class (after T-5062)
 
 ## #487 Timestral-209M を追加
 
-- [ ] [T-5071](cards/T-5071.md) `needs_owner` Write spec 008 and lock the Timestral environment (after T-5031)
+- [x] [T-5071](cards/T-5071.md) `done` Write spec 008 and lock the Timestral environment (after T-5031)
 - [ ] [T-5072](cards/T-5072.md) `needs_red` Timestral runner (after T-5071)
 - [ ] [T-5073](cards/T-5073.md) `needs_red` Timestral provider class (after T-5072)
 
