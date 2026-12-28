@@ -27,6 +27,7 @@ tasks:
     specs/020-local-llm-delivery/red/test_promotion_theory_threshold.py: sha256:927db354898e589c34818d7e056a44b68ab61d7d3931bb48161b5b429fcdcb48
     specs/020-local-llm-delivery/red/test_chronos3_inference_settings.py: sha256:8a86d1390f25c9b62d789bd694dafc41a329e0f9a1a982f42557c59b4b7d5f99
     specs/020-local-llm-delivery/red/test_chronos3_six_games.py: sha256:5f3eff58b72c5efb655c8083075bf6071c49e3743db15e5b2b7d833685d57238
+    specs/020-local-llm-delivery/red/test_chronos3_weight_hash.py: sha256:8e5c5d436165053881deb8380e2f09244808d50b3e87a2b7c048531c6e220165
     tests/sdd/test_backlog.py: sha256:0c72ef29624267cbf14d71b8c846021e39d2bb63c7f0f01c1c5d5a9696e5fbf5
     tests/sdd/test_red.py: sha256:74380e753cfc082fb74537cb7180d67d027ab24029e97c2954fe14980676d150
 - id: T-5001
@@ -172,7 +173,7 @@ tasks:
 - id: T-5014
   title: Verify the pinned Chronos-3 weight hashes
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5012
   card: cards/T-5014.md
