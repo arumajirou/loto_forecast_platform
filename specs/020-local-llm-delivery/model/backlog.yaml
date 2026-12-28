@@ -1035,7 +1035,7 @@ tasks:
     cases:
       - Each of the four endings restores exactly once.
       - A failed restore is LLM_RESTORE_FAILED with a non-zero exit code.
-    state: ready
+    state: done
     red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
     read: ["src/loto/gpu_exclusive/supervisor.py:1-33", "src/loto/gpu_exclusive/supervisor.py:120-136", "src/loto/gpu_exclusive/supervisor.py:367-433", "src/loto/gpu_exclusive/supervisor.py:434-616", "src/loto/gpu_exclusive/cli.py:27-29", "src/loto/gpu_exclusive/models.py:78-83", "src/loto/gpu_exclusive/models.py:202-207"]
     regression: ["tests/gpu_exclusive/test_supervisor.py", "tests/gpu_exclusive/test_shared_supervisor_lease.py"]

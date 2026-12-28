@@ -8,7 +8,7 @@
 | 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 0 | 0 | 0 | 4 |
 | 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 0 | 1 | 0 | 2 |
 | 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 1 | 1 | 1 | 2 |
-| 2 | #482 | P0 | 予測前のローカルLLMの退避と復帰 | なし | 1 | 1 | 0 | 2 |
+| 2 | #482 | P0 | 予測前のローカルLLMの退避と復帰 | なし | 0 | 1 | 0 | 3 |
 | 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 0 | 4 | 0 | 0 |
 | 2 | #495 | P0 | 番号の組のモデルを ±1 最適な選び方に変更 | #480 | 0 | 3 | 0 | 0 |
 | 2 | #496 | P0 | 複数ゲームの PostgreSQL 保存を修正 | なし | 0 | 2 | 1 | 0 |
@@ -67,7 +67,7 @@
 
 - [x] [T-5021](cards/T-5021.md) `done` LM Studio runtime adapter
 - [x] [T-5022](cards/T-5022.md) `done` Never interrupt a busy LLM (after T-5021)
-- [ ] [T-5023](cards/T-5023.md) `ready` Always try to restore the LLM (after T-5022)
+- [x] [T-5023](cards/T-5023.md) `done` Always try to restore the LLM (after T-5022)
 - [ ] [T-5024](cards/T-5024.md) `needs_red` Read-only preflight command (after T-5021)
 
 ## #484 kpi_lab の選択と採点を分離

@@ -206,7 +206,7 @@ tasks:
 - id: T-5023
   title: Always try to restore the LLM
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5022
   card: cards/T-5023.md

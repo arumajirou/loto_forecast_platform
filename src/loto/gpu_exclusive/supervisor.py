@@ -53,6 +53,7 @@ class ExclusiveGpuSupervisor:
         self._shared_gate_failed = False
         self._shared_identity_failed = False
         self._shared_runtime_failed = False
+        self._sigterm_requested = False
         self.runtime = HttpRuntime(config.qwen)
         self.gpu = NvidiaSmiProbe(config.gpu)
         self.gate = ExternalGate(config.gate) if config.gate is not None else None
@@ -372,6 +373,17 @@ class ExclusiveGpuSupervisor:
                 self._terminate_process(proc, self.config.forecast.terminate_grace_seconds)
             raise ExclusiveGpuError(f"forecast command exceeded timeout={timeout}s")
 
+    def _handle_sigterm(self, signum: int, frame: Any) -> None:
+        self._sigterm_requested = True
+
+    def _raise_if_sigterm(self, proc: subprocess.Popen[str]) -> None:
+        if not self._sigterm_requested:
+            return
+        self._record("sigterm_received")
+        if not self._shared_gpu_lease:
+            self._terminate_process(proc, self.config.forecast.terminate_grace_seconds)
+        raise ExclusiveGpuError("forecast terminated after SIGTERM")
+
     def _run_forecast(self) -> int:
         env, popen_kwargs = self._forecast_environment()
         stdout_path = self.config.output_dir / "forecast.stdout.log"
@@ -397,6 +409,7 @@ class ExclusiveGpuSupervisor:
                 self._record("forecast_started", pid=proc.pid, command=self.config.forecast.command)
                 while True:
                     self._monitor_shared_gate()
+                    self._raise_if_sigterm(proc)
                     return_code = self._forecast_exit_code(proc)
                     if return_code is not None:
                         self._record("forecast_exited", return_code=return_code)
@@ -409,8 +422,13 @@ class ExclusiveGpuSupervisor:
                     self._finish_shared_forecast(proc)
 
     def run(self) -> dict[str, Any]:
-        with self._shared_lease_scope():
-            return self._run_handoff()
+        self._sigterm_requested = False
+        previous_handler = signal.signal(signal.SIGTERM, self._handle_sigterm)
+        try:
+            with self._shared_lease_scope():
+                return self._run_handoff()
+        finally:
+            signal.signal(signal.SIGTERM, previous_handler)
 
     def _run_handoff(self) -> dict[str, Any]:
         lock_fd = self._acquire_lock()
@@ -551,7 +569,8 @@ class ExclusiveGpuSupervisor:
                     self._record("qwen_restored")
                 except Exception as exc:
                     restore_error = f"{type(exc).__name__}: {exc}"
-                    failure = f"{failure}; restore={restore_error}" if failure else restore_error
+                    restore_failure = f"LLM_RESTORE_FAILED; restore={restore_error}"
+                    failure = f"{failure}; {restore_failure}" if failure else restore_failure
                     self.state = SupervisorState.FAILED
                     self._write_state()
                     self._record("qwen_restore_failed", error=restore_error)
@@ -593,6 +612,7 @@ class ExclusiveGpuSupervisor:
                 self._write_state()
             result = {
                 "status": "PASS" if success else "FAILED",
+                "exit_code": 0 if success else 2,
                 "state": self.state,
                 "qwen_initially_running": qwen_initially_running,
                 "qwen_stopped": qwen_stopped,
