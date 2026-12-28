@@ -35,6 +35,7 @@ tasks:
     specs/020-local-llm-delivery/red/test_lmstudio_runtime.py: sha256:461242f4e40a591d702837aa3d43707482bb33df1fe0609b2eaaa601beebb1f5
     specs/020-local-llm-delivery/red/test_llm_busy.py: sha256:b51d554a6ba1e760bd1c32240f5acab4285ed305db1b2031f83d09138fccc118
     specs/020-local-llm-delivery/red/test_llm_restore.py: sha256:7359c64e278877bfbaa8f7463d5201685c6ebfd0ce6cbae7dbb64a90ed5667b5
+    specs/020-local-llm-delivery/red/T-5024/tests/gpu_exclusive/test_preflight.py: sha256:17f12da33b30c0c499b7cd3f879652671be2c2710d5c2bbfc58929176a2b82b7
     tests/sdd/test_backlog.py: sha256:8c1d72ab0dfb05ff8a28f72ea10ffa3628ff5fb4b635a5bf53437ae5692b00e0
     tests/sdd/test_red.py: sha256:5fbf68c7fcc190fb80de52372f9ceb0eeb4cd420d98ce917a920a11547b829d7
 - id: T-5001
@@ -217,7 +218,7 @@ tasks:
 - id: T-5024
   title: Read-only preflight command
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5021
   card: cards/T-5024.md
