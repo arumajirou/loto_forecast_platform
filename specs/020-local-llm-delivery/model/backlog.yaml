@@ -133,7 +133,7 @@ tasks:
         safetensors rule.
   - id: T-5245
     issue: 504
-    state: needs_red
+    state: ready
     title: Give the runners a stored weight ledger
     depends_on: [T-5244]
     creates: [src/loto/models/weight_ledger.py]
@@ -145,10 +145,54 @@ tasks:
       - "With an entry, the request file written by each provider has `manifest` equal to that entry (today the key is missing, so `verify_weights` always fails with `model_id must be a non-empty string`)."
       - "With an entry, `request[\"revision\"]` is the revision of the entry for Granite, which sends none today. For TiRex an entry whose revision is not `TiRexProvider.revision` counts as no entry."
       - "Without an entry, each provider raises FoundationProviderError with status `MODEL_WEIGHTS_UNVERIFIED` and `subprocess.run` is never called."
-    read: ["src/loto/models/providers/base.py::FoundationProviderError", "src/loto/models/providers/base.py::FoundationProvider.__init__", "src/loto/models/providers/granite_ttm.py::GraniteTTMProvider._run_provider", "src/loto/models/providers/tirex.py::TiRexProvider._run_provider", "src/loto/models/providers/subprocess/contract.py::validate_provider_request", "src/loto/models/weight_manifest.py::verify_weights"]
-    regression: ["tests/test_granite_ttm_runtime_probe.py", "tests/runtime_validation/test_runtime_validation_contracts.py"]
     repairs: [{"stage": "green", "reason": "The frozen test's `_fake_run` stub response lacks `artifact_reference`, `properties`, and `gpu_evidence`, which `validate_provider_response` in `contract.py` requires, so `predict` raises before the test can assert on the captured request. No correct code within the card's scope can pass.", "note": "The stub response written by `_fake_run` in tests/provider_sandbox/test_weight_ledger.py is missing `artifact_reference`, `properties`, and `gpu_evidence`. `validate_provider_response` in src/loto/models/providers/subprocess/contract.py requires all three: `artifact_reference` must be a dict, `properties` must be a dict containing `license`, `weight_sha256`, and `config_sha256`, and `gpu_evidence` must be a dict. Without them, `predict` raises `FoundationProviderError` before the test can assert on the captured request. The next test author must add these fields to the stub response so that `predict` completes and the request manifest can be checked.", "frozen_line": "                    \"predictions\": [1.0] * 7,"}]
     notes: "Default ledger path `configs/weights/ledger.json`; a missing file means no entries. Do not invent hashes and do not download anything. The real hashes are recorded later by the owner, as in T-0606. Tests replace `subprocess.run` and `validate_environment`, and pass their own ledger file.\n\nAdded by a card repair (green): The stub response written by `_fake_run` in tests/provider_sandbox/test_weight_ledger.py is missing `artifact_reference`, `properties`, and `gpu_evidence`. `validate_provider_response` in src/loto/models/providers/subprocess/contract.py requires all three: `artifact_reference` must be a dict, `properties` must be a dict containing `license`, `weight_sha256`, and `config_sha256`, and `gpu_evidence` must be a dict. Without them, `predict` raises `FoundationProviderError` before the test can assert on the captured request. The next test author must add these fields to the stub response so that `predict` completes and the request manifest can be checked."
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/models/providers/granite_ttm.py", "src/loto/models/providers/tirex.py", "src/loto/models/providers/base.py::FoundationProviderError", "src/loto/models/providers/subprocess/contract.py::validate_provider_request", "src/loto/models/providers/subprocess/contract.py::validate_provider_response", "src/loto/models/weight_manifest.py::verify_weights"]
+    regression: ["tests/provider_sandbox/test_runner_weight_check.py", "tests/runtime_validation/test_runtime_validation_contracts.py"]
+    body: |
+      # Interface (do not change)
+
+      New file `src/loto/models/weight_ledger.py`:
+
+          def load_ledger(path: Path, repo_id: str) -> dict[str, Any]: ...
+
+      The ledger JSON is an object keyed by repo id. Each value has exactly the keys
+      `model_id` (str), `revision` (40-character lowercase hex commit id) and `files`
+      (mapping of file name to sha256 hex). `load_ledger` returns that entry dict. An
+      unknown repo id raises `KeyError`. A missing file means no entries (empty mapping).
+
+      # Change
+
+      1. `granite_ttm.GraniteTTMProvider._run_provider` and `tirex.TiRexProvider._run_provider`:
+         resolve the entry with
+         `load_ledger(Path(self.params.get("ledger_path", ROOT / "configs" / "weights" / "ledger.json")), self.repo_id)`.
+         Without an entry, raise `FoundationProviderError("MODEL_WEIGHTS_UNVERIFIED", ...)` before
+         writing the request file and before any `subprocess.run` call.
+      2. With an entry, set `request["manifest"] = entry`. Granite additionally sets
+         `request["revision"] = entry["revision"]` (it sends no revision today). TiRex first checks
+         `entry["revision"] == TiRexProvider.revision`; a different revision counts as no entry and
+         follows step 1.
+      3. Keep the request valid for `validate_provider_request`: its required key set is unchanged;
+         `manifest` and `revision` are additional keys.
+
+      # Rules
+
+      - Do not change `subprocess/contract.py`, `weight_manifest.py`, response handling, prediction
+        shape checks, or any other provider or function.
+      - The error status must be exactly `MODEL_WEIGHTS_UNVERIFIED`; the message is free text.
+      - Do not invent hashes and do not download anything. Default ledger path
+        `configs/weights/ledger.json`; a missing file means no entries. The real hashes are recorded
+        later by the owner, as in T-0606.
+
+      # Assumptions
+
+      - The issue does not fix the ledger on-disk format; the smallest reading is chosen: a JSON
+        object keyed by repo id, each entry with `model_id`/`revision`/`files` as in case 1.
+      - Providers take the ledger path from `params["ledger_path"]` (tests pass their own ledger
+        file); the fallback is `ROOT / "configs" / "weights" / "ledger.json"`.
+      - A TiRex entry whose revision differs from `TiRexProvider.revision` follows exactly the
+        no-entry path (case 4): raise `MODEL_WEIGHTS_UNVERIFIED` and never call `subprocess.run`.
   - id: T-5045
     issue: 484
     state: needs_red
