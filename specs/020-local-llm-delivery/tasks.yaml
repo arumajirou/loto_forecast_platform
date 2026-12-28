@@ -25,6 +25,7 @@ tasks:
     specs/020-local-llm-delivery/red/test_research_v3_model_audit.py: sha256:ad1c350ad2b8ee85cc8ec293d21aea525a02b9010a9ed72f17600e11254c8fc4
     specs/020-local-llm-delivery/red/test_prospective_theory_threshold.py: sha256:03eb7d04bfd113aa642c9b4f5abed7e6d4daccf37400474bb6e4a10b3f9fb7de
     specs/020-local-llm-delivery/red/test_promotion_theory_threshold.py: sha256:927db354898e589c34818d7e056a44b68ab61d7d3931bb48161b5b429fcdcb48
+    specs/020-local-llm-delivery/red/T-5253/tests/autogluon_campaign/test_paired_drift.py: sha256:c17755a352156a430933ae9431630a511df56248ddf38aabe36753c516a4fb80
     specs/020-local-llm-delivery/red/test_chronos3_inference_settings.py: sha256:8a86d1390f25c9b62d789bd694dafc41a329e0f9a1a982f42557c59b4b7d5f99
     specs/020-local-llm-delivery/red/test_chronos3_six_games.py: sha256:5f3eff58b72c5efb655c8083075bf6071c49e3743db15e5b2b7d833685d57238
     specs/020-local-llm-delivery/red/test_lmstudio_runtime.py: sha256:461242f4e40a591d702837aa3d43707482bb33df1fe0609b2eaaa601beebb1f5
@@ -148,7 +149,7 @@ tasks:
 - id: T-5253
   title: Paired drift monitoring for AutoGluon
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5251
   card: cards/T-5253.md
