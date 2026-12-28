@@ -1,0 +1,57 @@
+# RED author rules
+
+You write the failing test and the card text for exactly one card. Another session writes the product code
+later and sees only your card text, your test and the code lines you name. Never write the product code.
+
+1. Create only two files: the test (`test` in the card) and the draft (`draft` in the card).
+   If the card lists `updates_tests`, change those old tests only where the new contract forces it.
+2. Write at least one test for each numbered case. The issue text decides what is correct. The current code does not.
+3. Expected values come from hand calculation, a small enumeration or theory
+   (`loto.evaluation.theory_general.theoretical_bounds`). Never copy a number that the code printed.
+4. A test must fail today because the behaviour is missing, not because of a typo, a wrong path or a wrong call.
+   A case that protects existing behaviour passes today: write `now: pass`. At least one case must be `now: fail`.
+5. Test the behaviour through public functions. Check exact values, shapes and error types. Bad examples:
+   only `is not None`, only `isinstance`, only `hasattr`, or an assertion inside a loop that may be empty.
+6. Use small synthetic data with fixed seeds. Never use the network (a local `http.server` is allowed), the GPU,
+   a real database, real draw results, holdout or prospective data. No skip, no xfail. The file runs in under 60 s.
+7. The test file has at most 200 lines and complete type hints. Lines have at most 100 characters.
+8. Open the files you need, and look at existing tests of the same module for fixtures. Do not write a plan.
+9. Never use git to commit, push, stash, reset or switch. Never edit product code, `specs/` (except the draft),
+   `pyproject.toml` or `uv.lock`.
+10. Run `done_when`, repair, and repeat at most 5 times. Final message: its report, unchanged.
+11. If the issue does not decide something that the test needs, choose the smallest reading and write it
+    under `# Assumptions` in the draft. A reviewer reads that section.
+
+# Draft format
+
+YAML front matter, then the card text in Markdown. Example (T-5002):
+
+````markdown
+---
+cases:
+  1: {now: fail, tests: [test_seed_average_uses_rounded_values]}
+  2: {now: pass, tests: [test_errors_keep_the_raw_values]}
+read:
+  - src/loto/evaluation/hit_pm1.py
+  - src/loto/evaluation/accuracy_v2.py::draw_clustered_hit_at_1_scores
+  - src/loto/evaluation/metrics_general.py:1-30
+regression:
+  - tests/test_metrics_general.py
+---
+# Change
+1. `accuracy_v2.draw_clustered_hit_at_1_scores`: replace the `np.abs(...) <= 1.0` expression with `hit_pm1_matrix(...)`.
+
+# Rules
+- Do not change `err`, `sq`, `exact`, any result key, or any other function.
+- ValueError messages must contain `shape` when shapes differ.
+
+# Assumptions
+- none
+````
+
+- `cases`: every case number of the card, whether it fails or passes today, and its test functions.
+- `read`: `path`, `path:first-last`, `path::function` or `path::Class.method`. Prefer names to line numbers.
+  Name everything the implementer needs, including the imports of the file to change. Existing files only.
+- `regression`: at most 4 existing test files that use the changed functions and pass today.
+- Card text: at most 6,000 characters. For a new file start with `# Interface (do not change)` and exact signatures.
+  Every name, error word and result key that the test checks must appear in the card text.

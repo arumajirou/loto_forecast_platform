@@ -13,6 +13,7 @@ freeze TASK TEST_FILE  register a reviewed RED test and its hash (RED author onl
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import re
 import shutil
@@ -31,8 +32,14 @@ STATUS = {
     "needs_red": "PROPOSED",
     "needs_owner": "BLOCKED",
     "needs_runtime": "BLOCKED",
-    "done": "VERIFIED",
+    "done": "EXECUTED",  # VERIFIED only with `reviewed: true`
 }
+
+
+def status(task: dict[str, Any]) -> str:
+    return "VERIFIED" if task["state"] == "done" and task.get("reviewed") else STATUS[task["state"]]
+
+
 FORBIDDEN = ("tests/", "uv.lock", "pyproject.toml", ".github/", "specs/020-local-llm-delivery/")
 MAX_FILES = 3
 MAX_PACK_CHARS = 32_000  # about 8k tokens of English and code
@@ -52,6 +59,25 @@ def digest(path: Path) -> str:
 
 def as_list(task: Task, key: str) -> list[str]:
     return [str(item) for item in task.get(key) or []]
+
+
+def symbol_span(source: str, name: str) -> tuple[int, int] | None:
+    """First and last line of `function`, `Class`, `Class.method` or a module constant."""
+    body: list[ast.stmt] = ast.parse(source).body
+    span = None
+    for part in name.split("."):
+        for node in body:
+            targets = node.targets if isinstance(node, ast.Assign) else [getattr(node, "target", 0)]
+            names = [getattr(node, "name", None), *(getattr(t, "id", None) for t in targets)]
+            if part in names:
+                break
+        else:
+            return None
+        decorators = getattr(node, "decorator_list", [])
+        first = min([node.lineno, *(item.lineno for item in decorators)])
+        span = (first, node.end_lineno or node.lineno)
+        body = getattr(node, "body", [])
+    return span
 
 
 def allowed_paths(task: Task) -> list[str]:
@@ -78,7 +104,16 @@ class Backlog:
         return self.by_id[task_id]
 
     def red_path(self, task: Task) -> Path:
-        return self.spec / "red" / Path(str(task["test"])).name
+        return self.red_file(str(task["test"]))
+
+    def frozen_tests(self, task: Task) -> dict[str, str]:
+        """Path under tests/ -> key in red_hashes.yaml: the RED test, then updated old tests."""
+        task_id = str(task["id"])
+        extra = {path: f"{task_id}:{path}" for path in as_list(task, "updates_tests")}
+        return {str(task["test"]): task_id, **extra}
+
+    def red_file(self, path: str) -> Path:
+        return self.spec / "red" / Path(path).name
 
     def ancestors(self, task_id: str) -> set[str]:
         seen: set[str] = set()
@@ -149,13 +184,14 @@ class Backlog:
         if state == "needs_red" and not task.get("cases"):
             found.append("needs_red requires cases")
         if state in ("ready", "done"):
-            red = self.red_path(task)
             if not task.get("body"):
                 found.append("ready requires body")
-            if not red.is_file():
-                found.append(f"missing RED test {red.name}")
-            elif self.hashes.get(task_id) != digest(red):
-                found.append(f"RED hash mismatch for {red.name}")
+            for path, key in self.frozen_tests(task).items():
+                red = self.red_file(path)
+                if not red.is_file():
+                    found.append(f"missing RED test {red.name}")
+                elif self.hashes.get(key) != digest(red):
+                    found.append(f"RED hash mismatch for {red.name}")
             for path in as_list(task, "regression"):
                 if not (self.root / path).exists():
                     found.append(f"missing regression path {path}")
@@ -174,13 +210,17 @@ class Backlog:
             "spec": f"{SPEC}/requirements.md",
             "owner": "operator" if operator else "local-llm",
             "state": task["state"],
-            "status": STATUS[task["state"]],
+            "status": status(task),
             "depends_on": as_list(task, "depends_on"),
             "allowed_paths": allowed_paths(task),
         }
         if not operator:
             front["test"] = task["test"]
             front["test_hash"] = self.hashes.get(task_id, "")
+            if task.get("red_author"):
+                front["red_author"] = task["red_author"]
+            if as_list(task, "updates_tests"):
+                front["also_frozen"] = as_list(task, "updates_tests")
             front["max_repairs"] = 5
             front["done_when"] = f"uv run --no-sync python scripts/sdd/backlog.py check {task_id}"
         head = yaml.safe_dump(front, sort_keys=False, allow_unicode=True, width=1000)
@@ -197,6 +237,8 @@ class Backlog:
             lines += ["# Test cases", *[f"- {case}" for case in task["cases"]], ""]
         if task.get("notes"):
             lines += ["# Notes", str(task["notes"]), ""]
+        if task.get("red_wait"):
+            lines += [f"**The RED test waits for the operator:** {task['red_wait']}", ""]
         if task.get("body"):
             lines += [str(task["body"]).rstrip(), ""]
             lines += [
@@ -244,8 +286,11 @@ class Backlog:
 
     def tasks_yaml(self) -> str:
         frozen = {
-            self.red_path(self.by_id[key]).relative_to(self.root).as_posix(): value
-            for key, value in self.hashes.items()
+            self.red_file(path).relative_to(self.root).as_posix(): self.hashes[key]
+            for task in self.tasks
+            if task.get("test")
+            for path, key in self.frozen_tests(task).items()
+            if key in self.hashes
         }
         own = "tests/sdd/test_backlog.py"
         if (self.root / own).is_file():
@@ -265,7 +310,7 @@ class Backlog:
                 "id": task["id"],
                 "title": task["title"],
                 "owner": "human" if task.get("owner") == "operator" else "local-llm",
-                "status": STATUS[task["state"]],
+                "status": status(task),
                 "depends_on": as_list(task, "depends_on"),
                 "card": f"cards/{task['id']}.md",
             }
@@ -295,18 +340,25 @@ class Backlog:
         path, _, span = reference.partition(":")
         if not (self.root / path).is_file():
             raise BacklogError(f"{path} does not exist yet; finish the dependencies first")
-        lines = (self.root / path).read_text(encoding="utf-8").splitlines()
+        source = (self.root / path).read_text(encoding="utf-8")
+        lines = source.splitlines()
         first, last = 1, len(lines)
-        if span:
+        if span.startswith(":"):
+            found = symbol_span(source, span[1:])
+            if found is None:
+                raise BacklogError(f"{path} has no {span[1:]}")
+            first, last = found
+        elif span:
             first, last = (int(part) for part in span.split("-"))
         body = "\n".join(lines[first - 1 : last])
         return f"## {path} lines {first}-{min(last, len(lines))}\n```\n{body}\n```\n"
 
-    def pack(self, task: Task) -> str:
+    def pack(self, task: Task, test: str | None = None) -> str:
         if task["state"] != "ready":
             raise BacklogError(f"{task['id']} is {task['state']}, not ready")
         rules = (self.spec / "implementer-rules.md").read_text(encoding="utf-8")
-        test = self.red_path(task).read_text(encoding="utf-8")
+        if test is None:
+            test = self.red_path(task).read_text(encoding="utf-8")
         parts = [rules, self.card(task), f"# Frozen test: {task['test']}\n```python\n{test}```\n"]
         if as_list(task, "read"):
             parts += ["# Current code", *[self.excerpt(item) for item in as_list(task, "read")]]
@@ -321,23 +373,30 @@ class Backlog:
         if changed_files(self.root):
             raise BacklogError("the working tree is not clean; use a fresh worktree")
         text = self.pack(task)
-        target = self.root / str(task["test"])
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(self.red_path(task), target)
+        for path in self.frozen_tests(task):
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.red_file(path), target)
         return text
 
     def check(self, task: Task) -> tuple[bool, str]:
         test = str(task["test"])
         changed = changed_files(self.root)
-        product = [path for path in changed if path != test]
+        frozen = self.frozen_tests(task)
+        product = [path for path in changed if path not in frozen]
+        broken = [
+            path
+            for path, key in frozen.items()
+            if (self.root / path).is_file() and digest(self.root / path) != self.hashes.get(key)
+        ]
         outside = [path for path in product if path not in allowed_paths(task)]
         blocker = ""
         if task["state"] != "ready":
             blocker = f"{task['id']} is {task['state']}, not ready"
         elif not (self.root / test).is_file():
             blocker = f"test is missing, run start first: {test}"
-        elif digest(self.root / test) != self.hashes.get(str(task["id"])):
-            blocker = f"frozen test was changed: {test}"
+        elif broken:
+            blocker = "frozen test was changed: " + ", ".join(broken)
         elif outside:
             blocker = "changed files outside allowed_paths: " + ", ".join(outside)
         elif not product:
@@ -371,7 +430,7 @@ class Backlog:
         typed = [p for p in python if p in as_list(task, "creates") or p in scope]
         if typed:
             commands.append("mypy --follow-imports=silent " + " ".join(typed))
-        tests = " ".join([str(task["test"]), *as_list(task, "regression")])
+        tests = " ".join(dict.fromkeys([*self.frozen_tests(task), *as_list(task, "regression")]))
         return [*commands, f"pytest -q -p no:cacheprovider {tests}"]
 
 
@@ -401,13 +460,14 @@ def run(command: str, root: Path) -> tuple[int, str]:
 def freeze(backlog: Backlog, task: Task, source: Path) -> None:
     if task.get("owner") == "operator" or task["state"] == "done":
         raise BacklogError(f"{task['id']} takes no RED test")
-    if source.name != Path(str(task["test"])).name:
-        raise BacklogError(f"file name must be {Path(str(task['test'])).name}")
-    target = backlog.red_path(task)
+    keys = {Path(path).name: key for path, key in backlog.frozen_tests(task).items()}
+    if source.name not in keys:
+        raise BacklogError(f"file name must be {' or '.join(keys)}")
+    target = backlog.red_file(source.name)
     if source.resolve() != target.resolve():
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
-    backlog.hashes[str(task["id"])] = digest(target)
+    backlog.hashes[keys[source.name]] = digest(target)
     (backlog.spec / "model/red_hashes.yaml").write_text(
         "# Written by `backlog.py freeze`. Never edit by hand.\n"
         + yaml.safe_dump(dict(sorted(backlog.hashes.items()))),
@@ -449,7 +509,7 @@ def main(argv: list[str] | None = None) -> int:
         backlog = Backlog(args.repo_root.resolve())
         if args.command == "freeze":
             freeze(backlog, backlog.task(args.task), args.test_file)
-            print(f"{args.task} {backlog.hashes[args.task]}")
+            print(f"{args.task} frozen {args.test_file.name}")
             return 0
         problems = backlog.problems()
         if problems:

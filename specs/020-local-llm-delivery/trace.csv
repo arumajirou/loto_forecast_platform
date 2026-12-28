@@ -9,3 +9,9 @@ REQ-007,test_ready_cards_fit_the_context_limit,T-5000
 REQ-008,test_start_copies_the_test_and_needs_a_clean_tree,T-5000
 REQ-009,test_check_blocks_forbidden_changes,T-5000
 REQ-010,test_check_accepts_a_correct_card,T-5000
+REQ-011,test_weak_or_broken_tests_are_refused,T-5000
+REQ-012,test_incomplete_drafts_are_refused,T-5000
+REQ-013,test_red_author_must_not_touch_product_code,T-5000
+REQ-014,test_an_updated_old_test_must_not_become_weaker,T-5000
+REQ-015,test_mutants_measure_how_strict_the_test_is,T-5000
+REQ-016,test_auto_script_undoes_a_failed_card_and_stops,T-5000

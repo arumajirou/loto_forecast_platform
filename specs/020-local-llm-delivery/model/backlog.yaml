@@ -171,7 +171,8 @@ tasks:
     state: needs_red
     title: Score the permutation and time-shift controls on held-out rows
     depends_on: [T-5091]
-    edits: [src/loto/evaluation/sentinel.py]
+    edits: [src/loto/evaluation/sentinel.py, src/loto/orchestration/research_v3.py]
+    updates_tests: [tests/test_sentinel.py]
     test: tests/evaluation/test_sentinel_holdout.py
     goal: Both controls require a chronological train / gap / test split and score only the test rows.
     cases:
@@ -179,7 +180,7 @@ tasks:
       - A model that receives the test answers is tripped.
       - Train and test targets are permuted separately.
       - Overlapping or empty segments raise ValueError.
-    notes: Changes callers in research_v3.py. The RED author must also update tests/test_sentinel.py with a recorded reason.
+    notes: The caller in research_v3.py must pass the split too. Old tests in tests/test_sentinel.py get the new argument.
   - id: T-5093
     issue: 489
     state: needs_red
@@ -437,6 +438,7 @@ tasks:
     state: needs_red
     title: Replace rows per game in one transaction
     edits: [src/loto/data/integrated.py]
+    red_wait: "The operator prepares a throwaway PostgreSQL database first. A test must never reach the real one."
     test: tests/test_postgres_multi_game_store.py
     goal: Saving one game deletes and inserts only its own rows, all tables in one transaction.
     cases:
@@ -584,6 +586,7 @@ tasks:
     title: Separate draw date, draw time and availability time
     depends_on: [T-5171]
     edits: [src/loto/data/canonical.py, src/loto/data/datasets.py]
+    red_wait: "The operator confirms the official draw times and records the source."
     test: tests/test_draw_availability_time.py
     goal: Timezone-aware `drawn_at` and `available_at`; unknown periods use the next day 00:00 JST.
     cases:
@@ -893,6 +896,7 @@ tasks:
     title: Allow the four pinned Chronos-3 variants
     depends_on: [T-5014, T-5033]
     edits: [scripts/run_chronos_3_provider.py]
+    red_wait: "The operator confirms the four revisions and weight hashes."
     test: tests/scripts/test_chronos3_variants.py
     goal: Each variant has its own id, revision, hashes and training-data label.
     cases:

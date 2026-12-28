@@ -1,0 +1,290 @@
+"""Spec 020: mechanical checks for RED tests that the local LLM writes."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+from scripts.sdd import backlog as tool
+from scripts.sdd import red
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = tool.SPEC
+PRODUCT = "def limit(value: int) -> int:\n    return value\n"
+SOLUTION = "def limit(value: int) -> int:\n    if value > 9:\n        return 9\n    return value\n"
+TEST = '''"""T-5001."""
+
+import limits
+
+
+def test_upper_limit() -> None:
+    assert limits.limit(12) == 9
+    assert limits.limit(10) == 9
+
+
+def test_small_values_stay() -> None:
+    assert limits.limit(3) == 3
+'''
+DRAFT = """---
+cases:
+  1: {now: fail, tests: [test_upper_limit]}
+  2: {now: pass, tests: [test_small_values_stay]}
+read:
+  - src/limits.py::limit
+regression:
+  - tests/test_old.py
+---
+# Change
+`limit` returns at most 9.
+
+# Assumptions
+- none
+"""
+MODEL = """# head comment
+issues:
+  - {number: 480, priority: P0, wave: 1, depends_on: [], title: Limit}
+tasks:
+  # ---- 480
+  - id: T-5001
+    issue: 480
+    state: needs_red
+    title: Upper limit
+    edits: [src/limits.py]
+    test: tests/test_limits.py
+    goal: Values above 9 become 9.
+    cases:
+      - Values above 9 become 9.
+      - Small values stay.
+  # ---- last comment
+"""
+
+
+def write(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+
+
+def git(root: Path, *args: str) -> None:
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run(["git", *identity, *args], cwd=root, check=True, capture_output=True)
+
+
+def call(root: Path, *args: str) -> int:
+    return red.main(["--repo-root", str(root), *args])
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    write(
+        root,
+        {
+            "src/limits.py": PRODUCT,
+            "tests/test_old.py": "import limits\n\n\ndef test_old() -> None:\n"
+            "    assert limits.limit(1) == 1\n",
+            ".gitignore": "__pycache__/\n.*_cache/\n",
+            f"{SPEC}/model/backlog.yaml": MODEL,
+            f"{SPEC}/implementer-rules.md": "# Implementer rules\n",
+            f"{SPEC}/red-author-rules.md": "# RED author rules\n",
+            f"{SPEC}/issues/480.md": "# Issue 480\n",
+            f"{SPEC}/red/{red.EXAMPLE}": "EXAMPLE = 1\n",
+        },
+    )
+    tool.render(tool.Backlog(root), check=False)
+    git(root, "init", "-q", "-b", "qwen4/batch-9")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "x")
+    return root
+
+
+def author(root: Path, test: str = TEST, draft: str = DRAFT) -> None:
+    write(root, {"tests/test_limits.py": test, f"{SPEC}/drafts/T-5001.md": draft})
+
+
+def test_pack_has_rules_card_issue_example_and_code(repo: Path) -> None:
+    backlog = tool.Backlog(repo)
+    text = red.pack(backlog, backlog.task("T-5001"))
+    for part in ("# RED author rules", "1: Values above 9", "# Issue 480", "EXAMPLE", PRODUCT):
+        assert part in text
+    assert "tests/test_old.py" in text
+
+
+def test_accept_freezes_the_test_and_makes_the_card_ready(repo: Path) -> None:
+    author(repo)
+    assert call(repo, "check", "T-5001") == 0
+    assert call(repo, "accept", "T-5001") == 0
+    backlog = tool.Backlog(repo)
+    task = backlog.task("T-5001")
+    assert (task["state"], task["red_author"]) == ("ready", "local-llm")
+    assert task["read"] == ["src/limits.py::limit"]
+    assert backlog.problems() == []
+    assert not (repo / "tests/test_limits.py").exists()
+    text = (backlog.spec / "model/backlog.yaml").read_text(encoding="utf-8")
+    assert "# head comment" in text and "  # ---- last comment" in text
+    assert "`limit` returns at most 9." in backlog.pack(task)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("== 9", "== 9 or True", "passes on the current code"),
+        ("limits.limit(12)", "limitz.limit(12)", "failed: ruff check"),
+        ("limits.limit(12) == 9", '__import__("os").listdir("none") == 9', "broken test"),
+        ("import limits\n", "import limitz as limits\n", "does not load"),
+        ("    assert limits.limit(3) == 3", "    limits.limit(3)", "asserts nothing"),
+        ("== 3", "== 4", "says `now: pass` but fails"),
+        ("import limits\n", "import limits\nimport pytest\n\npytest.skip()\n", "forbidden"),
+    ],
+)
+def test_weak_or_broken_tests_are_refused(
+    repo: Path, capsys: pytest.CaptureFixture[str], old: str, new: str, message: str
+) -> None:
+    author(repo, TEST.replace(old, new))
+    assert call(repo, "check", "T-5001") == 1
+    assert message in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("  2: {now: pass, tests: [test_small_values_stay]}\n", "", "exactly the numbers"),
+        ("test_upper_limit]", "test_none]", "unknown tests"),
+        ("::limit", "::none", "has no none"),
+        ("tests/test_old.py", "tests/test_none.py", "not an existing test"),
+        ("# Assumptions\n- none\n", "", "# Assumptions"),
+    ],
+)
+def test_incomplete_drafts_are_refused(
+    repo: Path, capsys: pytest.CaptureFixture[str], old: str, new: str, message: str
+) -> None:
+    author(repo, draft=DRAFT.replace(old, new))
+    assert call(repo, "check", "T-5001") == 1
+    assert message in capsys.readouterr().out
+
+
+def test_red_author_must_not_touch_product_code(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    author(repo)
+    write(repo, {"src/limits.py": SOLUTION})
+    assert call(repo, "check", "T-5001") == 1
+    assert "must not touch: src/limits.py" in capsys.readouterr().out
+
+
+def test_an_updated_old_test_must_not_become_weaker(repo: Path) -> None:
+    backlog = tool.Backlog(repo)
+    task = backlog.task("T-5001") | {"updates_tests": ["tests/test_old.py"]}
+    assert red.weakened_tests(backlog, task) == []
+    write(repo, {"tests/test_old.py": "def test_old() -> None: ...\n"})
+    assert "test_old" in red.weakened_tests(backlog, task)[0]
+
+
+def test_a_card_that_waits_for_the_operator_is_not_offered(repo: Path) -> None:
+    backlog = tool.Backlog(repo)
+    assert len(red.waiting(backlog)) == 1
+    backlog.task("T-5001")["red_wait"] = "operator"
+    assert red.waiting(backlog) == []
+
+
+def test_mutants_measure_how_strict_the_test_is(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    author(repo)
+    write(repo, {"src/limits.py": SOLUTION})
+    capsys.readouterr()
+    assert call(repo, "mutants", "T-5001") == 0
+    strict = capsys.readouterr().out
+    write(repo, {"tests/test_limits.py": "def test_x() -> None:\n    assert 1 + 1 == 2\n"})
+    assert call(repo, "mutants", "T-5001") == 0
+    loose = capsys.readouterr().out
+    total = int(strict.split("/")[1].split()[0])
+    assert total >= 3
+    assert int(strict.split()[1].split("/")[0]) > 0
+    assert loose.startswith(f"MUTANTS: 0/{total}\n")
+    assert (repo / "src/limits.py").read_text(encoding="utf-8") == SOLUTION
+
+
+FAKE_OPENCODE = """#!{python}
+import pathlib, sys
+order, files = sys.argv[-1], pathlib.Path({answers!r})
+kind = "red" if "RED" in order else "green"
+again = "retry" in sys.argv[sys.argv.index("--file") + 1]
+source = files / (kind + ("-2" if again else "-1"))
+for path in source.rglob("*"):
+    if path.is_file():
+        target = pathlib.Path.cwd() / path.relative_to(source)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(path.read_bytes())
+"""
+
+
+def run_auto(repo: Path, tmp_path: Path, answers: dict[str, str]) -> str:
+    for name in ("backlog.py", "red.py", "qwen4-auto.sh"):
+        (repo / "scripts/sdd").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / "scripts/sdd" / name, repo / "scripts/sdd" / name)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "tools")
+    write(tmp_path / "answers", answers)
+    fake = {
+        "opencode": FAKE_OPENCODE.format(python=sys.executable, answers=str(tmp_path / "answers")),
+        "uv": f'#!/bin/sh\nshift 3\nexec "{sys.executable}" "$@"\n',
+    }
+    write(tmp_path / "bin", fake)
+    for name in fake:
+        (tmp_path / "bin" / name).chmod(0o755)
+    names = ("GIT_AUTHOR", "GIT_COMMITTER")
+    environment = {
+        **os.environ,
+        **{f"{name}_NAME": "t" for name in names},
+        **{f"{name}_EMAIL": "t@example.com" for name in names},
+        "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        "QWEN4_LOGS": str(tmp_path / "logs"),
+    }
+    done = subprocess.run(
+        ["bash", "scripts/sdd/qwen4-auto.sh"],
+        cwd=repo,
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert tool.changed_files(repo) == []
+    return done.stdout
+
+
+def test_auto_script_writes_the_test_then_the_code(repo: Path, tmp_path: Path) -> None:
+    draft = f"{SPEC}/drafts/T-5001.md"
+    answers = {
+        "red-1/tests/test_limits.py": TEST.replace("== 3", "== 4"),
+        f"red-1/{draft}": DRAFT,
+        "red-2/tests/test_limits.py": TEST,
+        "green-1/src/limits.py": SOLUTION,
+    }
+    output = run_auto(repo, tmp_path, answers)
+    assert "T-5001 テスト 合格=yes 試行=2" in output
+    assert "T-5001 実装 合格=yes 試行=1 誤り検出=" in output
+    assert "測定できず" not in output
+    model = yaml.safe_load((repo / SPEC / "model/backlog.yaml").read_text(encoding="utf-8"))
+    assert model["tasks"][0]["state"] == "done"
+    assert (repo / "tests/test_limits.py").read_text(encoding="utf-8") == TEST
+
+
+def test_auto_script_undoes_a_failed_card_and_stops(repo: Path, tmp_path: Path) -> None:
+    answers = {
+        "red-1/tests/test_limits.py": TEST,
+        f"red-1/{SPEC}/drafts/T-5001.md": DRAFT,
+        "green-1/src/limits.py": PRODUCT + "\n\nWRONG: int = 1\n",
+    }
+    output = run_auto(repo, tmp_path, answers)
+    assert "T-5001 テスト 合格=yes" in output
+    assert "T-5001 実装 合格=no 試行=2" in output
+    assert (repo / "src/limits.py").read_text(encoding="utf-8") == PRODUCT
+    assert list((tmp_path / "logs").rglob("T-5001-green-failed.patch"))

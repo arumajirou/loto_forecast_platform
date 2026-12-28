@@ -16,20 +16,20 @@ tasks:
 - id: T-5001
   title: Shared integer rule for Hit@±1
   owner: local-llm
-  status: VERIFIED
+  status: EXECUTED
   depends_on: []
   card: cards/T-5001.md
 - id: T-5002
   title: Use the integer rule in the evaluation scorers
   owner: local-llm
-  status: VERIFIED
+  status: EXECUTED
   depends_on:
   - T-5001
   card: cards/T-5002.md
 - id: T-5003
   title: Use the integer rule in the campaign and runtime scorers
   owner: local-llm
-  status: VERIFIED
+  status: EXECUTED
   depends_on:
   - T-5001
   card: cards/T-5003.md
@@ -44,13 +44,13 @@ tasks:
 - id: T-5005
   title: Generate the theoretical bounds document from code
   owner: local-llm
-  status: VERIFIED
+  status: EXECUTED
   depends_on: []
   card: cards/T-5005.md
 - id: T-5091
   title: Do not treat missing values as zero in the causality audit
   owner: local-llm
-  status: VERIFIED
+  status: EXECUTED
   depends_on: []
   card: cards/T-5091.md
 - id: T-5092
