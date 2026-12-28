@@ -469,7 +469,7 @@ tasks:
 - id: T-5112
   title: Recommend only when the count model beats the mean model
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5111
   card: cards/T-5112.md

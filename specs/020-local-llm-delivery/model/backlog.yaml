@@ -2605,7 +2605,7 @@ tasks:
       - The uniform-ticket sampling for the baseline uses the same `rng.choice(values, size=positions, replace=False)` pattern as `suggest_unpopular`.
   - id: T-5112
     issue: 491
-    state: ready
+    state: done
     title: Recommend only when the count model beats the mean model
     depends_on: [T-5111]
     edits: [src/loto/strategy/popularity_distribution.py]
