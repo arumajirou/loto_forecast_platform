@@ -350,7 +350,7 @@ tasks:
 - id: T-5033
   title: Quantile adapter for the null controls
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5031
   - T-5032

@@ -1936,7 +1936,7 @@ tasks:
         identical PMFs; the test therefore asserts exact agreement, not only equal decoded numbers.
   - id: T-5033
     issue: 483
-    state: ready
+    state: done
     title: Quantile adapter for the null controls
     depends_on: [T-5031, T-5032, T-5001]
     creates: [src/loto/evaluation/quantile_adapter.py]
