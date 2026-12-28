@@ -1,0 +1,972 @@
+# Single source of truth for the local-LLM fixes (spec 020). Cards, tasks.yaml and GitHub text are generated.
+# Edit this file, then run: uv run --no-sync python scripts/sdd/backlog.py render
+# Task id = 5000 + (issue - 480) * 10 + n.
+schema_version: 1
+repository: arumajirou/loto_forecast_platform
+base_sha: ae98f7f4da06dd7c707e6a25427a4955a21e59d1
+parent_issue: 479
+excluded_issues:
+  488: "Owner decision (question / P2). Not a local-LLM task."
+
+issues:
+  - {number: 480, priority: P0, wave: 1, context: evaluation, depends_on: [], title: "Hit@±1 を整数の予測値で統一"}
+  - {number: 489, priority: P0, wave: 1, context: evaluation, depends_on: [], title: "情報漏れ検査を実際のモデルに適用"}
+  - {number: 505, priority: P1, wave: 2, context: monitoring, depends_on: [480], title: "0.90 の固定の合格線を理論上限との差に置換"}
+  - {number: 481, priority: P0, wave: 2, context: forecasting, depends_on: [], title: "Chronos-3 の予測条件を修正"}
+  - {number: 482, priority: P0, wave: 2, context: runtime, depends_on: [], title: "予測前のローカルLLMの退避と復帰"}
+  - {number: 484, priority: P0, wave: 2, context: ticket-search, depends_on: [], title: "kpi_lab の選択と採点を分離"}
+  - {number: 495, priority: P0, wave: 2, context: probability, depends_on: [480], title: "番号の組のモデルを ±1 最適な選び方に変更"}
+  - {number: 496, priority: P0, wave: 2, context: data, depends_on: [], title: "複数ゲームの PostgreSQL 保存を修正"}
+  - {number: 490, priority: P0, wave: 3, context: evaluation, depends_on: [480, 489], title: "順位と採用判定を Hit@±1 に統一"}
+  - {number: 483, priority: P0, wave: 3, context: probability, depends_on: [480, 481], title: "分位点を確率分布と番号の選択へ接続"}
+  - {number: 497, priority: P1, wave: 3, context: data, depends_on: [], title: "抽せん回の欠けと日付の検査"}
+  - {number: 503, priority: P1, wave: 3, context: data, depends_on: [], title: "再取得と訂正の記録"}
+  - {number: 504, priority: P1, wave: 3, context: runtime, depends_on: [], title: "重みの照合と専用環境の検査"}
+  - {number: 500, priority: P1, wave: 3, context: evaluation, depends_on: [480], title: "規則を仕込んだ合成データで検出力を測定"}
+  - {number: 491, priority: P1, wave: 4, context: ticket-search, depends_on: [], title: "配当倍率の基準を修正"}
+  - {number: 492, priority: P1, wave: 4, context: evaluation, depends_on: [], title: "抽せんの偏りの検定"}
+  - {number: 493, priority: P1, wave: 4, context: runtime, depends_on: [], title: "Optuna と Darts の版を固定して更新"}
+  - {number: 498, priority: P1, wave: 4, context: ticket-search, depends_on: [484], title: "kpi_lab の比較相手を強化"}
+  - {number: 499, priority: P1, wave: 4, context: sealing, depends_on: [497], title: "予測の固定時刻を証明"}
+  - {number: 486, priority: P1, wave: 5, context: forecasting, depends_on: [481, 483], title: "TimesFM-3.0 を追加"}
+  - {number: 487, priority: P1, wave: 5, context: forecasting, depends_on: [481, 483], title: "Timestral-209M を追加"}
+  - {number: 502, priority: P1, wave: 5, context: forecasting, depends_on: [481, 483], title: "Chronos-3-Synth を比較用に追加"}
+  - {number: 501, priority: P1, wave: 5, context: probability, depends_on: [480, 489, 490, 495, 500], title: "公正な分布から学習する小型モデル"}
+  - {number: 494, priority: P2, wave: 5, context: probability, depends_on: [483, 490], title: "確率分布の段階でアンサンブル"}
+  - {number: 485, priority: P1, wave: 5, context: ticket-search, depends_on: [480, 484, 489, 490], title: "LLM 自動探索"}
+
+tasks:
+  # ---------------------------------------------------------------- 480
+  - id: T-5001
+    issue: 480
+    state: ready
+    title: Shared integer rule for Hit@±1
+    creates: [src/loto/evaluation/hit_pm1.py]
+    edits: []
+    read: []
+    test: tests/evaluation/test_hit_pm1.py
+    regression: []
+    goal: Create one module that turns forecasts into integers and compares them with actual numbers.
+    body: |
+      # Interface (do not change)
+      ```python
+      HIT_ROUNDING = "half_up_v1"
+
+      def to_integer_forecast(values: np.ndarray) -> np.ndarray: ...
+      def hit_pm1_matrix(actual: np.ndarray, predicted: np.ndarray, *, tau: int = 1) -> np.ndarray: ...
+      ```
+
+      # Rules
+      - `to_integer_forecast`: `np.floor(x + 0.5)` on a float copy. Never `np.rint` or `round` (half to even).
+      - It returns the input shape, does not clip to the game range, and does not modify the input.
+      - `hit_pm1_matrix`: returns `abs(predicted - actual) <= tau` as a bool array of the input shape (any ndim).
+      - ValueError messages must contain: `finite` for NaN/inf in any input, `shape` when shapes differ
+        (never broadcast), `integer` when a prediction is not a whole number.
+      - Only numpy is imported.
+  - id: T-5002
+    issue: 480
+    state: ready
+    title: Use the integer rule in the evaluation scorers
+    depends_on: [T-5001]
+    edits: [src/loto/evaluation/accuracy_v2.py, src/loto/evaluation/metrics_general.py]
+    read: ["src/loto/evaluation/hit_pm1.py", "src/loto/evaluation/accuracy_v2.py:103-118", "src/loto/evaluation/metrics_general.py:50-97"]
+    test: tests/evaluation/test_hit_pm1_evaluation_scores.py
+    regression: [tests/test_metrics_general.py, tests/test_calibrators.py, tests/evaluation/test_accuracy_v2.py]
+    goal: Hits use rounded forecasts. MAE, MSE and RMSE keep the raw values.
+    body: |
+      # Change
+      1. `accuracy_v2.draw_clustered_hit_at_1_scores`: replace the `np.abs(...) <= 1.0` expression with
+         `hit_pm1_matrix(np.broadcast_to(actual_values, predicted_values.shape), to_integer_forecast(predicted_values))`.
+         Keep `axis=2, dtype=float` and the seed average.
+      2. `metrics_general.positional_metrics`: change only the `within = ...` line to
+         `hit_pm1_matrix(a, to_integer_forecast(p), tau=tau)`.
+
+      # Rules
+      - Do not change `err`, `sq`, `exact`, any result key, or any other function.
+      - Import both names from `loto.evaluation.hit_pm1`.
+  - id: T-5003
+    issue: 480
+    state: ready
+    title: Use the integer rule in the campaign and runtime scorers
+    depends_on: [T-5001]
+    edits: [src/loto/auto_campaign/metrics.py, src/loto/statsforecast/metrics.py, src/loto/evaluation/runtime_scoring.py]
+    read: ["src/loto/evaluation/hit_pm1.py", "src/loto/auto_campaign/metrics.py:1-60", "src/loto/statsforecast/metrics.py:1-55", "src/loto/evaluation/runtime_scoring.py:86-103"]
+    test: tests/evaluation/test_hit_pm1_campaign_scores.py
+    regression: [tests/auto_campaign/test_metrics.py, tests/statsforecast/test_metrics.py, tests/evaluation/test_runtime_scoring.py]
+    goal: The three remaining scorers give the same Hit@±1 as T-5001 for the same input.
+    body: |
+      # Change (replace only the `<= 1` comparisons)
+      1. `auto_campaign/metrics.py`: `hit_pm1` in `score_vector`; `all_positions_hit_pm1` in `score_draw_matrix`
+         (keep the 1-D to one-row reshape).
+      2. `statsforecast/metrics.py`: `hit_at_pm1` in `regression_metrics`; the `hit=` column in
+         `evaluate_prediction_frame` (pass `.to_numpy()` arrays).
+      3. `evaluation/runtime_scoring.py`: `hit_at_1` in `score_sealed_series`.
+
+      # Rules
+      - The hit is `hit_pm1_matrix(actual, to_integer_forecast(predicted))`.
+      - Do not change `mae`, `mse`, `rmse`, `exact_hit`, result keys, seal checks or the order of reads.
+  - id: T-5004
+    issue: 480
+    state: needs_red
+    title: Refuse to rank results that used different rounding rules
+    depends_on: [T-5002, T-5003]
+    edits: [src/loto/evaluation/protocol_v2.py]
+    test: tests/evaluation/test_hit_rounding_identity.py
+    goal: The protocol identity contains `hit_rounding`; comparing two different values is an error.
+    cases:
+      - Changing only `hit_rounding` changes the protocol hash.
+      - A record without the field is read as `raw_v0` and is not rewritten.
+      - Ranking records with different values raises ValueError.
+  - id: T-5005
+    issue: 480
+    state: ready
+    title: Generate the theoretical bounds document from code
+    creates: [scripts/render_theoretical_bounds.py]
+    edits: [docs/THEORETICAL_BOUNDS.md, specs/001-full-coverage/research.md]
+    read: ["docs/THEORETICAL_BOUNDS.md", "src/loto/evaluation/theory_general.py:213-217", "specs/001-full-coverage/research.md:80-95"]
+    test: tests/test_theoretical_bounds_doc.py
+    regression: [tests/test_theory_general.py, tests/test_bingo_sections.py]
+    goal: The document always equals `bounds_table()`, and drift fails a test.
+    body: |
+      # Interface (do not change)
+      ```python
+      def render_markdown() -> str: ...                    # the complete document, ends with one newline
+      def main(argv: list[str] | None = None) -> int: ...  # --output PATH (default: the document), --check
+      ```
+
+      # Rules
+      - The complete text, including the reading guide, lives in the script. Do not read the document to render it.
+      - Keep the title, table header and `## 読み方` section unchanged. Replace the sentence that names
+        `loto3 theory` with one that names `scripts/render_theoretical_bounds.py`.
+      - Columns: game, family, positions, universe_size, outcome_space (`,`), `1/outcome_space`, then with 4 decimals
+        mae_floor, mse_floor, within_tau_ceiling, median_within_tau, tau_mae, expected_hits.
+      - `--check` writes nothing; exit 1 when the file differs, 0 when equal.
+      - Write the document by running the script, never by hand.
+      - In `specs/001-full-coverage/research.md` keep the old bingo5 row and add one line directly after the table:
+        `bingo5 の行は旧形式の値（select）です。現在の値は docs/THEORETICAL_BOUNDS.md を参照してください。`
+
+  # ---------------------------------------------------------------- 489
+  - id: T-5091
+    issue: 489
+    state: ready
+    title: Do not treat missing values as zero in the causality audit
+    edits: [src/loto/evaluation/sentinel.py]
+    read: ["src/loto/evaluation/sentinel.py:156-191"]
+    test: tests/evaluation/test_causality_audit_missing_values.py
+    regression: [tests/test_sentinel.py, tests/test_research_v3.py]
+    goal: A feature that is missing on one side and a number on the other side is reported as a leak.
+    body: |
+      # Change
+      Only the comparison in `audit_feature_causality` (the `diff = ...` line and the lines that use `diff`).
+
+      # Rules
+      - Remove `np.nan_to_num`. Compare each column of `a` and `b` as follows:
+        both NaN, or equal (including equal infinities) -> difference 0.0;
+        exactly one NaN, or unequal with a non-finite value -> difference `inf`; otherwise `abs(a - b)`.
+      - Raise ValueError containing `column` when the two rows have different column counts.
+      - No numpy RuntimeWarning (use `np.errstate(invalid="ignore")` around the subtraction).
+      - Keep the signature, the tolerance 1e-12 and the `detail` format.
+  - id: T-5092
+    issue: 489
+    state: needs_red
+    title: Score the permutation and time-shift controls on held-out rows
+    depends_on: [T-5091]
+    edits: [src/loto/evaluation/sentinel.py]
+    test: tests/evaluation/test_sentinel_holdout.py
+    goal: Both controls require a chronological train / gap / test split and score only the test rows.
+    cases:
+      - A 1-nearest-neighbour model on random data is not tripped.
+      - A model that receives the test answers is tripped.
+      - Train and test targets are permuted separately.
+      - Overlapping or empty segments raise ValueError.
+    notes: Changes callers in research_v3.py. The RED author must also update tests/test_sentinel.py with a recorded reason.
+  - id: T-5093
+    issue: 489
+    state: needs_red
+    title: History-replacement checks for one forecaster
+    depends_on: [T-5092]
+    creates: [src/loto/evaluation/model_audit.py]
+    test: tests/evaluation/test_model_audit.py
+    goal: Audit a `(train, geometry, n_test)` forecaster by replacing its history, not its features.
+    cases:
+      - Changing only test-segment values must not change the forecast.
+      - On regenerated random series the model must not beat the best constant significantly.
+      - A closure that holds the real answers is caught because it exceeds `within_tau_ceiling`.
+  - id: T-5094
+    issue: 489
+    state: needs_red
+    title: Audit every ranked model in run_research
+    depends_on: [T-5093]
+    edits: [src/loto/orchestration/research_v3.py]
+    test: tests/test_research_v3_model_audit.py
+    goal: Every leaderboard model has an audit verdict; `NOT_CHECKED` blocks promotion.
+    cases:
+      - An answer-copying model gives `promotion_allowed` False.
+      - Each verdict carries the model id.
+      - A model without a verdict is `NOT_CHECKED` and blocks promotion.
+
+  # ---------------------------------------------------------------- 505
+  - id: T-5251
+    issue: 505
+    state: needs_red
+    title: Theory-aware threshold in sktime monitoring
+    depends_on: [T-5003]
+    edits: [src/loto/sktime_campaign/prospective.py]
+    read: ["src/loto/evaluation/theory_guard.py"]
+    test: tests/sktime_campaign/test_prospective_theory_threshold.py
+    goal: A v2 policy uses `TheoryAwareThreshold` and requires the game; v1 evidence stays readable.
+    cases:
+      - The best constant forecaster on fair draws is not CRITICAL because of 0.90.
+      - A value above the ceiling is flagged for a leak check, not praised.
+      - New runs reject the v1 policy; stored v1 records still load.
+  - id: T-5252
+    issue: 505
+    state: needs_red
+    title: Theory-aware threshold in the sktime promotion gates
+    depends_on: [T-5251]
+    edits: [src/loto/sktime_campaign/promotion_gate.py, src/loto/sktime_campaign/canary_evaluation.py, src/loto/sktime_campaign/primary_promotion_authorization.py]
+    test: tests/sktime_campaign/test_promotion_theory_threshold.py
+    goal: The three gates use the same v2 policy as T-5251.
+    cases:
+      - Mean and worst-fold gates use the ceiling of the given game.
+      - A missing game name is an error.
+  - id: T-5253
+    issue: 505
+    state: needs_red
+    title: Paired drift monitoring for AutoGluon
+    depends_on: [T-5251]
+    edits: [src/loto/autogluon_campaign/holdout_prospective.py, src/loto/autogluon_campaign/holdout_prospective_score.py]
+    test: tests/autogluon_campaign/test_paired_drift.py
+    goal: Drift is judged on the paired difference to the baseline for the same draws.
+    cases:
+      - An unchanged best constant is CRITICAL at most at the configured error rate.
+      - A model that really degrades is detected.
+      - Too few draws give an explicit undecided status.
+
+  # ---------------------------------------------------------------- 481
+  - id: T-5011
+    issue: 481
+    state: needs_red
+    title: Pass every Chronos-3 inference argument explicitly
+    edits: [scripts/run_chronos_3_provider.py]
+    test: tests/scripts/test_chronos3_inference_settings.py
+    goal: The pipeline receives the eight documented arguments and the response records them.
+    cases:
+      - The fake pipeline receives exactly the eight arguments listed in the issue.
+      - "`cross_learning=False` and `snap_integers=False`."
+      - The response `properties` contain the values that were really passed.
+  - id: T-5012
+    issue: 481
+    state: needs_red
+    title: Six-game support in the Chronos-3 runner
+    depends_on: [T-5011]
+    edits: [scripts/run_chronos_3_provider.py]
+    test: tests/scripts/test_chronos3_six_games.py
+    goal: Position count and column names come from `geometry_for(game).column_names()`.
+    cases:
+      - Output shapes are (P,) and (P, Q) for six games.
+      - Missing or extra positions give INVALID_REQUEST; nothing is padded.
+      - Omitting `game` keeps the current seven-column contract.
+  - id: T-5013
+    issue: 481
+    state: needs_red
+    title: Six-game support in the Chronos-3 provider class
+    depends_on: [T-5012]
+    edits: [src/loto/models/providers/chronos.py, src/loto/models/workers.py]
+    test: tests/models/providers/test_chronos3_six_games.py
+    goal: The game name reaches the runner; other providers keep their current contract.
+    cases:
+      - The request contains the game.
+      - Bolt, T5 and Chronos-2 tests pass unchanged.
+  - id: T-5014
+    issue: 481
+    state: needs_red
+    title: Verify the pinned Chronos-3 weight hashes
+    depends_on: [T-5012]
+    edits: [scripts/run_chronos_3_provider.py]
+    test: tests/scripts/test_chronos3_weight_hash.py
+    goal: Use the two hashes recorded by T-0606; a mismatch stops before the model is loaded.
+    cases:
+      - One changed byte gives MODEL_WEIGHTS_MISSING and the factory is never called.
+      - There is no production option that skips the check.
+  - id: T-5015
+    issue: 481
+    state: needs_runtime
+    owner: operator
+    title: Commit the Chronos-3 lock file and run the GPU check
+    depends_on: [T-5011, T-5012, T-5013, T-5014]
+    creates: [environments/chronos3-py313/uv.lock]
+    goal: Lock the environment, then run T-0607 on the real GPU.
+
+  # ---------------------------------------------------------------- 482
+  - id: T-5021
+    issue: 482
+    state: needs_red
+    title: LM Studio runtime adapter
+    edits: [src/loto/gpu_exclusive/adapters.py, src/loto/gpu_exclusive/models.py]
+    read: ["src/loto/harness/engines/lmstudio.py:140-175"]
+    test: tests/gpu_exclusive/test_lmstudio_runtime.py
+    goal: "`LmStudioRuntime` offers the `HttpRuntime` operations and unloads only allowed models."
+    cases:
+      - The unload body has the right `instance_id`.
+      - A model that is not allowed is never unloaded.
+      - Existing llama-swap settings work without `kind`.
+      - Tokens never appear in errors or evidence; only loopback hosts are allowed by default.
+  - id: T-5022
+    issue: 482
+    state: needs_red
+    title: Never interrupt a busy LLM
+    depends_on: [T-5021]
+    edits: [src/loto/gpu_exclusive/supervisor.py, src/loto/gpu_exclusive/cli.py]
+    test: tests/gpu_exclusive/test_llm_busy.py
+    goal: Busy or unknown state ends with BLOCKED_LLM_BUSY and sends no stop request.
+    cases:
+      - Busy and unknown both send zero stop requests.
+      - Only the command-line flag `--allow-interrupt` overrides it; a config file cannot.
+  - id: T-5023
+    issue: 482
+    state: needs_red
+    title: Always try to restore the LLM
+    depends_on: [T-5022]
+    edits: [src/loto/gpu_exclusive/supervisor.py]
+    test: tests/gpu_exclusive/test_llm_restore.py
+    goal: Success, failure, timeout and SIGTERM each try one restore after GPU memory is back.
+    cases:
+      - Each of the four endings restores exactly once.
+      - A failed restore is LLM_RESTORE_FAILED with a non-zero exit code.
+  - id: T-5024
+    issue: 482
+    state: needs_red
+    title: Read-only preflight command
+    depends_on: [T-5021]
+    edits: [src/loto/gpu_exclusive/cli.py]
+    test: tests/gpu_exclusive/test_preflight.py
+    goal: "`--preflight` prints JSON about free memory, processes, loaded models and the need."
+    cases:
+      - It sends only GET requests and stops nothing.
+
+  # ---------------------------------------------------------------- 484
+  - id: T-5041
+    issue: 484
+    state: needs_red
+    title: Split calibration into select and score
+    edits: [src/loto/kpi_lab/state_machine.py]
+    test: tests/test_kpi_lab_select_score_split.py
+    goal: Tickets are chosen on the first 60 % and scored on the last 40 % of calibration.
+    cases:
+      - Changing `score` values never changes the chosen tickets.
+      - Fewer than 20 draws on either side is an error.
+      - The boundary is recorded in PROTOCOL_FREEZE.
+      - On 20 random seeds the score-minus-unused difference interval contains 0.
+  - id: T-5042
+    issue: 484
+    state: needs_red
+    title: Keep sealed values away from the proposer
+    depends_on: [T-5041]
+    edits: [src/loto/kpi_lab/state_machine.py, src/loto/kpi_lab/proposer.py]
+    test: tests/test_kpi_lab_sealed_isolation.py
+    goal: The proposer sees only `score` results; the sealed segment opens once, at the end.
+    cases:
+      - Changing sealed values leaves the proposer prompt byte-identical.
+      - The sealed segment is opened exactly once.
+  - id: T-5043
+    issue: 484
+    state: needs_red
+    title: Skip duplicate experiments
+    depends_on: [T-5041]
+    edits: [src/loto/kpi_lab/proposer.py, src/loto/kpi_lab/state_machine.py]
+    test: tests/test_kpi_lab_duplicates.py
+    goal: Canonical parameters decide identity; duplicates are logged and not evaluated.
+    cases:
+      - The first 12 default proposals are really different.
+      - A proposer that only returns duplicates still stops.
+      - Old configuration files still load.
+  - id: T-5044
+    issue: 484
+    state: needs_red
+    title: Rename the search coverage records
+    depends_on: [T-5042]
+    edits: [src/loto/kpi_lab/ledger.py, src/loto/kpi_lab/state_machine.py]
+    test: tests/test_kpi_lab_ledger_schema.py
+    goal: New records use `search_coverage` and a higher schema version; old ledgers stay readable.
+    cases:
+      - Old records are recognised and not rewritten.
+
+  # ---------------------------------------------------------------- 495
+  - id: T-5151
+    issue: 495
+    state: needs_red
+    title: Exact position probabilities for conditional Bernoulli
+    creates: [src/loto/probabilistic/math/position_marginals.py]
+    read: ["src/loto/probabilistic/math/elementary_symmetric.py"]
+    test: tests/probabilistic/test_position_marginals.py
+    goal: Compute P(p-th smallest = v) in log space with an O(N*k) dynamic programme.
+    cases:
+      - N=8, k=3 equals the full enumeration.
+      - Position rows sum to 1; column sums equal the inclusion probabilities.
+      - Equal weights give the fair order-statistic distribution.
+      - Several posterior samples are averaged after the marginals; extreme weights stay finite.
+  - id: T-5152
+    issue: 495
+    state: needs_red
+    title: Decode subset models for Hit@±1
+    depends_on: [T-5151, T-5001]
+    edits: [src/loto/probabilistic/subset_evaluation.py]
+    read: ["src/loto/probabilistic/decoder.py"]
+    test: tests/probabilistic/test_subset_within_tau_decoding.py
+    goal: "Subset models use `decode_select_distribution(..., objective=\"within_tau\")` and record `decoder_objective`."
+    cases:
+      - Equal weights reach `within_tau_ceiling`.
+      - A model with inclusion probabilities only is labelled `top_k_inclusion`.
+      - The best theoretical constant is always in the comparison.
+  - id: T-5153
+    issue: 495
+    state: needs_red
+    title: Pass the decoding objective through the lifecycle
+    depends_on: [T-5152]
+    edits: [src/loto/probabilistic/lifecycle.py]
+    test: tests/probabilistic/test_lifecycle_within_tau.py
+    goal: Models with position probabilities call the decoder with WITHIN_TAU.
+    cases:
+      - Numbers and Bingo5 results do not change.
+      - "`decode_select_positions` keeps its old behaviour."
+
+  # ---------------------------------------------------------------- 496
+  - id: T-5161
+    issue: 496
+    state: needs_red
+    title: Replace rows per game in one transaction
+    edits: [src/loto/data/integrated.py]
+    test: tests/test_postgres_multi_game_store.py
+    goal: Saving one game deletes and inserts only its own rows, all tables in one transaction.
+    cases:
+      - Six games saved in sequence all remain.
+      - Rewriting one game leaves the other five unchanged; a second identical write adds no row.
+      - A failure in the middle restores the previous state.
+      - A shared table without a `game` column is refused.
+    notes: Use a throwaway database only. Without one the result is BLOCKED, never a skip that looks green.
+  - id: T-5162
+    issue: 496
+    state: needs_red
+    title: Read back and check after every write
+    depends_on: [T-5161]
+    edits: [src/loto/data/integrated.py]
+    test: tests/test_postgres_readback.py
+    goal: Row count and first/last draw number are read back per game; an incompatible table stops the run.
+    cases:
+      - A count mismatch is a failure.
+      - An old table shape stops with the needed migration text and is never altered.
+  - id: T-5163
+    issue: 496
+    state: needs_owner
+    owner: operator
+    title: Apply the change to the real database
+    depends_on: [T-5162]
+    goal: The owner confirms a backup and approves the migration.
+
+  # ---------------------------------------------------------------- 490
+  - id: T-5101
+    issue: 490
+    state: needs_red
+    title: Rank research models by Hit@±1 loss
+    depends_on: [T-5002, T-5004, T-5094]
+    edits: [src/loto/orchestration/research_v3.py]
+    test: tests/test_research_v3_hit_loss.py
+    goal: The default loss is `1 - mean Hit@±1` per draw; the loss name is in the protocol hash.
+    cases:
+      - The model with the best Hit@±1 but a worse MAE is first.
+      - Results with different loss names cannot be ranked together.
+      - The best theoretical constant is the comparison model.
+  - id: T-5102
+    issue: 490
+    state: needs_red
+    title: One promotion rule
+    depends_on: [T-5101]
+    edits: [src/loto/evaluation/promotion.py]
+    test: tests/test_promotion_hit_rule.py
+    goal: "`assess_promotion` requires all conditions listed in item 3 of the issue."
+    cases:
+      - Each condition alone can block promotion.
+      - A model equal to the best constant is not promoted.
+  - id: T-5103
+    issue: 490
+    state: needs_red
+    title: Select on the first half and confirm on the second
+    depends_on: [T-5102]
+    edits: [src/loto/orchestration/research_v3.py, src/loto/evaluation/selection.py]
+    test: tests/test_selection_confirmation_split.py
+    goal: The candidate is frozen before PACE sees its first draw.
+    cases:
+      - Passing a selection draw to PACE is an error.
+      - 200 seeds with 20 random candidates do not clearly exceed 5 % false promotion.
+  - id: T-5104
+    issue: 490
+    state: needs_red
+    title: Finite-sample p-values and degenerate differences
+    edits: [src/loto/evaluation/multiplicity.py, src/loto/analysis/trends.py]
+    test: tests/test_finite_sample_pvalues.py
+    goal: Monte Carlo p-values are `(count + 1) / (B + 1)`; zero variance is DEGENERATE.
+    cases:
+      - No p-value is 0.
+      - Zero variance of the difference is excluded from the decision.
+
+  # ---------------------------------------------------------------- 483
+  - id: T-5031
+    issue: 483
+    state: needs_red
+    title: QuantileForecast contract
+    depends_on: [T-5012]
+    creates: [src/loto/probabilistic/quantile_forecast.py]
+    test: tests/probabilistic/test_quantile_forecast.py
+    goal: A frozen dataclass with the fields in the issue and full validation.
+    cases:
+      - Crossing quantiles, non-finite values and level mismatches are errors.
+      - The revision must be 40 hex characters.
+      - Quantiles stay fractional.
+  - id: T-5032
+    issue: 483
+    state: needs_red
+    title: Edge policy for probability outside the game range
+    edits: [src/loto/probabilistic/integer_pmf.py]
+    test: tests/probabilistic/test_integer_pmf_edge_policy.py
+    goal: Add `edge_policy="clip" | "renormalise"`; the default stays `clip`.
+    cases:
+      - Both policies choose the same numbers when all quantiles are in range.
+      - Zero probability inside the range is an error for `renormalise`.
+      - Outside probability is reported per position and side.
+  - id: T-5033
+    issue: 483
+    state: needs_red
+    title: Quantile adapter for the null controls
+    depends_on: [T-5031, T-5032, T-5001]
+    creates: [src/loto/evaluation/quantile_adapter.py]
+    read: ["src/loto/evaluation/null_controls.py"]
+    test: tests/evaluation/test_quantile_adapter.py
+    goal: One inference gives rounded median, best Hit@±1 numbers and the best constant, scored on the same draws.
+    cases:
+      - Exact fair quantiles reach 0.2941 / 0.2350 / 0.2923 for mini, loto6 and loto7.
+      - Shuffled and random controls use the same path.
+      - A fake model that sees future history is caught.
+  - id: T-5034
+    issue: 483
+    state: needs_owner
+    owner: operator
+    title: Measure out-of-range probability and choose the edge policy
+    depends_on: [T-5033]
+    goal: Run development segments on the GPU and let the owner decide REQ-006.
+
+  # ---------------------------------------------------------------- 497
+  - id: T-5171
+    issue: 497
+    state: needs_red
+    title: Continuity checks between draws
+    edits: [src/loto/data/canonical.py]
+    test: tests/test_draw_continuity.py
+    goal: Gaps, order mismatch, future dates and duplicate dates fail; unusual weekdays warn.
+    cases:
+      - Each of the first four table rows fails and lists the draw numbers.
+      - Unusual weekdays only warn; correct data still passes for six games.
+      - An exception needs a listed reason; there is no global off switch.
+  - id: T-5172
+    issue: 497
+    state: needs_red
+    title: Never guess draw numbers
+    edits: [src/loto/data/parser.py]
+    test: tests/test_draw_number_source.py
+    goal: A missing draw-number column fails unless the user allows derivation from dates.
+    cases:
+      - The default is an error.
+      - The allowed path sorts by date and records `derived_from_date`.
+      - A newest-first file with numbers is sorted correctly.
+  - id: T-5173
+    issue: 497
+    state: needs_red
+    title: Separate draw date, draw time and availability time
+    depends_on: [T-5171]
+    edits: [src/loto/data/canonical.py, src/loto/data/datasets.py]
+    test: tests/test_draw_availability_time.py
+    goal: Timezone-aware `drawn_at` and `available_at`; unknown periods use the next day 00:00 JST.
+    cases:
+      - Using a result at noon of the draw day is a ledger violation.
+      - A changed availability time changes the data version.
+    notes: The operator confirms official draw times and records the source before RED is written.
+  - id: T-5174
+    issue: 497
+    state: needs_red
+    title: Occurrence features that include the current draw
+    edits: [src/loto/features/legacy.py]
+    test: tests/test_legacy_current_draw_features.py
+    goal: Add new columns that include the current draw; keep the old columns unchanged.
+    cases:
+      - Old columns are byte-identical.
+      - New columns never use a later draw.
+
+  # ---------------------------------------------------------------- 503
+  - id: T-5231
+    issue: 503
+    state: needs_red
+    title: Revalidate cached draw files
+    edits: [src/loto/data/fetcher.py]
+    test: tests/test_fetch_revalidation.py
+    goal: Use ETag / Last-Modified by default; `offline=True` is the only path without a request.
+    cases:
+      - A new row arrives on the second fetch without `force`.
+      - 304 reuses the stored version; the three result states are distinct.
+      - Tests use a local server only.
+  - id: T-5232
+    issue: 503
+    state: needs_red
+    title: Append-only versions and correction detection
+    depends_on: [T-5231]
+    creates: [src/loto/data/versions.py]
+    test: tests/test_draw_history_versions.py
+    goal: Store by SHA-256 and classify append, change and deletion.
+    cases:
+      - A changed or deleted past row stops with HISTORY_CHANGED and both versions remain.
+  - id: T-5233
+    issue: 503
+    state: needs_red
+    title: Obey robots.txt before every request
+    edits: [src/loto/data/fetcher.py]
+    read: ["src/loto/data/robots.py:44-134"]
+    test: tests/test_fetch_robots_enforced.py
+    goal: "`PoliteHttpClient` calls the robots check and the wait before it sends."
+    cases:
+      - A forbidden path receives no data request.
+  - id: T-5234
+    issue: 503
+    state: needs_owner
+    owner: operator
+    title: Compare with the official results
+    depends_on: [T-5232]
+    goal: The owner confirms the site terms and the way to obtain official results.
+
+  # ---------------------------------------------------------------- 504
+  - id: T-5241
+    issue: 504
+    state: needs_red
+    title: Verify weights before loading
+    creates: [src/loto/models/weight_manifest.py]
+    test: tests/provider_sandbox/test_weight_manifest.py
+    goal: "`verify_weights(snapshot, manifest)` checks model id, revision, file names and SHA-256."
+    cases:
+      - One changed byte, another revision and an unknown file each fail before the loader runs.
+      - Only safetensors is allowed when it exists.
+  - id: T-5242
+    issue: 504
+    state: needs_red
+    title: Call the weight check from the runners
+    depends_on: [T-5241]
+    edits: [scripts/run_tirex_provider.py, scripts/run_granite_ttm_provider.py, scripts/run_lag_llama_provider.py]
+    test: tests/provider_sandbox/test_runner_weight_check.py
+    goal: The three runners verify first; Lag-Llama is BLOCKED until its weights are converted.
+    cases:
+      - The loader is never called after a failed check.
+      - No external weight uses `weights_only=False`.
+  - id: T-5243
+    issue: 504
+    state: needs_owner
+    owner: operator
+    title: Audit and update the isolated environments
+    depends_on: [T-5242]
+    goal: Change CI, Dependabot and lock files one environment at a time.
+
+  # ---------------------------------------------------------------- 500
+  - id: T-5201
+    issue: 500
+    state: needs_red
+    title: Synthetic draws with a planted rule
+    creates: [src/loto/evaluation/planted_series.py]
+    read: ["src/loto/evaluation/null_series.py"]
+    test: tests/evaluation/test_planted_series.py
+    goal: Four rule types with strength 0 to 1 and the reachable Hit@±1.
+    cases:
+      - Every draw is legal for six games.
+      - Strength 0 is a fair draw; the same seed gives the same data.
+      - An oracle reaches the returned ceiling within sampling error.
+  - id: T-5202
+    issue: 500
+    state: needs_red
+    title: Detection-rate report
+    depends_on: [T-5201, T-5002]
+    creates: [src/loto/evaluation/planted_power.py]
+    test: tests/evaluation/test_planted_power.py
+    goal: Detection rate with a Wilson interval per model, rule and strength.
+    cases:
+      - Strength 0 is always in the table.
+      - Detection grows with strength for a model that can see the rule.
+      - A model with no detection is NO_DEMONSTRATED_POWER.
+
+  # ---------------------------------------------------------------- 491
+  - id: T-5111
+    issue: 491
+    state: needs_red
+    title: Correct baseline for the popularity payout ratio
+    edits: [src/loto/strategy/popularity.py]
+    test: tests/test_popularity_baseline.py
+    goal: The baseline is the mean prediction over uniformly sampled legal tickets.
+    cases:
+      - The mean difference of uniform tickets is 0 within sampling error.
+      - The order of `suggest_unpopular` does not change.
+      - The p-value is `(count + 1) / (B + 1)`.
+      - Seed, sample size and baseline are stored in the model.
+  - id: T-5112
+    issue: 491
+    state: needs_red
+    title: Recommend only when the count model beats the mean model
+    depends_on: [T-5111]
+    edits: [src/loto/strategy/popularity_distribution.py]
+    test: tests/test_popularity_out_of_time.py
+    goal: Compare log loss on later draws; no recommendation when it does not improve.
+    cases:
+      - Data without popularity bias gives an empty recommendation.
+      - The feature "contains 7" is judged on the same unused draws.
+
+  # ---------------------------------------------------------------- 492
+  - id: T-5121
+    issue: 492
+    state: needs_red
+    title: Fairness tests on unordered draws
+    creates: [src/loto/analysis/draw_fairness.py]
+    read: ["src/loto/analysis/multiple_testing.py"]
+    test: tests/analysis/test_draw_fairness.py
+    goal: Count, pair, overlap and adjacency statistics with a Monte Carlo null.
+    cases:
+      - False positives on fair random draws agree with 5 %.
+      - Each planted bias is found by its matching test.
+      - Bingo5 sections and Numbers digits have their own statistics.
+  - id: T-5122
+    issue: 492
+    state: needs_red
+    title: Power table and Holm correction
+    depends_on: [T-5121]
+    creates: [src/loto/analysis/draw_fairness_report.py]
+    test: tests/analysis/test_draw_fairness_report.py
+    goal: Report the bias size that is found with 80 % power before any real result.
+    cases:
+      - The report never says that fairness was proved.
+      - A significant result gives no number recommendation.
+  - id: T-5123
+    issue: 492
+    state: needs_owner
+    owner: operator
+    title: Run the fairness tests on real development draws
+    depends_on: [T-5122]
+    goal: One run after the owner approves it.
+
+  # ---------------------------------------------------------------- 493
+  - id: T-5131
+    issue: 493
+    state: needs_owner
+    owner: operator
+    title: Pin Optuna 4 in every extra
+    edits: [pyproject.toml, uv.lock]
+    goal: Dependency files are outside the local-LLM boundary; the operator changes and locks them.
+  - id: T-5132
+    issue: 493
+    state: needs_red
+    title: Explicit TPE sampler settings
+    depends_on: [T-5131]
+    edits: [src/loto/auto_model_factory.py, src/loto/parameter_effectiveness/adapters.py]
+    test: tests/auto_campaign/test_tpe_settings_explicit.py
+    goal: Every TPESampler passes `multivariate`, `constant_liar` and `n_startup_trials` with today's values.
+    cases:
+      - The proposal sequence for a fixed seed is identical before and after.
+      - The trial record contains the Optuna version and the settings.
+  - id: T-5133
+    issue: 493
+    state: needs_owner
+    owner: operator
+    title: Update Darts, then evaluate Optuna 5
+    depends_on: [T-5132]
+    goal: Separate pull requests with a before/after comparison.
+
+  # ---------------------------------------------------------------- 498
+  - id: T-5181
+    issue: 498
+    state: needs_red
+    title: Exact ticket count and full-cover designs
+    edits: [src/loto/combinatorics/designs.py]
+    test: tests/test_reference_designs.py
+    goal: Fill a short lattice to the requested size and add the `1, 4, 7, 9` full cover.
+    cases:
+      - The returned count always equals the request.
+      - Numbers3 (64 tickets) and Numbers4 (256 tickets) cover every outcome, checked by enumeration.
+  - id: T-5182
+    issue: 498
+    state: needs_red
+    title: Use the best design as the reference
+    depends_on: [T-5181, T-5041]
+    edits: [src/loto/kpi_lab/arms.py]
+    test: tests/test_kpi_lab_best_reference.py
+    goal: Choose the reference on uniform random draws and freeze it before the sealed segment opens.
+    cases:
+      - Selection and report seeds differ.
+      - The reference never loses to a candidate beyond sampling error.
+      - Different ticket counts are an error.
+
+  # ---------------------------------------------------------------- 499
+  - id: T-5191
+    issue: 499
+    state: needs_red
+    title: Put the time inside the seal
+    depends_on: [T-5173]
+    edits: [src/loto/sealing/manifest.py]
+    test: tests/test_seal_time_contract.py
+    goal: Time, game, draw number and planned draw time are part of the hashed bytes.
+    cases:
+      - Changing any of them breaks verification.
+      - Old seals load as TIME_UNVERIFIED.
+      - A seal at or after the planned draw time is LATE_SEAL.
+  - id: T-5192
+    issue: 499
+    state: needs_owner
+    owner: operator
+    title: External time evidence
+    depends_on: [T-5191]
+    goal: The owner chooses the time authority, because a hash is sent outside.
+
+  # ---------------------------------------------------------------- 486 / 487 / 502
+  - id: T-5061
+    issue: 486
+    state: needs_owner
+    owner: operator
+    title: Write spec 007 and lock the TimesFM-3.0 environment
+    depends_on: [T-5031]
+    creates: [specs/007-timesfm3-provider/requirements.md, environments/timesfm3-py313/uv.lock]
+    goal: Confirm revision, hashes and the research-only licence.
+  - id: T-5062
+    issue: 486
+    state: needs_red
+    title: TimesFM-3.0 runner
+    depends_on: [T-5061]
+    creates: [scripts/run_timesfm_3_provider.py]
+    read: ["scripts/run_chronos_3_provider.py"]
+    test: tests/scripts/test_run_timesfm_3_provider.py
+    goal: Each position is a separate one-dimensional context; every option is explicit.
+    cases:
+      - Six games give the right shapes with a fake model.
+      - Wrong hashes stop before loading; there is no fallback model.
+  - id: T-5063
+    issue: 486
+    state: needs_red
+    title: TimesFM-3.0 provider class
+    depends_on: [T-5062]
+    creates: [src/loto/models/providers/timesfm3.py]
+    test: tests/models/providers/test_timesfm3_provider.py
+    goal: "`timesfm-3.0` returns a QuantileForecast; TimesFM 2.x is unchanged."
+    cases:
+      - Missing or crossing quantiles are errors.
+  - id: T-5071
+    issue: 487
+    state: needs_owner
+    owner: operator
+    title: Write spec 008 and lock the Timestral environment
+    depends_on: [T-5031]
+    creates: [specs/008-timestral-provider/requirements.md, environments/timestral-py313/uv.lock]
+    goal: Pin the commit SHA and record the hashes.
+  - id: T-5072
+    issue: 487
+    state: needs_red
+    title: Timestral runner
+    depends_on: [T-5071]
+    creates: [scripts/run_timestral_provider.py]
+    read: ["scripts/run_chronos_3_provider.py"]
+    test: tests/scripts/test_run_timestral_provider.py
+    goal: Input `(P, T)`, output `(P, 21)`.
+    cases:
+      - A `(1, P, T)` call fails the test.
+      - Quantile levels are compared with the model's own list.
+  - id: T-5073
+    issue: 487
+    state: needs_red
+    title: Timestral provider class
+    depends_on: [T-5072]
+    creates: [src/loto/models/providers/timestral.py]
+    test: tests/models/providers/test_timestral_provider.py
+    goal: "`timestral-209m` returns a QuantileForecast without any fallback."
+    cases:
+      - Wrong commit, revision, hash or levels are errors.
+  - id: T-5221
+    issue: 502
+    state: needs_red
+    title: Allow the four pinned Chronos-3 variants
+    depends_on: [T-5014, T-5033]
+    edits: [scripts/run_chronos_3_provider.py]
+    test: tests/scripts/test_chronos3_variants.py
+    goal: Each variant has its own id, revision, hashes and training-data label.
+    cases:
+      - Unknown names are refused.
+      - Only the model differs between two paired requests.
+      - The `chronos-3-base` request and response are unchanged.
+    notes: The operator confirms the revisions and hashes before RED is written.
+  - id: T-5222
+    issue: 502
+    state: needs_red
+    title: Paired comparison of real-data and synthetic-data training
+    depends_on: [T-5221]
+    creates: [src/loto/evaluation/paired_variant_report.py]
+    test: tests/evaluation/test_paired_variant_report.py
+    goal: Apply the reading table of the issue with an interval over draws.
+    cases:
+      - Mixed models or different sizes are errors.
+      - The report never concludes a leak from a point estimate.
+
+  # ---------------------------------------------------------------- 501
+  - id: T-5211
+    issue: 501
+    state: needs_red
+    title: Categorical head that starts from the fair distribution
+    depends_on: [T-5151]
+    creates: [src/loto/probabilistic/models/fair_prior_categorical.py]
+    test: tests/probabilistic/test_fair_prior_categorical.py
+    goal: "`softmax(log(fair pmf) + correction)` with a zero initial correction."
+    cases:
+      - The untrained output equals the fair distribution for six games.
+      - Probability outside the range is exactly 0.
+  - id: T-5212
+    issue: 501
+    state: needs_red
+    title: Penalised training with nested time splits
+    depends_on: [T-5211, T-5202, T-5103]
+    edits: [src/loto/probabilistic/models/fair_prior_categorical.py]
+    test: tests/probabilistic/test_fair_prior_training.py
+    goal: Log loss plus a penalty chosen inside the training segment.
+    cases:
+      - Rule-free data beats the uniform distribution at about 5 %.
+      - A two-peak rule is learned better than by a normal output.
+      - No row after the last training draw is read; the same seed repeats.
+
+  # ---------------------------------------------------------------- 494
+  - id: T-5141
+    issue: 494
+    state: needs_red
+    title: Pool probability distributions
+    depends_on: [T-5033, T-5103]
+    creates: [src/loto/ensemble/pmf_pool.py]
+    test: tests/ensemble/test_pmf_pool.py
+    goal: Equal mean, shrunk weights and the fair distribution as a fixed member.
+    cases:
+      - The result is non-negative and sums to 1; one member returns itself.
+      - Without a signal the weights do not win falsely more than about 5 %.
+      - The default is the equal mean unless the weights win on unused draws.
+  - id: T-5142
+    issue: 494
+    state: needs_red
+    title: Prediction sets per position
+    depends_on: [T-5141]
+    creates: [src/loto/ensemble/position_sets.py]
+    test: tests/ensemble/test_position_sets.py
+    goal: Coverage and set size are reported per position.
+    cases:
+      - Per-position coverage equals the target within sampling error.
+
+  # ---------------------------------------------------------------- 485
+  - id: T-5051
+    issue: 485
+    state: needs_owner
+    owner: operator
+    title: Write and approve spec 016
+    depends_on: [T-5042, T-5043, T-5103]
+    creates: [specs/016-llm-autosearch/requirements.md, specs/016-llm-autosearch/design.md]
+    goal: The owner approves requirements and design. Implementation cards are split after that.
