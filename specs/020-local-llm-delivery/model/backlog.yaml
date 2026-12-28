@@ -877,7 +877,6 @@ tasks:
     state: ready
     title: Six-game support in the Chronos-3 provider class
     depends_on: [T-5012]
-    edits: [src/loto/models/providers/chronos.py, src/loto/models/workers.py]
     test: tests/models/providers/test_chronos3_six_games.py
     goal: The game name reaches the runner; other providers keep their current contract.
     cases:
@@ -920,6 +919,9 @@ tasks:
       - Case 1 tests only the loto7 game because the current provider rejects
         non-loto7 column sets before the change. After implementation the same
         contract extends to all six games; the test verifies the loto7 path.
+    repairs: [{"stage": "green", "reason": "The card's edits list names src/loto/models/providers/chronos.py, which defines ChronosProvider (Bolt/T5) and contains no CHRONOS_3_*, game, or runner references. The goal (\"Chronos-3 provider class\") and the frozen test target the Chronos-3 provider in src/loto/models/providers/chronos3.py (Chronos3Provider, CHRONOS_3_ENV/ PYTHON/RUNNER). The failure report shows chronos3.py was edited and blocked as outside allowed_paths.", "edits": ["src/loto/models/providers/chronos3.py"], "note": "Checked in the real files. src/loto/models/providers/chronos.py defines ChronosProvider (line 30) and has no CHRONOS_3_*, game, or runner references. src/loto/models/providers/chronos3.py defines Chronos3Provider (line 48), CHRONOS_3_ENV/CHRONOS_3_PYTHON/CHRONOS_3_RUNNER (lines 19-21), POSITIONS and SERIES_COUNT (lines 29-30). The frozen test sets MODULE_NAME = \"loto.models.providers.chronos3\", imports geometry_for and ModelSpec, monkeypatches chronos3.CHRONOS_3_ENV/CHRONOS_3_PYTHON/CHRONOS_3_RUNNER, and builds chronos3.Chronos3Provider directly; it does not import src/loto/models/workers.py, so workers.py is not required by the two cases (workers.py already passes self.params through at line 992). The failure report's blocker is \"changed files outside allowed_paths: src/loto/models/providers/chronos3.py\". The edits list must name chronos3.py."}]
+    edits: ["src/loto/models/providers/chronos.py", "src/loto/models/workers.py", "src/loto/models/providers/chronos3.py"]
+    notes: "Added by a card repair (green): Checked in the real files. src/loto/models/providers/chronos.py defines ChronosProvider (line 30) and has no CHRONOS_3_*, game, or runner references. src/loto/models/providers/chronos3.py defines Chronos3Provider (line 48), CHRONOS_3_ENV/CHRONOS_3_PYTHON/CHRONOS_3_RUNNER (lines 19-21), POSITIONS and SERIES_COUNT (lines 29-30). The frozen test sets MODULE_NAME = \"loto.models.providers.chronos3\", imports geometry_for and ModelSpec, monkeypatches chronos3.CHRONOS_3_ENV/CHRONOS_3_PYTHON/CHRONOS_3_RUNNER, and builds chronos3.Chronos3Provider directly; it does not import src/loto/models/workers.py, so workers.py is not required by the two cases (workers.py already passes self.params through at line 992). The failure report's blocker is \"changed files outside allowed_paths: src/loto/models/providers/chronos3.py\". The edits list must name chronos3.py."
   - id: T-5014
     issue: 481
     state: needs_red
