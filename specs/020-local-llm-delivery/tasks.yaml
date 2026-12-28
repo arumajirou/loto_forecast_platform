@@ -30,6 +30,7 @@ tasks:
     specs/020-local-llm-delivery/red/test_chronos3_weight_hash.py: sha256:8e5c5d436165053881deb8380e2f09244808d50b3e87a2b7c048531c6e220165
     specs/020-local-llm-delivery/red/test_lmstudio_runtime.py: sha256:461242f4e40a591d702837aa3d43707482bb33df1fe0609b2eaaa601beebb1f5
     specs/020-local-llm-delivery/red/test_llm_busy.py: sha256:b51d554a6ba1e760bd1c32240f5acab4285ed305db1b2031f83d09138fccc118
+    specs/020-local-llm-delivery/red/test_llm_restore.py: sha256:7359c64e278877bfbaa8f7463d5201685c6ebfd0ce6cbae7dbb64a90ed5667b5
     tests/sdd/test_backlog.py: sha256:0c72ef29624267cbf14d71b8c846021e39d2bb63c7f0f01c1c5d5a9696e5fbf5
     tests/sdd/test_red.py: sha256:74380e753cfc082fb74537cb7180d67d027ab24029e97c2954fe14980676d150
 - id: T-5001
@@ -205,7 +206,7 @@ tasks:
 - id: T-5023
   title: Always try to restore the LLM
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5022
   card: cards/T-5023.md
