@@ -18,12 +18,12 @@ from typing import Iterable, Sequence
 import pandas as pd
 import psycopg2
 
-from config.db_config import DB_CONFIG
+from config.db_config import connection_kwargs
 
 
 def get_connection():
     """psycopg2 接続を返すシンプルなヘルパー。"""
-    return psycopg2.connect(**DB_CONFIG)
+    return psycopg2.connect(**connection_kwargs())
 
 
 def _validate_table_name(table_name: str) -> str:

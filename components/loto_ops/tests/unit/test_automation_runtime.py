@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -86,7 +87,7 @@ def test_service_installer_renders_ui_startup_and_timer(tmp_path: Path) -> None:
 
 def test_scheduled_runner_has_no_plaintext_database_default() -> None:
     text = (ROOT / "scripts" / "run_scheduled_pipeline.sh").read_text(encoding="utf-8")
-    assert 'DB_PASSWORD="${DB_PASSWORD:-z}"' not in text
+    assert re.search(r"DB_PASSWORD:?-[^}$]", text) is None
     assert "configure_runtime.sh" in text
     assert "last_success_date" in text
     assert "notify-run-summary" in text

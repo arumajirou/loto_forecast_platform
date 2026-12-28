@@ -328,6 +328,7 @@ bash scripts/run_local_nf_full_pipeline.sh
 ./scripts/run_all.sh
 ```
 環境変数（例: `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `META_LIMIT`）で上書き可能です。
+`run_meta_automodel_create.sh` / `run_model_save_load_analyze.sh` / `run_local_nf_full_pipeline.sh` は `DB_PASSWORD` が必須です。未設定の場合は開始前に停止します。
 `MODEL_PARAMS_JSON` / `PARAM_SPACE_JSON` / `TRANSFORM_SQL` は JSON/SQL 文字列をシングルクォートで渡してください。
 `run_local_nf_meta_create_and_pyspark.sh` は既定で `meta-automodel-create` -> `run-table-pyspark` -> `check-unified-grouping` -> `meta-automodel-run` を順に実行します。
 `RUN_CHECK_GROUPING=false` でグループチェックをスキップ、`RUN_META_AUTOMODEL_RUN=false` で学習実行をスキップできます。`META_RUN_CONFIG_ID` 未指定時は `CONFIG_NAME` から自動解決して `meta-automodel-run --config-id` を実行します。

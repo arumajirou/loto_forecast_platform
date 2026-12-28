@@ -10,7 +10,7 @@
 - `task_runner.py` の未定義 `PROJECT_ROOT` と壊れた `f"${PROJECT_ROOT}"` を修正。
 - `monitoring.py` の `nvidia-smi` 戻り値型を修正。
 - `db.py` / `postgres_copy.py` / `exog_pipeline.py` / `wizard.py` / `nf_combo_engine.py` の Ruff 指摘を修正。
-- Pythonソースから実行用 `--password` 引数、`password: str = "z"`、`shell=True`、`${PROJECT_ROOT}` を除去。
+- Pythonソースから実行用 `--password` 引数、`password: str = "<REDACTED>"`、`shell=True`、`${PROJECT_ROOT}` を除去。
 - `ruff format --check` で大量差分になる legacy dashboard 系ファイルは、分割完了まで `extend-exclude` で明示除外。
 - Bandit の既知 legacy 警告は `SECURITY_BACKLOG.md` に追跡し、`pyproject.toml` に理由つき skip を追加。
 - `scripts/verify_static.sh` を追加。

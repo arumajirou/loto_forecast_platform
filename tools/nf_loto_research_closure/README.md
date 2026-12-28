@@ -10,6 +10,7 @@ NeuralForecast AutoModels を使って PostgreSQL 上のロト系テーブルか
 
 このディレクトリは ChatGPT によって自動生成されたテンプレート実装です。
 ローカル環境で動かす際は `config/db_config.py` の接続情報を確認してください。
+DB のパスワードは環境変数 `NF_LOTO_DB_PASSWORD` で渡します。未設定の場合は接続前に停止します。
 
 
 ## v1.0.1
