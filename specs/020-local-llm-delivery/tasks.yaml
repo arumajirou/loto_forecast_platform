@@ -264,7 +264,7 @@ tasks:
 - id: T-5152
   title: Decode subset models for Hit@±1
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5151
   - T-5001

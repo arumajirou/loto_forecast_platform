@@ -1498,7 +1498,7 @@ tasks:
       - No new error words are introduced; the issue does not decide any error message.
   - id: T-5152
     issue: 495
-    state: ready
+    state: done
     title: Decode subset models for Hit@±1
     depends_on: [T-5151, T-5001]
     edits: [src/loto/probabilistic/subset_evaluation.py]
