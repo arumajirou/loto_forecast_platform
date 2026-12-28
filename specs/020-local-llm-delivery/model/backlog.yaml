@@ -1632,7 +1632,7 @@ tasks:
   # ---------------------------------------------------------------- 490
   - id: T-5101
     issue: 490
-    state: ready
+    state: done
     title: Rank research models by Hit@±1 loss
     depends_on: [T-5002, T-5004, T-5094]
     edits: [src/loto/orchestration/research_v3.py]

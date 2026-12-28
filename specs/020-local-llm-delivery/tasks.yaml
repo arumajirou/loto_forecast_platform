@@ -301,7 +301,7 @@ tasks:
 - id: T-5101
   title: Rank research models by Hit@±1 loss
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5002
   - T-5004

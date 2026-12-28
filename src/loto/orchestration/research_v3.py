@@ -33,7 +33,7 @@ import numpy as np
 import pandas as pd
 
 from loto.evaluation.conformal import conformal_coverage, split_conformal
-from loto.evaluation.hit_pm1 import to_integer_forecast
+from loto.evaluation.hit_pm1 import hit_pm1_matrix, to_integer_forecast
 from loto.evaluation.leaderboard import ModelResult, build_leaderboard, composite_score
 from loto.evaluation.metrics_general import evaluate_all, positional_metrics
 from loto.evaluation.null_controls import time_shuffled, uniform_random
@@ -88,7 +88,7 @@ class ResearchConfig:
     conformal_alpha: float = 0.1
     sentinel_repeats: int = 10
     run_sentinel: bool = True
-    baseline_model_id: str = "position-median"
+    baseline_model_id: str = "position-modal"
 
     def __post_init__(self) -> None:
         if self.horizon < 1:
@@ -273,6 +273,7 @@ def _audit_predictor(
     real_losses: Sequence[float],
     game: str,
     seed: int,
+    tau: int = 1,
 ) -> SentinelVerdict:
     """Null-control audit of one leaderboard model (T-5094).
 
@@ -294,7 +295,9 @@ def _audit_predictor(
         swaps = (time_shuffled(control_frame, seed), uniform_random(control_frame, game, seed))
         for swapped in swaps:
             swapped_actual = _slot_matrix(swapped, geometry)
-            control_errors.extend(np.abs(swapped_actual - pred).mean(axis=1).tolist())
+            control_errors.extend(
+                (1 - hit_pm1_matrix(swapped_actual, pred, tau=tau).mean(axis=1)).tolist()
+            )
     real_mean = float(np.mean(real_losses)) if len(real_losses) else float("nan")
     ctrl_mean = float(np.mean(control_errors)) if control_errors else float("nan")
     tripped = bool(
@@ -422,7 +425,9 @@ def run_research(
             per_model_elapsed[name] += time.perf_counter() - started
             per_model_actual[name].append(actual)
             per_model_pred[name].append(pred)
-            per_model_losses[name].extend(np.abs(actual - pred).mean(axis=1).tolist())
+            per_model_losses[name].extend(
+                (1 - hit_pm1_matrix(actual, pred, tau=config.tau).mean(axis=1)).tolist()
+            )
     stage["model_execution"] = "SUCCEEDED" if not failures else f"PARTIAL: {len(failures)} failed"
     for name, err in failures.items():
         warnings.append(f"model {name} FAILED: {err}")
@@ -457,7 +462,7 @@ def run_research(
     board = build_leaderboard(
         results,
         baseline_model_id=config.baseline_model_id,
-        loss_name="per_draw_position_mae",
+        loss_name="per_draw_hit_pm1_loss",
         correction_method=config.correction_method,
         alpha=config.alpha,
         n_boot=config.n_boot,
@@ -532,6 +537,7 @@ def run_research(
                     per_model_losses[model_id],
                     config.game,
                     audit_seed,
+                    config.tau,
                 )
                 verdict = "SENTINEL_TRIPPED" if audit.tripped else "SENTINEL_CLEAN"
             except (KeyError, ValueError) as exc:
