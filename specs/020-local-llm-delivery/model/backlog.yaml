@@ -1154,7 +1154,7 @@ tasks:
         contract applies.
   - id: T-5024
     issue: 482
-    state: ready
+    state: done
     title: Read-only preflight command
     depends_on: [T-5021]
     edits: [src/loto/gpu_exclusive/cli.py]

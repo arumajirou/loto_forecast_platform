@@ -218,7 +218,7 @@ tasks:
 - id: T-5024
   title: Read-only preflight command
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5021
   card: cards/T-5024.md
