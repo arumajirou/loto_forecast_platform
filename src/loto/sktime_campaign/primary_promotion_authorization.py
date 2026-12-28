@@ -12,6 +12,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from loto.evaluation.theory_guard import TheoryAwareThreshold, ThresholdSemantics
+
 ACKNOWLEDGEMENTS = (
     "P10_METRICS_AND_BASELINES_REVIEWED",
     "REAL_PROSPECTIVE_CHRONOLOGY_REVIEWED",
@@ -142,6 +144,31 @@ class PromotionPolicy(BaseModel):
         return self
 
 
+class PromotionPolicyV2(PromotionPolicy):
+    """v2 authorization policy: theory-aware Hit@1 thresholds keyed by game."""
+
+    game: str = Field(min_length=1)
+    tau: int = Field(default=1, ge=0)
+    hit_at_1_target: float = Field(default=0.0, ge=-1.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_thresholds(self) -> PromotionPolicyV2:
+        self._theory_threshold()
+        return self
+
+    def _theory_threshold(self) -> TheoryAwareThreshold:
+        return TheoryAwareThreshold(
+            game=self.game,
+            tau=self.tau,
+            semantics=ThresholdSemantics.EXCESS_VS_IID_NULL,
+            target=self.hit_at_1_target,
+        )
+
+    @property
+    def implied_hit_at_1_target(self) -> float:
+        return float(self._theory_threshold().assessment()["implied_absolute_target"])
+
+
 class ApprovalRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -184,7 +211,7 @@ class PrimaryPromotionAuthorizationRequest(BaseModel):
     authorization_nonce: str = Field(pattern=r"^[0-9a-f]{64}$")
     p10: P10ReviewEvidence
     deployment: DeploymentPrecondition
-    policy: PromotionPolicy
+    policy: PromotionPolicy | PromotionPolicyV2
     approvals: tuple[ApprovalRecord, ...]
 
     @model_validator(mode="after")
@@ -227,6 +254,11 @@ def primary_promotion_intent(
     request: PrimaryPromotionAuthorizationRequest,
 ) -> dict[str, Any]:
     deployment = request.deployment
+    policy = request.policy
+    if isinstance(policy, PromotionPolicyV2):
+        hit_threshold = policy.implied_hit_at_1_target
+    else:
+        hit_threshold = policy.minimum_post_promotion_hit_at_1
     return {
         "schema_version": "1.0",
         "operation": request.operation,
@@ -253,7 +285,7 @@ def primary_promotion_intent(
         ),
         "monitoring": {
             "minimum_post_promotion_draws": (request.policy.minimum_post_promotion_draws),
-            "minimum_post_promotion_hit_at_1": (request.policy.minimum_post_promotion_hit_at_1),
+            "minimum_post_promotion_hit_at_1": hit_threshold,
             "maximum_post_promotion_mae": (request.policy.maximum_post_promotion_mae),
             "automatic_rollback": False,
         },

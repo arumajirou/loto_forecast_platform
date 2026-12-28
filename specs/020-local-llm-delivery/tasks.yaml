@@ -136,7 +136,7 @@ tasks:
 - id: T-5252
   title: Theory-aware threshold in the sktime promotion gates
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5251
   card: cards/T-5252.md

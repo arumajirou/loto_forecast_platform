@@ -8,6 +8,8 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from loto.evaluation.theory_guard import TheoryAwareThreshold, ThresholdSemantics
+
 
 class MetricSummary(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -90,6 +92,31 @@ class PromotionPolicy(BaseModel):
     require_all_baselines_beaten: bool = True
 
 
+class PromotionPolicyV2(PromotionPolicy):
+    """v2 promotion policy: theory-aware Hit@1 thresholds keyed by game."""
+
+    game: str = Field(min_length=1)
+    tau: int = Field(default=1, ge=0)
+    hit_at_1_target: float = Field(default=0.0, ge=-1.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_thresholds(self) -> PromotionPolicyV2:
+        self._theory_threshold()
+        return self
+
+    def _theory_threshold(self) -> TheoryAwareThreshold:
+        return TheoryAwareThreshold(
+            game=self.game,
+            tau=self.tau,
+            semantics=ThresholdSemantics.EXCESS_VS_IID_NULL,
+            target=self.hit_at_1_target,
+        )
+
+    @property
+    def implied_hit_at_1_target(self) -> float:
+        return float(self._theory_threshold().assessment()["implied_absolute_target"])
+
+
 class PromotionGateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -109,7 +136,7 @@ class PromotionGateRequest(BaseModel):
     preactual_lock_status: Literal["PASS"] = "PASS"
     holdout_reference_metrics: CandidateMetrics
     windows: list[ProspectiveWindowEvidence] = Field(min_length=1)
-    policy: PromotionPolicy = Field(default_factory=PromotionPolicy)
+    policy: PromotionPolicy | PromotionPolicyV2 = Field(default_factory=PromotionPolicy)
     human_approval_granted: Literal[False] = False
 
     @model_validator(mode="after")
@@ -247,6 +274,12 @@ def evaluate_rules(
     aggregate: dict[str, Any],
 ) -> list[dict[str, Any]]:
     policy = request.policy
+    if isinstance(policy, PromotionPolicyV2):
+        hit_threshold = policy.implied_hit_at_1_target
+        worst_threshold = hit_threshold
+    else:
+        hit_threshold = policy.minimum_weighted_hit_at_1
+        worst_threshold = policy.minimum_worst_window_hit_at_1
     shadow = CandidateMetrics.model_validate(aggregate["shadow_metrics"])
     holdout = request.holdout_reference_metrics
     hit_drop = holdout.hit_at_1.mean - shadow.hit_at_1.mean
@@ -292,15 +325,15 @@ def evaluate_rules(
         ),
         _rule(
             "WEIGHTED_HIT_AT_1_TARGET",
-            passed=shadow.hit_at_1.mean >= policy.minimum_weighted_hit_at_1,
+            passed=shadow.hit_at_1.mean >= hit_threshold,
             observed=shadow.hit_at_1.mean,
-            threshold=policy.minimum_weighted_hit_at_1,
+            threshold=hit_threshold,
         ),
         _rule(
             "WORST_WINDOW_HIT_AT_1_TARGET",
-            passed=(shadow.hit_at_1.worst >= policy.minimum_worst_window_hit_at_1),
+            passed=(shadow.hit_at_1.worst >= worst_threshold),
             observed=shadow.hit_at_1.worst,
-            threshold=policy.minimum_worst_window_hit_at_1,
+            threshold=worst_threshold,
         ),
         _rule(
             "HOLDOUT_HIT_REGRESSION_LIMIT",
