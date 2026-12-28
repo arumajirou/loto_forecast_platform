@@ -58,7 +58,12 @@ from loto.kpi_lab.arms import (
 from loto.kpi_lab.kpi import CostModel, KpiDefinition, KpiMeasurement, coverage_efficiency
 from loto.kpi_lab.ledger import ExperimentLedger
 from loto.kpi_lab.negative_controls import run_control_suite
-from loto.kpi_lab.proposer import GridProposer, LlmProposer, Proposal
+from loto.kpi_lab.proposer import (
+    GridProposer,
+    LlmProposer,
+    Proposal,
+    canonical_parameters,
+)
 from loto.kpi_lab.stopping import EProcess
 
 __all__ = [
@@ -619,16 +624,23 @@ class KpiLab:
             },
         )
 
-        for index in range(budget.max_experiments):
+        seen_identities: set[str] = set()
+        # Separate cap on proposal rounds: duplicates never consume the
+        # experiment budget, so a proposer that only returns duplicates would
+        # otherwise keep the loop alive forever.
+        max_proposal_rounds = budget.max_experiments + 10
+        rounds = 0
+        while rounds < max_proposal_rounds and len(experiments) < budget.max_experiments:
             if time.monotonic() - started > budget.max_runtime_seconds:
                 break
             if consecutive_failures >= budget.max_consecutive_failures:
                 break
+            rounds += 1
 
             proposer, result = self._propose_with_fallback(
                 proposer,
                 grid,
-                index,
+                rounds - 1,
                 {
                     "game": kpi.game,
                     "n_experiments_done": len(experiments),
@@ -644,6 +656,22 @@ class KpiLab:
                 continue
 
             proposal: Proposal = result.proposals[0]
+            identity = canonical_parameters(proposal.parameters)
+            if identity in seen_identities:
+                # Canonical identity decides: this configuration was already
+                # evaluated, so it is logged and skipped, never re-evaluated.
+                self.ledger.append(
+                    "duplicate",
+                    {
+                        "round": rounds,
+                        "proposal_id": proposal.proposal_id,
+                        "canonical_parameters": identity,
+                        "status": "DUPLICATE",
+                    },
+                )
+                continue
+            seen_identities.add(identity)
+
             t0 = time.monotonic()
             model, comparison, delta, efficiency, status, error, succeeded = (
                 self._evaluate_proposal(
@@ -659,7 +687,7 @@ class KpiLab:
                 consecutive_failures += 1
 
             record = ExperimentRecord(
-                index=index,
+                index=len(experiments),
                 proposal_id=proposal.proposal_id,
                 proposal_source=proposal.source,
                 parameters=dict(proposal.parameters),

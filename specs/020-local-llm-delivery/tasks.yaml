@@ -241,7 +241,7 @@ tasks:
 - id: T-5043
   title: Skip duplicate experiments
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5041
   card: cards/T-5043.md

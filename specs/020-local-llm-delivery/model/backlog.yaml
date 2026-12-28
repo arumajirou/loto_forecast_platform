@@ -1318,7 +1318,7 @@ tasks:
         scores against.
   - id: T-5043
     issue: 484
-    state: ready
+    state: done
     title: Skip duplicate experiments
     depends_on: [T-5041]
     edits: [src/loto/kpi_lab/proposer.py, src/loto/kpi_lab/state_machine.py]
