@@ -42,14 +42,12 @@ tasks:
   # wrong judgements, then gaps. Each target was checked against the old tests.
   - id: T-5016
     issue: 481
-    state: needs_red
+    state: ready
     title: Start the provider runners without loto installed, and repair the old Chronos-3 tests
     depends_on: [T-5014, T-5242]
     edits: [scripts/run_chronos_3_provider.py, scripts/run_granite_ttm_provider.py, scripts/run_tirex_provider.py]
-    read: ["scripts/run_chronos_3_provider.py:1-40", "scripts/run_granite_ttm_provider.py:1-20", "scripts/run_tirex_provider.py:1-20", "tests/scripts/test_chronos3_six_games.py:28-58", "tests/scripts/test_chronos3_six_games.py:126-150"]
     test: tests/scripts/test_provider_runner_isolated_import.py
     updates_tests: [tests/scripts/test_chronos3_inference_settings.py]
-    regression: [tests/scripts/test_run_chronos_3_provider.py, tests/scripts/test_chronos3_six_games.py, tests/scripts/test_chronos3_weight_hash.py, tests/provider_sandbox/test_runner_weight_check.py]
     goal: Each runner finds the repository's `src` folder by itself, because the isolated environments do not install `loto`.
     cases:
       - "A subprocess that cannot import an installed `loto` (`sys.executable -S -E`, no PYTHONPATH, started in a temporary folder) imports `scripts/run_chronos_3_provider.py` by path and exits 0 (today ModuleNotFoundError: No module named 'loto')."
@@ -62,6 +60,25 @@ tasks:
       files, exactly as `test_chronos3_six_games.py` does.
       `scripts/run_lag_llama_provider.py` has the same import but stays blocked until its
       weights are converted; leave it out here.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["scripts/run_chronos_3_provider.py:1-27", "scripts/run_granite_ttm_provider.py:1-14", "scripts/run_tirex_provider.py:1-14", "tests/scripts/test_chronos3_inference_settings.py:49-64", "tests/scripts/test_chronos3_six_games.py:134-142"]
+    regression: ["tests/scripts/test_chronos3_weight_hash.py", "tests/scripts/test_run_chronos_3_provider.py", "tests/scripts/test_chronos3_six_games.py", "tests/provider_sandbox/test_runner_weight_check.py"]
+    body: |
+      # Change
+      1. `scripts/run_chronos_3_provider.py`: at module top, before `from loto.game.geometry import geometry_for`, insert `sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))`. `sys` and `Path` are already imported in that file.
+      2. `scripts/run_granite_ttm_provider.py` and `scripts/run_tirex_provider.py`: insert the same line `sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))` at module top, before the module-level `import numpy` / `import pandas` (and `import torch` in the tirex runner). Both files already import `Path`; add `import sys` where it is missing.
+      3. `tests/scripts/test_chronos3_inference_settings.py`: change only the `snapshot` fixture (already done in this RED step, keep it): it also takes `runner` and `monkeypatch` and patches both `EXPECTED_WEIGHT_SHA256` and `EXPECTED_CONFIG_SHA256` to `runner._sha256(...)` of the fake files, exactly as `tests/scripts/test_chronos3_six_games.py` does. No test function or assertion changes.
+
+      # Rules
+      - The only behaviour change is the `sys.path` insert; do not change any function body, constant, result key or error message of the three runners.
+      - The insert must happen at import time, before any `loto` import, so that after the runner module loads, `import loto.models.weight_manifest` works in a process that cannot see an installed `loto`.
+      - Do not touch `scripts/run_lag_llama_provider.py` (same import problem, but still blocked until its weights are converted).
+      - The granite and tirex runners import `numpy`/`pandas` (`torch` for tirex) at module top; the test stubs those in `sys.modules`, so no real dependency is needed.
+
+      # Assumptions
+      - Case 2 checks `loto.models.weight_manifest` because the card names it; that module imports only stdlib, so the stubbed environment suffices.
+      - The subprocess stdout markers (`CHRONOS3-IMPORT-OK`, `WM-OK`) are test-internal strings, not product output.
+      - `tests/scripts/test_chronos3_inference_settings.py` failed today only because T-5014 filled the two real hashes; with the fixture patch it passes (verified in this RED step).
   - id: T-5244
     issue: 504
     state: needs_red

@@ -7,6 +7,8 @@ tasks:
   status: EXECUTED
   depends_on: []
   test_hash:
+    specs/020-local-llm-delivery/red/T-5016/tests/scripts/test_provider_runner_isolated_import.py: sha256:07b353382dc988c2c8e325ef65d233fe5067c20331506a880ab718d2d991d9de
+    specs/020-local-llm-delivery/red/T-5016/tests/scripts/test_chronos3_inference_settings.py: sha256:17c37dff9f711401ccf07dc07721ff2366f1354b90033daebb792ca44299b1d6
     specs/020-local-llm-delivery/red/test_hit_pm1.py: sha256:2ceddb1597db9a342d3a88ccb8820ce46b813d5d2f3746eafd4eff7e0f71a585
     specs/020-local-llm-delivery/red/test_hit_pm1_evaluation_scores.py: sha256:aad82ee0192f06cd654180a5bc7afe7f20161505d3a8080a8f24c5050c620e01
     specs/020-local-llm-delivery/red/test_hit_pm1_campaign_scores.py: sha256:56129afbf95305ecdf6a8aa11b8973aaf931e48a1246935f603cd8f533900fd9
@@ -76,7 +78,7 @@ tasks:
 - id: T-5016
   title: Start the provider runners without loto installed, and repair the old Chronos-3 tests
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5014
   - T-5242
