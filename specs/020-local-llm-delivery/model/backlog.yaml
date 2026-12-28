@@ -1555,6 +1555,8 @@ tasks:
     test: tests/probabilistic/test_lifecycle_within_tau.py
     goal: Models with position probabilities call the decoder with WITHIN_TAU.
     cases:
+      - "Fails today: a mini model whose backend returns one probability row per position uses WITHIN_TAU. Use `run_trial` with a fake `lifecycle.get_backend` whose `execute` returns a `NativePosterior` with fixed `probability_draws`. Position 1 has P(4) = 0.4 and P(7) = P(8) = P(9) = 0.2; positions 2 to 5 have 0.25, 0.5, 0.25 around 20, 23, 26 and 29. The decoded numbers are [8, 20, 23, 26, 29] (today [4, 20, 23, 26, 29])."
+      - "Passes today, like cases 3 and 4: a select model whose backend returns one row for all candidates (`select_candidate_inclusion`) still gets the most likely numbers. One row that `_normalize_probabilities` repeats per position does not count as position probabilities."
       - Numbers and Bingo5 results do not change.
       - "`decode_select_positions` keeps its old behaviour."
 
@@ -1725,8 +1727,12 @@ tasks:
     title: Occurrence features that include the current draw
     edits: [src/loto/features/legacy.py]
     test: tests/test_legacy_current_draw_features.py
+    notes: >-
+      Only `make_occurrence_features` changes. The new columns are `freq_last_{w}_incl_current`,
+      `seen_last_{w}_incl_current` and `gap_since_seen_incl_current`. Case 1 fails today; case 2 passes today.
     goal: Add new columns that include the current draw; keep the old columns unchanged.
     cases:
+      - "A number drawn only in the second of four draws, with windows [2], has `freq_last_2_incl_current` 0, 1, 1, 0 (the old `freq_last_2` is 0, 0, 1, 1) and `gap_since_seen_incl_current` missing, 0, 1, 2."
       - Old columns are byte-identical.
       - New columns never use a later draw.
 

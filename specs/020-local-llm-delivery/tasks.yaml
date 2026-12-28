@@ -43,7 +43,7 @@ tasks:
     specs/020-local-llm-delivery/red/T-5151/tests/probabilistic/test_position_marginals.py: sha256:71e8a14602c445f4cf937bcd76f5f1b2757c18829d8fad0ac93ec401c310897d
     specs/020-local-llm-delivery/red/T-5152/tests/probabilistic/test_subset_within_tau_decoding.py: sha256:319b390eb82b3d1471eb28a0817386f720e6bed70277caac0a9ab9eb22a5d907
     tests/sdd/test_backlog.py: sha256:8c1d72ab0dfb05ff8a28f72ea10ffa3628ff5fb4b635a5bf53437ae5692b00e0
-    tests/sdd/test_red.py: sha256:5fbf68c7fcc190fb80de52372f9ceb0eeb4cd420d98ce917a920a11547b829d7
+    tests/sdd/test_red.py: sha256:8fbb2d39870c96808285d012a3306dd9db130ba639d32cf5cd0cb3df8764fc7e
 - id: T-5001
   title: Shared integer rule for Hit@±1
   owner: local-llm

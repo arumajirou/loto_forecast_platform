@@ -286,6 +286,8 @@ if sys.argv[1] == "models":
     print("local/writer")
     print("local/coder")
     sys.exit()
+if "--help" in sys.argv:
+    sys.exit()
 used = sys.argv[sys.argv.index("-m") + 1] if "-m" in sys.argv else "default"
 print("USED", used, sys.argv[sys.argv.index("--title") + 1], flush=True)
 order, files = sys.argv[-1], pathlib.Path({answers!r})
@@ -299,6 +301,9 @@ if (files / "interrupt").exists():
     pathlib.Path("src/limits.py").write_text("partial")
     timeout = pathlib.Path(f"/proc/{{os.getppid()}}/stat").read_text()
     os.kill(int(timeout.rsplit(")", 1)[1].split()[1]), signal.SIGTERM)  # the script
+    time.sleep(60)
+if (files / "stall").exists() and "retry" not in sys.argv[sys.argv.index("--file") + 1]:
+    print("thinking", flush=True)
     time.sleep(60)
 kind = "repair" if "-repair-" in title else "red" if "RED" in order else "green"
 again = "retry" in sys.argv[sys.argv.index("--file") + 1]
@@ -663,3 +668,36 @@ def test_auto_script_reads_a_hint_before_the_test(repo: Path, tmp_path: Path) ->
     assert output.index("カード修正 不要") < output.index("T-5001 テスト 合格=yes")
     assert "T-5001 実装 合格=yes" in output
     assert output.count("== T-5001-red-repair-pre") == 1
+
+
+def test_auto_script_ends_a_conversation_that_writes_nothing(repo: Path, tmp_path: Path) -> None:
+    answers = {
+        "stall": "",
+        "red-2/tests/test_limits.py": TEST,
+        f"red-2/{SPEC}/drafts/T-5001.md": DRAFT,
+        "green-2/src/limits.py": SOLUTION,
+    }
+    output = run_auto(repo, tmp_path, answers, QWEN4_STALL="3")
+    assert "T-5001-red 1 回目の会話を打ち切り（3秒間ファイルの変更なし）" in output
+    assert "T-5001 テスト 合格=yes 試行=2" in output
+    assert "T-5001 実装 合格=yes 試行=2" in output
+    prompt = next((tmp_path / "logs").rglob("T-5001-red-retry.md")).read_text(encoding="utf-8")
+    assert "changed no file" in prompt
+
+
+def test_auto_script_thinks_briefly_only_on_the_first_try(repo: Path, tmp_path: Path) -> None:
+    answers = {
+        "red-1/tests/test_limits.py": TEST.replace("== 3", "== 4"),
+        f"red-1/{SPEC}/drafts/T-5001.md": DRAFT,
+        "red-2/tests/test_limits.py": TEST,
+        "green-1/src/limits.py": SOLUTION,
+    }
+    models = {"QWEN4_RED_MODEL": "local/coder", "QWEN4_GREEN_MODEL": "local/coder"}
+    output = run_auto(repo, tmp_path, answers, QWEN4_FAST="low", QWEN4_FAST_GREEN="", **models)
+    used = [line.split()[1:] for line in output.splitlines() if line.startswith("USED")]
+    assert used == [
+        ["local/coder#low", "T-5001-red-1"],
+        ["local/coder", "T-5001-red-2"],
+        ["local/coder", "T-5001-green-1"],
+    ]
+    assert "T-5001 実装 合格=yes 試行=1 " in output
