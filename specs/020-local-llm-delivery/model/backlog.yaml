@@ -2517,7 +2517,7 @@ tasks:
         names `planted_series`, `RULES`, `PlantedSeries`, `history`, `ceiling`, `optimal` are this card's choice.
   - id: T-5202
     issue: 500
-    state: needs_red
+    state: ready
     title: Detection-rate report
     depends_on: [T-5201, T-5002]
     creates: [src/loto/evaluation/planted_power.py]
@@ -2527,6 +2527,48 @@ tasks:
       - Strength 0 is always in the table.
       - Detection grows with strength for a model that can see the rule.
       - A model with no detection is NO_DEMONSTRATED_POWER.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: []
+    regression: []
+    body: |
+      # Interface (do not change)
+
+      ```python
+      # src/loto/evaluation/planted_power.py  (new file)
+      def detection_report(
+          outcomes: Mapping[tuple[str, str, int], Sequence[bool]],
+      ) -> list[dict[str, object]]: ...
+
+      def power_verdict(hits: int) -> str: ...
+      ```
+
+      # Change
+      1. Create `src/loto/evaluation/planted_power.py` with exactly the two functions above.
+         - `detection_report(outcomes)`: one row per input key `(model, rule, strength)`, sorted by
+           `(model, rule, strength)` ascending. Never drop an input key, in particular a
+           `strength == 0` key (the false-positive row must always be in the table).
+           Row keys, exactly: `model` (str), `rule` (str), `strength` (int), `rate` (float,
+           `True` count / length), `wilson_low` (float), `wilson_high` (float).
+         - Wilson interval: standard score interval with `z = 1.96`, `n` = number of trials,
+           `k` = number of `True`:
+           `center = (k/n + z*z/(2*n)) / (1 + z*z/n)`,
+           `half = z * sqrt((k/n)*(1 - k/n)/n + z*z/(4*n*n)) / (1 + z*z/n)`,
+           `wilson_low = center - half`, `wilson_high = center + half`.
+         - `power_verdict(hits)`: returns `"NO_DEMONSTRATED_POWER"` when `hits == 0`,
+           otherwise `"HAS_POWER"`.
+
+      # Rules
+      - This card creates only `src/loto/evaluation/planted_power.py`; change no other file.
+      - No network, GPU, database, real draw data, holdout or prospective data in the module.
+      - Result keys exactly: `model`, `rule`, `strength`, `rate`, `wilson_low`, `wilson_high`.
+      - Verdict strings exactly: `NO_DEMONSTRATED_POWER`, `HAS_POWER`.
+
+      # Assumptions
+      - The issue does not fix the input shape of the measurement step. Smallest reading: the
+        report consumes per-trial detection outcomes keyed by `(model, rule, strength)` and does
+        the table, the Wilson interval and the labelling itself. Planted-series generation stays
+        in `planted_series.py` (issue #480) and is not touched here.
+      - `read` and `regression` are empty: the module is new and no existing test uses it yet.
 
   # ---------------------------------------------------------------- 491
   - id: T-5111
