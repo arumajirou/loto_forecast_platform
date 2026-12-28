@@ -2208,7 +2208,7 @@ tasks:
   # ---------------------------------------------------------------- 503
   - id: T-5231
     issue: 503
-    state: ready
+    state: done
     title: Revalidate cached draw files
     edits: [src/loto/data/fetcher.py]
     test: tests/test_fetch_revalidation.py
