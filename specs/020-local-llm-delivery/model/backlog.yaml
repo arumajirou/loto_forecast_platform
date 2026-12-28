@@ -119,7 +119,7 @@ tasks:
       - Ranking records with different values raises ValueError.
   - id: T-5005
     issue: 480
-    state: ready
+    state: done
     title: Generate the theoretical bounds document from code
     creates: [scripts/render_theoretical_bounds.py]
     edits: [docs/THEORETICAL_BOUNDS.md, specs/001-full-coverage/research.md]
