@@ -453,7 +453,7 @@ tasks:
 - id: T-5202
   title: Detection-rate report
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5201
   - T-5002

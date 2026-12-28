@@ -2517,7 +2517,7 @@ tasks:
         names `planted_series`, `RULES`, `PlantedSeries`, `history`, `ceiling`, `optimal` are this card's choice.
   - id: T-5202
     issue: 500
-    state: ready
+    state: done
     title: Detection-rate report
     depends_on: [T-5201, T-5002]
     creates: [src/loto/evaluation/planted_power.py]
