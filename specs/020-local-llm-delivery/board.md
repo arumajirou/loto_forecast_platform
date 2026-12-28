@@ -26,7 +26,7 @@
 | 5 | #486 | P1 | TimesFM-3.0 を追加 | #481, #483 | 0 | 2 | 1 | 0 |
 | 5 | #487 | P1 | Timestral-209M を追加 | #481, #483 | 0 | 2 | 1 | 0 |
 | 5 | #502 | P1 | Chronos-3-Synth を比較用に追加 | #481, #483 | 0 | 2 | 0 | 0 |
-| 5 | #501 | P1 | 公正な分布から学習する小型モデル | #480, #489, #490, #495, #500 | 0 | 2 | 0 | 0 |
+| 5 | #501 | P1 | 公正な分布から学習する小型モデル | #480, #489, #490, #495, #500 | 1 | 1 | 0 | 0 |
 | 5 | #494 | P2 | 確率分布の段階でアンサンブル | #483, #490 | 0 | 2 | 0 | 0 |
 | 5 | #485 | P1 | LLM 自動探索 | #480, #484, #489, #490 | 0 | 0 | 1 | 0 |
 
@@ -175,7 +175,7 @@
 
 ## #501 公正な分布から学習する小型モデル
 
-- [ ] [T-5211](cards/T-5211.md) `needs_red` Categorical head that starts from the fair distribution (after T-5151)
+- [ ] [T-5211](cards/T-5211.md) `ready` Categorical head that starts from the fair distribution (after T-5151)
 - [ ] [T-5212](cards/T-5212.md) `needs_red` Penalised training with nested time splits (after T-5211, T-5202, T-5103)
 
 ## #494 確率分布の段階でアンサンブル
