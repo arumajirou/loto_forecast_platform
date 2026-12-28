@@ -107,13 +107,10 @@ tasks:
       - Do not change `mae`, `mse`, `rmse`, `exact_hit`, result keys, seal checks or the order of reads.
   - id: T-5006
     issue: 480
-    state: needs_red
     title: Use the integer rule in the paired OOF summary
     depends_on: [T-5003]
     edits: [src/loto/evaluation/runtime_oof.py]
-    read: ["src/loto/evaluation/hit_pm1.py", "src/loto/evaluation/runtime_oof.py:146-196"]
     test: tests/evaluation/test_runtime_oof_hit_rounding.py
-    regression: [tests/evaluation/test_runtime_oof.py]
     goal: The summary `hit_at_1` of the model and of every baseline uses rounded forecasts, like the row metrics.
     cases:
       - Prediction 2.3 and actual 1 give row `hit_at_1` 1.0 and summary `hit_at_1` 1.0 (today the summary is 0.0).
@@ -121,6 +118,36 @@ tasks:
       - A baseline with a fractional value (the mean baseline) is rounded with the same rule before `hit_at_1` and `hit_at_1_delta`.
       - MAE, MSE, RMSE and `baseline_errors` keep the raw values.
     notes: The hit cannot be computed from the absolute error; round the prediction first.
+    state: ready
+    red_author: local-llm
+    read: ["src/loto/evaluation/runtime_oof.py::evaluate_paired_oof", "src/loto/evaluation/hit_pm1.py::to_integer_forecast", "src/loto/evaluation/hit_pm1.py::hit_pm1_matrix"]
+    regression: ["tests/evaluation/test_runtime_oof.py"]
+    body: |
+      # Change
+      1. `src/loto/evaluation/runtime_oof.py::evaluate_paired_oof`: use the shared integer
+         forecast rule for summary Hit@±1 values while preserving raw error metrics.
+      2. Import `to_integer_forecast` and `hit_pm1_matrix` from `loto.evaluation.hit_pm1`.
+         Round each prediction with `floor(x + 0.5)` before calculating its hit indicator.
+      3. Set the model summary `metrics["hit_at_1"]` to the mean of the row
+         `rows[*]["metrics"]["hit_at_1"]` values. Do not derive it from raw `mae`.
+      4. For every key in `REQUIRED_BASELINE_IDS`, calculate a per-row hit indicator from
+         the rounded baseline prediction and the integer actual. Aggregate that indicator
+         into `baselines[key]["hit_at_1"]`; keep `baseline_errors` raw and use those raw
+         errors for baseline `mae`, `mse`, and `rmse`.
+      5. Calculate `hit_at_1_delta[key]` from the resulting model and baseline summary
+         `hit_at_1` values. Do not change row `metrics`, row `baseline_errors`, or any
+         other result key.
+
+      # Rules
+      - MAE, MSE, RMSE, and `baseline_errors` must retain the unrounded fractional values.
+      - The model and every baseline summary `hit_at_1` must use the same half-up integer
+        rule as the row metrics; no clipping or banker's rounding is allowed.
+      - Preserve the existing summary schema and all other behavior.
+
+      # Assumptions
+      - The synthetic baseline tests assign the same fractional prediction to every
+        required baseline, including the mean baseline, to isolate summary aggregation.
+      - The selected series is `n1`, so the baseline value at column slot 0 is scored.
   - id: T-5007
     issue: 480
     state: needs_red
