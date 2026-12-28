@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.sdd import backlog as tool  # noqa: E402
 from scripts.sdd.backlog import SPEC, Backlog, BacklogError, Task, as_list  # noqa: E402
 
-EXAMPLE = "test_hit_pm1_evaluation_scores.py"
+EXAMPLE = "red/test_hit_pm1_evaluation_scores.py"
 FULL_FILE_CHARS = 24_000
 MODEL_TEST_CHARS = 9_000
 MAX_BODY_CHARS = 6_000
@@ -137,7 +137,7 @@ def pack(backlog: Backlog, task: Task) -> str:
         "goal": task["goal"],
         "cases": dict(enumerate(map(str, task["cases"]), start=1)),
     }
-    for key in ("creates", "edits", "updates_tests", "notes"):
+    for key in ("creates", "edits", "updates_tests", "notes", "repairs"):
         if task.get(key):
             card[key] = task[key]
     parts = [
@@ -147,7 +147,7 @@ def pack(backlog: Backlog, task: Task) -> str:
         + "```\n`creates` and `edits` are the only files that the implementer may change later.\n",
         "# Issue text (background; this card covers only its goal and cases)\n"
         + (backlog.spec / f"issues/{task['issue']}.md").read_text(encoding="utf-8"),
-        f"# Example of a good test\n```python\n{backlog.red_file(EXAMPLE).read_text('utf-8')}```\n",
+        f"# Example of a good test\n```python\n{(backlog.spec / EXAMPLE).read_text('utf-8')}```\n",
     ]
     nearby = related_tests(root, tool.allowed_paths(task))
     if nearby:
@@ -206,6 +206,17 @@ def assertions(node: ast.AST) -> int:
     return count
 
 
+def forbidden_words(source: str) -> set[str]:
+    return {
+        word
+        for node in ast.walk(ast.parse(source))
+        for word in [getattr(node, "attr", None), getattr(node, "id", None)]
+        + [getattr(node, "module", None)]
+        + [alias.name for alias in getattr(node, "names", []) if isinstance(alias, ast.alias)]
+        if isinstance(word, str) and FORBIDDEN_WORDS.search(word)
+    }
+
+
 def test_text_problems(source: str) -> list[str]:
     try:
         functions = test_functions(source)
@@ -214,14 +225,7 @@ def test_text_problems(source: str) -> list[str]:
     found = [f"{name} asserts nothing" for name, node in functions.items() if not assertions(node)]
     if len(source.splitlines()) > MAX_TEST_LINES:
         found.append(f"the test file has more than {MAX_TEST_LINES} lines")
-    words = {
-        word
-        for node in ast.walk(ast.parse(source))
-        for word in [getattr(node, "attr", None), getattr(node, "id", None)]
-        + [getattr(node, "module", None)]
-        + [alias.name for alias in getattr(node, "names", []) if isinstance(alias, ast.alias)]
-        if isinstance(word, str) and FORBIDDEN_WORDS.search(word)
-    }
+    words = forbidden_words(source)
     if words:
         found.append("forbidden in a test: " + ", ".join(sorted(words)))
     return found
@@ -275,8 +279,39 @@ def draft_problems(backlog: Backlog, task: Task, front: dict[str, Any], body: st
     return found
 
 
+def units(source: str) -> dict[str, str]:
+    """Every top-level statement of a test file, keyed by its name (or text) -> content."""
+    found = {}
+    for node in ast.parse(source).body:
+        name = getattr(node, "name", None)
+        if isinstance(node, ast.Assign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            name = ", ".join(ast.unparse(target) for target in targets)
+        if not isinstance(node, ast.Import | ast.ImportFrom):
+            found[name or ast.unparse(node)] = ast.dump(node)
+    return found
+
+
+def beyond_repair(path: str, old: str, new: str, names: list[str]) -> list[str]:
+    """A test file that a card repair opened may change only in the functions that it named."""
+    before, after = units(old), units(new)
+    touched = [n for n in before if n not in names and before[n] != after.get(n)]
+    found = []
+    if touched:
+        found.append(f"{path}: only {', '.join(names)} may change, not: {', '.join(touched)}")
+    words = forbidden_words(new) - forbidden_words(old)
+    if words or new.count("autouse") > old.count("autouse"):
+        found.append(f"{path}: no new skip, autouse fixture, network or database call")
+    return found
+
+
 def weakened_tests(backlog: Backlog, task: Task) -> list[str]:
     found = []
+    repaired = {
+        path: names
+        for repair in task.get("repairs") or []
+        for path, names in (repair.get("tests") or {}).items()
+    }
     for path in as_list(task, "updates_tests"):
         old = subprocess.run(
             ["git", "show", f"HEAD:{path}"],
@@ -292,6 +327,8 @@ def weakened_tests(backlog: Backlog, task: Task) -> list[str]:
         lost = [n for n in before if n not in after or assertions(after[n]) < assertions(before[n])]
         if lost:
             found.append(f"{path}: tests removed or weakened: {', '.join(lost)}")
+        if path in repaired:
+            found += beyond_repair(path, old, new, repaired[path])
     return found
 
 
@@ -412,8 +449,14 @@ def report(backlog: Backlog, task: Task) -> tuple[bool, str]:
 
 
 # ----------------------------------------------------------------- accept
-def updated_model(text: str, task_id: str, fields: dict[str, Any]) -> str:
-    """Set `fields` in one task block and leave every other line of the model as it is."""
+ACCEPTED = ("read", "regression", "red_author", "body")  # what `accept` adds to a card
+
+
+def updated_model(
+    text: str, task_id: str, fields: dict[str, Any], drop: tuple[str, ...] = ACCEPTED
+) -> str:
+    """Set `fields` in one task block, remove `drop`, and leave every other line as it is."""
+    gone = {"state", *drop, *fields}
     lines = text.splitlines()
     start = lines.index(f"  - id: {task_id}")
     end = start + 1
@@ -424,7 +467,7 @@ def updated_model(text: str, task_id: str, fields: dict[str, Any]) -> str:
     kept, dropping = [], False
     for line in lines[start:end]:
         if re.match(r"    \w+:", line):  # a key; the lines of its value are deeper
-            dropping = bool(re.match(r"    (state|read|regression|red_author|body):", line))
+            dropping = line.strip().split(":")[0] in gone
         if not dropping:
             kept.append(line)
     added = [
@@ -481,16 +524,17 @@ def reopen(backlog: Backlog, task: Task) -> str:
         raise BacklogError(f"{task_id} is {task['state']}; only a ready card can be reopened")
     frozen = backlog.frozen_tests(task)
     in_use = {
-        backlog.red_file(Path(path).name)
+        backlog.red_file(key, path)
         for other in backlog.tasks
         if other["id"] != task_id and other.get("test")
         for path, key in backlog.frozen_tests(other).items()
         if key in backlog.hashes
     }
     for path, key in frozen.items():
+        copy_of_test = backlog.red_file(key, path)
         backlog.hashes.pop(key, None)
-        if backlog.red_file(Path(path).name) not in in_use:
-            backlog.red_file(Path(path).name).unlink(missing_ok=True)
+        if copy_of_test not in in_use:
+            copy_of_test.unlink(missing_ok=True)
     tool.write_hashes(backlog)
     (backlog.root / draft_path(task)).unlink(missing_ok=True)
     model = backlog.spec / "model/backlog.yaml"

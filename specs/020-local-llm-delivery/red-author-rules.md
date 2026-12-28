@@ -5,6 +5,7 @@ later and sees only your card text, your test and the code lines you name. Never
 
 1. Create only two files: the test (`test` in the card) and the draft (`draft` in the card).
    If the card lists `updates_tests`, change those old tests only where the new contract forces it.
+   For a file under `repairs`, only the functions named there may change, and none may lose an assertion.
 2. Write at least one test for each numbered case. The issue text decides what is correct. The current code does not.
 3. Expected values come from hand calculation, a small enumeration or theory
    (`loto.evaluation.theory_general.theoretical_bounds`). Never copy a number that the code printed.
@@ -31,7 +32,7 @@ It formats the test file for you. Then: only allowed files changed; every test a
 is in the draft and names existing test functions; `now: fail` cases really fail and `now: pass` cases really pass today;
 no failure comes from a broken test; `read` names exist; regression files pass today; each file in `updates_tests`
 changed and lost no test and no assertion. If an old test fixes the behaviour that the card changes and it is not in
-`updates_tests`, stop and name that test: the card is wrong.
+`updates_tests`, stop. Name the test, quote its line and the case number: a separate step can then repair the card.
 
 # Draft format
 

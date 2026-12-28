@@ -105,7 +105,7 @@ class Backlog:
         return self.by_id[task_id]
 
     def red_path(self, task: Task) -> Path:
-        return self.red_file(str(task["test"]))
+        return self.red_file(str(task["id"]), str(task["test"]))
 
     def frozen_tests(self, task: Task) -> dict[str, str]:
         """Path under tests/ -> key in red_hashes.yaml: the RED test, then updated old tests."""
@@ -113,8 +113,11 @@ class Backlog:
         extra = {path: f"{task_id}:{path}" for path in as_list(task, "updates_tests")}
         return {str(task["test"]): task_id, **extra}
 
-    def red_file(self, path: str) -> Path:
-        return self.spec / "red" / Path(path).name
+    def red_file(self, key: str, path: str) -> Path:
+        """Frozen copy of `path`, in the folder of its card, so equal names never collide."""
+        new = self.spec / "red" / key.split(":")[0] / path
+        old = self.spec / "red" / Path(path).name  # tests that were frozen before the folders
+        return old if key in self.hashes and not new.is_file() and old.is_file() else new
 
     def ancestors(self, task_id: str) -> set[str]:
         seen: set[str] = set()
@@ -188,7 +191,7 @@ class Backlog:
             if not task.get("body"):
                 found.append("ready requires body")
             for path, key in self.frozen_tests(task).items():
-                red = self.red_file(path)
+                red = self.red_file(key, path)
                 if not red.is_file():
                     found.append(f"missing RED test {red.name}")
                 elif self.hashes.get(key) != digest(red):
@@ -238,6 +241,12 @@ class Backlog:
             lines += ["# Test cases", *[f"- {case}" for case in task["cases"]], ""]
         if task.get("notes"):
             lines += ["# Notes", str(task["notes"]), ""]
+        if task.get("repairs"):
+            lines += [
+                "# Card repairs by the local LLM (they never replace the goal or a test case)",
+                *[f"- {item['stage']}: {item['reason']}" for item in task["repairs"]],
+                "",
+            ]
         if task.get("red_wait"):
             lines += [f"**The RED test waits for the operator:** {task['red_wait']}", ""]
         if task.get("body"):
@@ -286,7 +295,7 @@ class Backlog:
 
     def tasks_yaml(self) -> str:
         frozen = {
-            self.red_file(path).relative_to(self.root).as_posix(): self.hashes[key]
+            self.red_file(key, path).relative_to(self.root).as_posix(): self.hashes[key]
             for task in self.tasks
             if task.get("test")
             for path, key in self.frozen_tests(task).items()
@@ -383,10 +392,10 @@ class Backlog:
                     f"or `pack {task['id']}` to print the prompt again"
                 )
         text = self.pack(task)
-        for path in self.frozen_tests(task):
+        for path, key in frozen.items():
             target = self.root / path
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(self.red_file(path), target)
+            shutil.copyfile(self.red_file(key, path), target)
         return text
 
     def check(self, task: Task) -> tuple[bool, str]:
@@ -482,14 +491,19 @@ def tidy(root: Path, paths: list[str]) -> None:
 def freeze(backlog: Backlog, task: Task, source: Path) -> None:
     if task.get("owner") == "operator" or task["state"] == "done":
         raise BacklogError(f"{task['id']} takes no RED test")
-    keys = {Path(path).name: key for path, key in backlog.frozen_tests(task).items()}
-    if source.name not in keys:
-        raise BacklogError(f"file name must be {' or '.join(keys)}")
-    target = backlog.red_file(source.name)
+    frozen = backlog.frozen_tests(task)
+    exact = [path for path in frozen if (backlog.root / path).resolve() == source.resolve()]
+    named = [path for path in frozen if Path(path).name == source.name]
+    if len(exact or named) != 1:
+        raise BacklogError(f"the test must be one of {', '.join(frozen)}")
+    path = (exact or named)[0]
+    key = frozen[path]
+    backlog.hashes.pop(key, None)  # so that `red_file` names the folder of this card
+    target = backlog.red_file(key, path)
     if source.resolve() != target.resolve():
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
-    backlog.hashes[keys[source.name]] = digest(target)
+    backlog.hashes[key] = digest(target)
     write_hashes(backlog)
 
 

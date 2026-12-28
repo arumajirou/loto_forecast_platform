@@ -131,7 +131,8 @@ def test_invalid_model_is_rejected(
 
 def test_changed_red_test_is_rejected(tmp_path: Path) -> None:
     make_repo(tmp_path)
-    (tmp_path / tool.SPEC / "red/test_answer.py").write_text("", encoding="utf-8")
+    backlog = tool.Backlog(tmp_path)
+    backlog.red_path(backlog.task("T-5001")).write_text("", encoding="utf-8")
     assert "RED hash mismatch" in "\n".join(tool.Backlog(tmp_path).problems())
 
 
