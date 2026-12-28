@@ -57,6 +57,7 @@ tasks:
     specs/020-local-llm-delivery/red/T-5231/tests/test_fetch_revalidation.py: sha256:9f8b3d38de08fe7bf0f07fff1cdf9b7d80c73073891bf08cadc166aa98070751
     specs/020-local-llm-delivery/red/T-5232/tests/test_draw_history_versions.py: sha256:dbc94318b1af3df68820a621ba106988d928f0651b784a870e277d327cc9ae84
     specs/020-local-llm-delivery/red/T-5233/tests/test_fetch_robots_enforced.py: sha256:5b10ddcd6d675d317d2867e1327bbc9a8649a287e971028a44de8bd067df77fa
+    specs/020-local-llm-delivery/red/T-5241/tests/provider_sandbox/test_weight_manifest.py: sha256:58645b0f39c7fdd17e4cf7d52b5637b51f6411115c4b415a16e366e432beebbe
     tests/sdd/test_backlog.py: sha256:8c1d72ab0dfb05ff8a28f72ea10ffa3628ff5fb4b635a5bf53437ae5692b00e0
     tests/sdd/test_red.py: sha256:8fbb2d39870c96808285d012a3306dd9db130ba639d32cf5cd0cb3df8764fc7e
 - id: T-5001
@@ -423,7 +424,7 @@ tasks:
 - id: T-5241
   title: Verify weights before loading
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on: []
   card: cards/T-5241.md
 - id: T-5242
