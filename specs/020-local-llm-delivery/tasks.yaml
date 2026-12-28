@@ -12,6 +12,7 @@ tasks:
     specs/020-local-llm-delivery/red/test_hit_pm1_campaign_scores.py: sha256:56129afbf95305ecdf6a8aa11b8973aaf931e48a1246935f603cd8f533900fd9
     specs/020-local-llm-delivery/red/test_runtime_oof_hit_rounding.py: sha256:03bf22fcf79d74cac7fddbc95d3014c0b7bf20a432adadcd7c1af502b358fb49
     specs/020-local-llm-delivery/red/test_prospective_hit_rounding.py: sha256:d9f469e35376f07703b3b280dad1004fb8e3eb9025e30cad5dd44948830d010d
+    specs/020-local-llm-delivery/red/test_half_up_selection.py: sha256:31da563ac84451f67b9fabb6742a81248634a28ef4d417fb96107060e661eba8
     specs/020-local-llm-delivery/red/test_theoretical_bounds_doc.py: sha256:bd7566c341e5dddd44fdb34e152518cfb0ddf0f6b513a1974ddf85e584ba2d1a
     specs/020-local-llm-delivery/red/test_causality_audit_missing_values.py: sha256:676f5c149b259434c8bf338ef2392cb9e4c2f2d13621691ae3449c071254809a
     tests/sdd/test_backlog.py: sha256:0636a471c75e62c9b6c2123773107450843e05012a34183a1a88a90d2ac00796
@@ -53,7 +54,7 @@ tasks:
 - id: T-5008
   title: Round half up in the auto campaign selection
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5003
   - T-5007

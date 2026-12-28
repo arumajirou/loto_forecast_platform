@@ -183,17 +183,37 @@ tasks:
         8, so the test does not distinguish them; the card fixes half up.
   - id: T-5008
     issue: 480
-    state: needs_red
     title: Round half up in the auto campaign selection
     depends_on: [T-5003, T-5007]
     edits: [src/loto/auto_campaign/accuracy.py, src/loto/auto_campaign/metrics.py, src/loto/auto_campaign/prospective_scoring_metrics.py]
-    read: ["src/loto/evaluation/hit_pm1.py", "src/loto/auto_campaign/accuracy.py:236-262", "src/loto/auto_campaign/accuracy.py:462-481", "src/loto/auto_campaign/metrics.py:138-147"]
     test: tests/auto_campaign/test_half_up_selection.py
     goal: Every `np.rint` that turns a forecast into a number becomes `to_integer_forecast`; the clipping stays.
     cases:
       - Prediction 2.5 and actual 4 is a hit in `accuracy._score_vector`, `score_vector` and the rounded variant (today only `score_vector` counts it).
       - Predictions outside the game range are still clipped.
     notes: Changes stored selection results for x.5 forecasts; do not rewrite old artifacts.
+    state: ready
+    red_author: local-llm
+    read: ["src/loto/auto_campaign/accuracy.py::_score_vector", "src/loto/auto_campaign/metrics.py::score_vector", "src/loto/auto_campaign/metrics.py::prediction_variants", "src/loto/auto_campaign/prospective_scoring_metrics.py::_matrix_variants", "src/loto/auto_campaign/prospective_scoring_metrics.py::_score_candidates", "src/loto/evaluation/hit_pm1.py::to_integer_forecast"]
+    regression: ["tests/auto_campaign/test_accuracy.py", "tests/auto_campaign/test_metrics.py", "tests/auto_campaign/test_prospective_scoring_metrics.py", "tests/auto_campaign/test_prospective_hit_rounding.py"]
+    body: |
+      # Change
+      1. `accuracy._score_vector`: replace `np.clip(np.rint(predicted), 1, 31)` with `np.clip(to_integer_forecast(predicted), 1, 31)`.
+      2. `prospective_scoring_metrics._matrix_variants`: replace `np.clip(np.rint(raw), LOWER_BOUND, UPPER_BOUND)` with `np.clip(to_integer_forecast(raw), LOWER_BOUND, UPPER_BOUND)`.
+      3. `metrics.prediction_variants`: replace `np.clip(np.rint(raw), 1, 31)` with `np.clip(to_integer_forecast(raw), 1, 31)`.
+      4. Add `from loto.evaluation.hit_pm1 import to_integer_forecast` to `accuracy.py`; it is not imported there yet.
+
+      # Rules
+      - Keep every `np.clip(...)` bound exactly as it is; only the rounding inside the clip changes.
+      - `metrics.score_vector` already uses `to_integer_forecast`; do not change it.
+      - MAE/MSE/RMSE keep using the rounded values as they do today; only the hit rounding changes.
+      - Result keys (`hit_pm1`, `hits_pm1`, `mae`, `mse`, `rmse`, `exact_hit`, `count`, `hit_pm1_lcb`) and shapes stay the same.
+      - Do not rewrite stored selection artifacts for old x.5 forecasts.
+
+      # Assumptions
+      - "the rounded variant" in case 1 is the `scored` output of `_score_candidates` (the per-row hit flags), checked for the position whose raw prediction is 2.5 against actual 4.
+      - `accuracy._score_vector` is exercised directly by name; the card names it as one of the three scorers.
+      - Case 2 checks `hit_pm1` on a prediction above the game range (35 clipped to 31 against actual 31).
   - id: T-5004
     issue: 480
     state: needs_red
