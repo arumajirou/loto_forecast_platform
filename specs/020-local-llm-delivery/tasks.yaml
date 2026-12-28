@@ -158,7 +158,7 @@ tasks:
 - id: T-5012
   title: Six-game support in the Chronos-3 runner
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5011
   card: cards/T-5012.md

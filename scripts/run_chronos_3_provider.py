@@ -12,11 +12,14 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import sys
 import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from loto.game.geometry import geometry_for
 
 MODEL_ID = "chronos-3-base"
 REPO_ID = "amazon/chronos-3-base"
@@ -223,8 +226,24 @@ def run_provider(
         return _error("INVALID_REQUEST", "history must contain at least 2 rows")
 
     history = history[-FIXED_CONTEXT_LENGTH:]
+    game = request.get("game", "loto7")
     try:
-        inputs = [[float(row[position]) for row in history] for position in POSITIONS]
+        geometry = geometry_for(game)
+    except ValueError as exc:
+        return _error("INVALID_REQUEST", str(exc))
+    columns = geometry.column_names()
+    count = len(columns)
+    prefix = "d" if geometry.family == "digits" else "n"
+    pattern = re.compile(rf"^{prefix}\d+$")
+    column_set = set(columns)
+    try:
+        for row in history:
+            if {key for key in row if pattern.match(key)} != column_set:
+                return _error(
+                    "INVALID_REQUEST",
+                    f"history position columns do not match game={game!r}",
+                )
+        inputs = [[float(row[column]) for row in history] for column in columns]
     except Exception as exc:
         return _error("INVALID_REQUEST", f"invalid history payload: {exc}")
     if not all(math.isfinite(value) for series in inputs for value in series):
@@ -251,9 +270,9 @@ def run_provider(
             clip_nonnegative=True,
         )
 
-        if len(quantiles) != SERIES_COUNT:
+        if len(quantiles) != count:
             raise RuntimeError(f"unexpected quantile list length: {len(quantiles)}")
-        if len(means) != SERIES_COUNT:
+        if len(means) != count:
             raise RuntimeError(f"unexpected mean list length: {len(means)}")
 
         quantile_rows: list[list[float]] = []
@@ -287,7 +306,7 @@ def run_provider(
             "device": device,
             "peak_vram_bytes": peak_vram_bytes,
             "predictions": predictions,
-            "prediction_shape": [SERIES_COUNT],
+            "prediction_shape": [count],
             "quantiles": quantile_rows,
             "quantile_levels": list(QUANTILE_LEVELS),
             "finite": True,

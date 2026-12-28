@@ -7,7 +7,7 @@
 | 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 1 | 0 | 0 | 8 |
 | 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 0 | 0 | 0 | 4 |
 | 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 0 | 1 | 0 | 2 |
-| 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 1 | 2 | 1 | 1 |
+| 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 2 | 1 | 2 |
 | 2 | #482 | P0 | 予測前のローカルLLMの退避と復帰 | なし | 0 | 4 | 0 | 0 |
 | 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 0 | 4 | 0 | 0 |
 | 2 | #495 | P0 | 番号の組のモデルを ±1 最適な選び方に変更 | #480 | 0 | 3 | 0 | 0 |
@@ -58,7 +58,7 @@
 ## #481 Chronos-3 の予測条件を修正
 
 - [x] [T-5011](cards/T-5011.md) `done` Pass every Chronos-3 inference argument explicitly
-- [ ] [T-5012](cards/T-5012.md) `ready` Six-game support in the Chronos-3 runner (after T-5011)
+- [x] [T-5012](cards/T-5012.md) `done` Six-game support in the Chronos-3 runner (after T-5011)
 - [ ] [T-5013](cards/T-5013.md) `needs_red` Six-game support in the Chronos-3 provider class (after T-5012)
 - [ ] [T-5014](cards/T-5014.md) `needs_red` Verify the pinned Chronos-3 weight hashes (after T-5012)
 - [ ] [T-5015](cards/T-5015.md) `needs_runtime` Commit the Chronos-3 lock file and run the GPU check (after T-5011, T-5012, T-5013, T-5014)
