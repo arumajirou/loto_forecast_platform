@@ -150,17 +150,37 @@ tasks:
       - The selected series is `n1`, so the baseline value at column slot 0 is scored.
   - id: T-5007
     issue: 480
-    state: needs_red
     title: Use the integer rule in the prospective prediction rows
     depends_on: [T-5003]
     edits: [src/loto/auto_campaign/prospective_scoring_metrics.py]
-    read: ["src/loto/evaluation/hit_pm1.py", "src/loto/auto_campaign/prospective_scoring_metrics.py:206-256"]
     test: tests/auto_campaign/test_prospective_hit_rounding.py
     goal: The per-row `hit_pm1` flag agrees with the `hit_pm1` rate of the same variant.
     cases:
       - Variant raw with predictions 2.3 and 7.5 and actuals 1 and 9 has two True flags (today both are False while the rate is 1.0).
       - For every variant the mean of the flags equals the `hit_pm1` rate.
       - "`absolute_error` and `prediction` keep the raw values."
+    state: ready
+    red_author: local-llm
+    read: ["src/loto/auto_campaign/prospective_scoring_metrics.py::_score_candidates", "src/loto/auto_campaign/prospective_scoring_metrics.py::_matrix_variants", "src/loto/auto_campaign/metrics.py::score_draw_matrix", "src/loto/auto_campaign/metrics.py::score_vector", "src/loto/evaluation/hit_pm1.py::to_integer_forecast", "src/loto/evaluation/hit_pm1.py::hit_pm1_matrix"]
+    regression: ["tests/auto_campaign/test_prospective_scoring_metrics.py"]
+    body: |
+      # Change
+      In `_score_candidates`, the per-row `hit_pm1` flag written into `variant_prediction_rows` is
+      computed from the raw fractional values: `abs(prediction - actual) <= 1.0`. Replace that
+      expression with the integer rule so the flag agrees with the variant's `hit_pm1` rate: round the
+      prediction half up with `to_integer_forecast` before comparing, i.e.
+      `abs(to_integer_forecast(prediction) - actual) <= 1.0`.
+
+      # Rules
+      - Do not change `prediction`, `actual`, `absolute_error`, `unique_id`, `variant`, or any metric key.
+      - Do not change the variant rate (`score_draw_matrix`) or `_matrix_variants`.
+      - The per-row flag must use the same half-up integer rule as `to_integer_forecast`
+        (`floor(x + 0.5)`), not `np.rint`.
+
+      # Assumptions
+      - The per-row flag should match the variant `hit_pm1` rate, which is produced by
+        `score_draw_matrix` via `to_integer_forecast` (half up). For 7.5 half-up and half-even both give
+        8, so the test does not distinguish them; the card fixes half up.
   - id: T-5008
     issue: 480
     state: needs_red
