@@ -2158,7 +2158,7 @@ tasks:
     notes: The operator confirms official draw times and records the source before RED is written.
   - id: T-5174
     issue: 497
-    state: needs_red
+    state: ready
     title: Occurrence features that include the current draw
     edits: [src/loto/features/legacy.py]
     test: tests/test_legacy_current_draw_features.py
@@ -2170,6 +2170,40 @@ tasks:
       - "A number drawn only in the second of four draws, with windows [2], has `freq_last_2_incl_current` 0, 1, 1, 0 (the old `freq_last_2` is 0, 0, 1, 1) and `gap_since_seen_incl_current` missing, 0, 1, 2."
       - Old columns are byte-identical.
       - New columns never use a later draw.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/features/legacy.py::make_occurrence_features", "src/loto/data/lotteries.py::LotterySpec"]
+    regression: ["tests/test_data_acquisition.py"]
+    body: |
+      # Change
+      1. `features/legacy.make_occurrence_features`: for every candidate row add three new
+         columns next to the existing ones, computed from the current draw and earlier
+         draws only (never a later draw):
+         - `freq_last_{w}_incl_current`: sum of the candidate's hits over the last `w`
+           draws including the current draw (window clipped at the first draw).
+         - `seen_last_{w}_incl_current`: 1 if the candidate appears at least once in that
+           window including the current draw, else 0.
+         - `gap_since_seen_incl_current`: current draw index minus the index of the most
+           recent draw at or before the current one where the candidate appears; `pd.NA`
+           when it has not appeared in any draw up to and including the current one.
+         All existing columns stay byte-identical: `game`, `draw_no`, `draw_date`,
+         `candidate_number`, `hit_current`, `target_hit_next`, `gap_since_seen`,
+         `candidate_mod3`, `candidate_mod10`, `candidate_is_even`, `freq_last_{w}`,
+         `seen_last_{w}`.
+
+      # Rules
+      - Only `make_occurrence_features` changes; no other function, signature or error.
+      - Missing values stay `pd.NA`; no new exception types.
+      - The new columns must not read any draw after the current one.
+
+      # Assumptions
+      - The issue does not pin the exact window semantics of `seen_last_{w}_incl_current`
+        and `gap_since_seen_incl_current`; smallest reading: the window includes the
+        current draw, and the gap counts back from the latest appearance at or before the
+        current draw. The hand-calculated values in case 1 (`freq_last_2_incl_current`
+        0, 1, 1, 0; `gap_since_seen_incl_current` NA, 0, 1, 2 for a number seen only in
+        the second of four draws) fix this reading.
+      - Case 3 compares the first three rows of a four-draw frame with the same three
+        draws alone: an implementation that reads a later draw must differ.
 
   # ---------------------------------------------------------------- 503
   - id: T-5231
