@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
+from loto.evaluation.hit_pm1 import hit_pm1_matrix, to_integer_forecast
 from loto.evaluation.prediction_seal import (
     SealedPrediction,
     seal_prediction_record,
@@ -92,7 +93,7 @@ def score_sealed_series(
         error = np.abs(actual - prediction)
         mse = float(np.mean(error**2))
         result = {
-            "hit_at_1": float(np.mean(error <= 1)),
+            "hit_at_1": float(np.mean(hit_pm1_matrix(actual, to_integer_forecast(prediction)))),
             "mae": float(np.mean(error)),
             "mse": mse,
             "rmse": float(np.sqrt(mse)),

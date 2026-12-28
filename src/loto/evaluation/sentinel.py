@@ -177,7 +177,19 @@ def audit_feature_causality(
         raise ValueError("builder returned fewer rows than the truncated input")
     a = full[index]
     b = truncated[index]
-    diff = np.abs(np.nan_to_num(a) - np.nan_to_num(b))
+    if a.shape != b.shape:
+        raise ValueError(f"column count mismatch: {a.shape[0]} vs {b.shape[0]}")
+    equal = a == b
+    with np.errstate(invalid="ignore"):
+        diff = np.where(
+            np.isnan(a) & np.isnan(b) | equal,
+            0.0,
+            np.where(
+                np.isnan(a) ^ np.isnan(b) | (~equal & (np.isinf(a) | np.isinf(b))),
+                np.inf,
+                np.abs(a - b),
+            ),
+        )
     worst = float(diff.max()) if diff.size else 0.0
     offenders = [int(i) for i in np.flatnonzero(diff > 1e-12)]
     return SentinelVerdict(

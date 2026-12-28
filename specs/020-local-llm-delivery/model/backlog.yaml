@@ -39,7 +39,7 @@ tasks:
   # ---------------------------------------------------------------- 480
   - id: T-5001
     issue: 480
-    state: ready
+    state: done
     title: Shared integer rule for Hit@±1
     creates: [src/loto/evaluation/hit_pm1.py]
     edits: []
@@ -65,7 +65,7 @@ tasks:
       - Only numpy is imported.
   - id: T-5002
     issue: 480
-    state: ready
+    state: done
     title: Use the integer rule in the evaluation scorers
     depends_on: [T-5001]
     edits: [src/loto/evaluation/accuracy_v2.py, src/loto/evaluation/metrics_general.py]
@@ -86,7 +86,7 @@ tasks:
       - Import both names from `loto.evaluation.hit_pm1`.
   - id: T-5003
     issue: 480
-    state: ready
+    state: done
     title: Use the integer rule in the campaign and runtime scorers
     depends_on: [T-5001]
     edits: [src/loto/auto_campaign/metrics.py, src/loto/statsforecast/metrics.py, src/loto/evaluation/runtime_scoring.py]
@@ -119,7 +119,7 @@ tasks:
       - Ranking records with different values raises ValueError.
   - id: T-5005
     issue: 480
-    state: ready
+    state: done
     title: Generate the theoretical bounds document from code
     creates: [scripts/render_theoretical_bounds.py]
     edits: [docs/THEORETICAL_BOUNDS.md, specs/001-full-coverage/research.md]
@@ -148,7 +148,7 @@ tasks:
   # ---------------------------------------------------------------- 489
   - id: T-5091
     issue: 489
-    state: ready
+    state: done
     title: Do not treat missing values as zero in the causality audit
     edits: [src/loto/evaluation/sentinel.py]
     read: ["src/loto/evaluation/sentinel.py:156-191"]

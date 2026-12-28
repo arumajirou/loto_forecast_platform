@@ -3,6 +3,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from loto.evaluation.hit_pm1 import hit_pm1_matrix, to_integer_forecast
+
 
 def select_point_column(predictions: pd.DataFrame, alias: str) -> str:
     candidates = [
@@ -36,8 +38,9 @@ def score_vector(actual: np.ndarray, predicted: np.ndarray) -> dict[str, float]:
         raise ValueError("non-finite metric input")
     error = predicted - actual
     absolute = np.abs(error)
+    hits = hit_pm1_matrix(actual, to_integer_forecast(predicted))
     return {
-        "hit_pm1": float(np.mean(absolute <= 1.0)),
+        "hit_pm1": float(np.mean(hits)),
         "exact_hit": float(np.mean(absolute == 0.0)),
         "mae": float(np.mean(absolute)),
         "mse": float(np.mean(error**2)),
@@ -48,10 +51,10 @@ def score_vector(actual: np.ndarray, predicted: np.ndarray) -> dict[str, float]:
 
 def score_draw_matrix(actual: np.ndarray, predicted: np.ndarray) -> dict[str, float]:
     metrics = score_vector(actual, predicted)
-    absolute = np.abs(np.asarray(predicted, dtype=float) - np.asarray(actual, dtype=float))
-    if absolute.ndim == 1:
-        absolute = absolute.reshape(1, -1)
-    metrics["all_positions_hit_pm1"] = float(np.mean(np.all(absolute <= 1.0, axis=1)))
+    hits = hit_pm1_matrix(actual, to_integer_forecast(predicted))
+    if hits.ndim == 1:
+        hits = hits.reshape(1, -1)
+    metrics["all_positions_hit_pm1"] = float(np.mean(np.all(hits, axis=1)))
     return metrics
 
 

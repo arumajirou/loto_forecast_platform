@@ -90,6 +90,8 @@ Order-statistic pmf `P(V_p = v) = C(v-1,p-1)·C(n-v,k-p)/C(n,k)`, computed in ex
 | numbers3 | 2.5000 | 8.5000 | 0.3000 | 1,000 |
 | numbers4 | 2.5000 | 8.5000 | 0.3000 | 10,000 |
 
+bingo5 の行は旧形式の値（select）です。現在の値は docs/THEORETICAL_BOUNDS.md を参照してください。
+
 The Loto7 MAE floor reproduces the independently known 3.8337 exactly, and every outcome space
 matches the published jackpot odds — two independent checks that the geometry table is right.
 

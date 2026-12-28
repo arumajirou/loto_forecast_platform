@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from loto.evaluation.hit_pm1 import hit_pm1_matrix, to_integer_forecast
 from loto.game.geometry import GameGeometry
 
 __all__ = [
@@ -62,7 +63,7 @@ def positional_metrics(
 
     err = np.abs(a - p)
     sq = (a - p) ** 2
-    within = err <= tau
+    within = hit_pm1_matrix(a, to_integer_forecast(p), tau=tau)
     exact = err == 0
 
     out: dict[str, float] = {

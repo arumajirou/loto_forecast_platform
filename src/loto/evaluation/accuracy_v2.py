@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 
+from loto.evaluation.hit_pm1 import hit_pm1_matrix, to_integer_forecast
 from loto.evaluation.metrics import brier_score, expected_calibration_error, log_loss
 
 HISTORICAL_ARCHIVE_ID = "時系列予測モデル_精度解析結果_2025-08-21"
@@ -110,7 +111,10 @@ def draw_clustered_hit_at_1_scores(actual: np.ndarray, prediction: np.ndarray) -
 
     actual_values, predicted_values = _as_draw_seed_position_tensor(actual, prediction)
     per_seed_draw = np.mean(
-        np.abs(predicted_values - actual_values[None, :, :]) <= 1.0,
+        hit_pm1_matrix(
+            np.broadcast_to(actual_values, predicted_values.shape),
+            to_integer_forecast(predicted_values),
+        ),
         axis=2,
         dtype=float,
     )
