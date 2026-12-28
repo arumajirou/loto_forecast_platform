@@ -3091,7 +3091,7 @@ tasks:
       - Column order follows `geometry.values` (`value_min`..`value_max`).
   - id: T-5212
     issue: 501
-    state: needs_red
+    state: ready
     title: Penalised training with nested time splits
     depends_on: [T-5211, T-5202, T-5103]
     edits: [src/loto/probabilistic/models/fair_prior_categorical.py]
@@ -3101,6 +3101,45 @@ tasks:
       - Rule-free data beats the uniform distribution at about 5 %.
       - A two-peak rule is learned better than by a normal output.
       - No row after the last training draw is read; the same seed repeats.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/probabilistic/models/fair_prior_categorical.py", "src/loto/evaluation/theory_general.py::position_pmf", "src/loto/game/geometry.py"]
+    regression: ["tests/probabilistic/test_fair_prior_categorical.py"]
+    body: |
+      # Interface (do not change)
+
+      Add to `FairPriorCategorical` (same module, same file):
+
+      ```python
+      def fit(self, draws: np.ndarray, seed: int = 0, last_train: int | None = None) -> None:
+      ```
+
+      `draws` is an int array of shape `(T, positions)` whose entries are in `geometry.values`.
+      Rows `[last_train:]` (default `last_train = len(draws)`) are never read, not even for penalty
+      selection. Inside `draws[:last_train]`, nested time split: the first 80% of rows fit the
+      correction, the last 20% pick the penalty strength from a fixed grid by log loss.
+      `probabilities()` keeps its current signature and untrained behaviour.
+
+      # Change
+      1. `fair_prior_categorical.FairPriorCategorical`: add `fit` as above — log loss on the fit
+         segment plus a penalty on the correction size, strength chosen by the nested time split
+         inside the training segment; store the learned correction so `probabilities()` reflects it.
+
+      # Rules
+      - Only `src/loto/probabilistic/models/fair_prior_categorical.py` may change.
+      - Untrained `probabilities()` must stay exactly the fair pmf (case-3 file must keep passing).
+      - Determinism: same `seed` and same `draws[:last_train]` give identical `probabilities()`.
+      - No GPU, no network, no real draw data; the test uses only synthetic `numbers3` data.
+
+      # Assumptions
+      - `last_train` is the exclusive index of the last training draw; the issue only says rows after
+        the last training draw must not be read, so the smallest reading is an explicit cutoff.
+      - The nested split fractions (80/20) and the penalty grid are implementation details; the test
+        only checks the contract above.
+      - Case 1 thresholds are hand-computed: 0.02-nat margin and binomial rate cap 0.15 over 40 seeds
+        express "consistent with 5 %" from the issue; a model that systematically beats uniform on
+        rule-free data cannot stay under the cap.
+      - Case 2 baseline is the hand Gaussian of the rule (mean 4.5, variance 16.25); the test asserts
+        the trained categorical model beats it, as the issue requires.
 
   # ---------------------------------------------------------------- 494
   - id: T-5141

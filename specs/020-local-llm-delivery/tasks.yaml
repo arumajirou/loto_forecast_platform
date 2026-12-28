@@ -68,6 +68,7 @@ tasks:
     specs/020-local-llm-delivery/red/T-5181/tests/test_reference_designs.py: sha256:c6c01e039339d6771a2b4eefa135c3a1309d947faccac9051acd373ce176c470
     specs/020-local-llm-delivery/red/T-5182/tests/test_kpi_lab_best_reference.py: sha256:82713e1143aa0a0f9ab644e9d326ac70e81024b36f4ab05814740e0bb5205c41
     specs/020-local-llm-delivery/red/T-5211/tests/probabilistic/test_fair_prior_categorical.py: sha256:e38bafc3e8957700568f9d0b0410dce993b18c5bb381a1bf326276587e8e07f9
+    specs/020-local-llm-delivery/red/T-5212/tests/probabilistic/test_fair_prior_training.py: sha256:455a45121ed09a5a027a5d8932784d122317d00468d8d0fd840f17c820b2258a
     tests/sdd/test_backlog.py: sha256:8c1d72ab0dfb05ff8a28f72ea10ffa3628ff5fb4b635a5bf53437ae5692b00e0
     tests/sdd/test_red.py: sha256:8fbb2d39870c96808285d012a3306dd9db130ba639d32cf5cd0cb3df8764fc7e
 - id: T-5001
@@ -613,7 +614,7 @@ tasks:
 - id: T-5212
   title: Penalised training with nested time splits
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5211
   - T-5202
