@@ -4,7 +4,7 @@
 
 | 順番 | Issue | 優先度 | 内容 | 依存 | 着手可 | テスト待ち | 判断待ち | 完了 |
 |---:|---|---|---|---|---:|---:|---:|---:|
-| 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 0 | 1 | 0 | 8 |
+| 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 1 | 0 | 0 | 8 |
 | 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 0 | 0 | 0 | 4 |
 | 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 0 | 1 | 0 | 2 |
 | 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 2 | 1 | 2 |
@@ -40,7 +40,7 @@
 - [x] [T-5008](cards/T-5008.md) `done` Round half up in the auto campaign selection (after T-5003, T-5007)
 - [x] [T-5004](cards/T-5004.md) `done` Refuse to rank results that used different rounding rules (after T-5002, T-5006, T-5007, T-5008)
 - [x] [T-5005](cards/T-5005.md) `done` Generate the theoretical bounds document from code
-- [ ] [T-5009](cards/T-5009.md) `needs_red` Finish half-up rounding in the auto campaign candidate selection (after T-5008)
+- [ ] [T-5009](cards/T-5009.md) `ready` Finish half-up rounding in the auto campaign candidate selection (after T-5008)
 
 ## #489 情報漏れ検査を実際のモデルに適用
 
