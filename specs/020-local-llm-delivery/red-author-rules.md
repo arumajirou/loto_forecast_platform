@@ -6,7 +6,7 @@ later and sees only your card text, your test and the code lines you name. Never
 1. Create only two files: the test (`test` in the card) and the draft (`draft` in the card).
    If the card lists `updates_tests`, change those old tests only where the new contract forces it.
    For a file under `repairs`, only the functions named there may change, and none may lose an assertion.
-2. Write at least one test for each numbered case. The issue text decides what is correct. The current code does not.
+2. Write at least one test for each numbered case. If the card lists `test_names`, functions with exactly these names must exist. The issue text decides what is correct. The current code does not.
 3. Expected values come from hand calculation, a small enumeration or theory
    (`loto.evaluation.theory_general.theoretical_bounds`). Never copy a number that the code printed.
 4. A test must fail today because the behaviour is missing, not because of a typo, a wrong path or a wrong call.

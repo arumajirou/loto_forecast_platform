@@ -139,7 +139,7 @@ def pack(backlog: Backlog, task: Task) -> str:
         "goal": task["goal"],
         "cases": dict(enumerate(map(str, task["cases"]), start=1)),
     }
-    for key in ("creates", "edits", "updates_tests", "notes", "repairs"):
+    for key in ("creates", "edits", "updates_tests", "test_names", "notes", "repairs"):
         if task.get(key):
             card[key] = task[key]
     parts = [
@@ -417,7 +417,11 @@ def judge(backlog: Backlog, task: Task) -> tuple[list[str], str]:
     found = test_text_problems(source)
     if found:
         return found, ""
-    found = case_problems(task, front.get("cases"), set(test_functions(source)))
+    functions = set(test_functions(source))
+    found = case_problems(task, front.get("cases"), functions)
+    missing = [name for name in as_list(task, "test_names") if name not in functions]
+    if missing:
+        found.append("the card asks for tests with these names: " + ", ".join(missing))
     found += draft_problems(backlog, task, front, body) + weakened_tests(backlog, task)
     if found:
         return found, ""

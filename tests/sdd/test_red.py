@@ -432,6 +432,24 @@ def test_auto_script_skips_named_cards(repo: Path, tmp_path: Path) -> None:
     assert "== T-5002-red" in output
 
 
+def test_names_that_the_card_asks_for_must_exist(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model = repo / SPEC / "model/backlog.yaml"
+    names = "    test_names: [test_upper_limit, test_traced]\n"
+    text = MODEL.replace("    goal: Values", names + "    goal: Values")
+    write(repo, {f"{SPEC}/model/backlog.yaml": text})
+    tool.render(tool.Backlog(repo), check=False)
+    git(repo, "commit", "-qam", "names")
+    assert call(repo, "pack", "T-5001") == 0
+    assert "test_traced" in capsys.readouterr().out
+    write(repo, {"tests/test_limits.py": TEST, f"{SPEC}/drafts/T-5001.md": DRAFT})
+    assert call(repo, "check", "T-5001") == 1
+    printed = capsys.readouterr()
+    assert "these names: test_traced\n" in printed.out + printed.err
+    assert model.read_text(encoding="utf-8") == text
+
+
 def test_auto_script_refuses_an_unknown_card_to_skip(repo: Path, tmp_path: Path) -> None:
     assert "T-9999" in run_auto(repo, tmp_path, {}, code=1, QWEN4_SKIP="T-9999")
 

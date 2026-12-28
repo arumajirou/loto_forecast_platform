@@ -134,6 +134,7 @@ Read as preprints. None of them tests lottery data.
 |---|---|
 | 12 trials are too few for TPE to leave its random start-up phase | record `n_startup_trials`; use 4 instead of the Optuna default of 10; compare at 12 and 48 trials |
 | ACC-01 needs up to 1,200 runs | statistical models only, CPU, at most 8 processes; Random and TPE for all runs, LLM and hybrid for stage 1 only |
+| The ECE margin rejects useful but too cautious forecasts: the uniform default has an ECE of 0 | trial with throwaway code (12 random searches per p, not acceptance evidence): of the settings with enough gain, 38 of 40 passed at p = 0.1, 42 of 57 at 0.2 and 26 of 73 at 0.5; all passed the Brier margin. The rule stays as approved; report the reject reasons in ACC-02 |
 | The LLM adds nothing | expected as possible; ACC-05 keeps TPE as the default |
 
 ## Implementation order
@@ -158,6 +159,9 @@ changes at most 200 lines. `trace.csv` maps each requirement to its tests and ca
 - Estimators are fitted again every 50 draws, always on earlier rows only.
 - The gate asks for the slow negative controls only when gain and calibration have passed.
 - Calibration margins are those of `assess_promotion`: Brier at most 1.02 times, ECE at most 0.02 above.
+- The negative controls take their seeds from run seed and data hash. With fixed seeds every run would meet the same uniform
+  control series, and a setting that fails there by chance would fail in every run.
+- The search process gets the proposer as `module:function` plus JSON arguments, so it does not need to know the LLM proposers.
 - Real data has no loader in this spec: even with flag and approval record the CLI stops until gate G2.
 
 ## Owner decisions
