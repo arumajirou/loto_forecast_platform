@@ -3034,7 +3034,7 @@ tasks:
   # ---------------------------------------------------------------- 501
   - id: T-5211
     issue: 501
-    state: ready
+    state: done
     title: Categorical head that starts from the fair distribution
     depends_on: [T-5151]
     creates: [src/loto/probabilistic/models/fair_prior_categorical.py]

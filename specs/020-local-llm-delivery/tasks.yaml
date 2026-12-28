@@ -606,7 +606,7 @@ tasks:
 - id: T-5211
   title: Categorical head that starts from the fair distribution
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5151
   card: cards/T-5211.md
