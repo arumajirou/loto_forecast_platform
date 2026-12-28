@@ -39,7 +39,7 @@ tasks:
   # ---------------------------------------------------------------- 480
   - id: T-5001
     issue: 480
-    state: ready
+    state: done
     title: Shared integer rule for Hit@±1
     creates: [src/loto/evaluation/hit_pm1.py]
     edits: []

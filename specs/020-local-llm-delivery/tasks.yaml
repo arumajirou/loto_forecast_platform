@@ -16,7 +16,7 @@ tasks:
 - id: T-5001
   title: Shared integer rule for Hit@±1
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: VERIFIED
   depends_on: []
   card: cards/T-5001.md
 - id: T-5002
