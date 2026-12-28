@@ -2428,7 +2428,7 @@ tasks:
         are allowed (a bin-only snapshot verifies and loads).
   - id: T-5242
     issue: 504
-    state: needs_red
+    state: ready
     title: Call the weight check from the runners
     depends_on: [T-5241]
     edits: [scripts/run_tirex_provider.py, scripts/run_granite_ttm_provider.py, scripts/run_lag_llama_provider.py]
@@ -2437,6 +2437,23 @@ tasks:
     cases:
       - The loader is never called after a failed check.
       - No external weight uses `weights_only=False`.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/models/weight_manifest.py::verify_weights", "scripts/run_tirex_provider.py::run_provider", "scripts/run_granite_ttm_provider.py::run_provider", "scripts/run_lag_llama_provider.py::run_provider"]
+    regression: ["tests/provider_sandbox/test_weight_manifest.py", "tests/test_tirex_runtime_certification.py"]
+    body: |
+      # Change
+      1. All three runners: resolve the snapshot, then call `verify_weights(snapshot, manifest, loader)` from `loto.models.weight_manifest` before any weight loader, where `manifest = request.get("manifest", {})` and `loader` is the runner's model-loading callable (`load_model` for TiRex, `TinyTimeMixerForPrediction.from_pretrained` for Granite TTM, the checkpoint-loading path for Lag-Llama). Let `ValueError` propagate out of `run_provider`; `main()` already converts exceptions to an ERROR response.
+      2. `run_lag_llama_provider.py`: when the snapshot contains no `.safetensors` file, return `{"status": "BLOCKED", ...}` without calling `torch.load` (conversion to safetensors happens in a separate isolated step and is out of scope). Remove every `weights_only=False` use; the BLOCKED path must not load `.ckpt` at all.
+
+      # Rules
+      - Do not change the request/response keys of the OK path, the GPU evidence, or `main()`.
+      - The only failure signals the tests check are the `ValueError` messages raised by `verify_weights` (e.g. `sha256`) and the response status `BLOCKED`.
+      - No code in the three runners may match `weights_only` followed by `= False`.
+
+      # Assumptions
+      - The ledger (`manifest`) travels in the request as `request["manifest"]`; a missing manifest means `{}`, which fails `verify_weights` on `model_id`. The card may not add ledger files, so no separate ledger path is introduced.
+      - Case 1 uses a one-byte weight change as the failure mode (acceptance: tampered byte, revision difference, unknown file all fail before loading); the test exercises the sha256 mismatch message.
+      - Lag-Llama `BLOCKED` is a response status, not an exception, because the runner must report the state instead of crashing.
   - id: T-5243
     issue: 504
     state: needs_owner
