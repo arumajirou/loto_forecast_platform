@@ -40,6 +40,27 @@ tasks:
   # Found by the independent review of qwen4/batch-4 (d2948757). They stand first because
   # `next` offers cards in file order: first what breaks a forecast or an old test, then
   # wrong judgements, then gaps. Each target was checked against the old tests.
+  - id: T-5027
+    issue: 482
+    state: needs_red
+    title: Check that the LLM is idle in the adaptive supervisor too
+    depends_on: [T-5026]
+    edits: [src/loto/gpu_exclusive/adaptive.py, src/loto/gpu_exclusive/supervisor.py]
+    read: ["src/loto/gpu_exclusive/adaptive.py:35-41", "src/loto/gpu_exclusive/adaptive.py:193-272", "src/loto/gpu_exclusive/adaptive.py::AdaptiveGpuSupervisor._finalize_run", "src/loto/gpu_exclusive/supervisor.py::ExclusiveGpuSupervisor.__init__", "src/loto/gpu_exclusive/supervisor.py:465-505"]
+    test: tests/gpu_residency/test_adaptive_llm_busy.py
+    updates_tests: [tests/gpu_residency/test_adaptive.py]
+    regression: [tests/gpu_residency/test_fail_closed.py, tests/gpu_exclusive/test_llm_busy.py, tests/gpu_exclusive/test_llm_busy_unknown.py, tests/gpu_exclusive/test_supervisor.py]
+    goal: "`AdaptiveGpuSupervisor` stops the LLM only when it is known to be idle or the user allowed the interruption, in both ways to a handoff."
+    cases:
+      - "Mode `auto` that falls back to a handoff, runtime with `busy()` True, None or an exception, or without `busy`: status FAILED, the failure contains BLOCKED_LLM_BUSY, and neither stop nor start is called (today the LLM is stopped)."
+      - "The same with `busy()` False: PASS, one stop and one start."
+      - "`AdaptiveGpuSupervisor(config, allow_interrupt=True)` with a runtime without `busy`: PASS, one stop and one start, in mode `auto` and in mode `handoff` (today TypeError)."
+      - "Mode `handoff` with a runtime without `busy` and no permission: FAILED with BLOCKED_LLM_BUSY and no stop."
+    notes: >-
+      `_run_handoff_forecast` in adaptive.py stops the LLM without asking `busy`; the check of T-5022 exists only in
+      `_run_handoff_locked`. Move that check into one method of `ExclusiveGpuSupervisor` and call it in both places, before the state
+      QWEN_STOPPING. In the old test only add `busy` returning False to `FakeRuntime`: `test_forced_handoff_preserves_stop_restore_path`
+      fails since T-5026 because the fake has no `busy`.
   - id: T-5016
     issue: 481
     state: done

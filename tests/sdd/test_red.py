@@ -442,6 +442,20 @@ def test_auto_script_skips_named_cards(repo: Path, tmp_path: Path) -> None:
     assert "== T-5002-red" in output
 
 
+def test_tests_that_import_the_module_come_before_equal_file_names(tmp_path: Path) -> None:
+    others = {f"tests/a/test_{i:02}.py": "from other import models\n" for i in range(25)}
+    users = {
+        "tests/z/test_full.py": "from pkg.gpu.models import A\n",
+        "tests/z/test_package.py": "from pkg.gpu import A\n",
+    }
+    write(tmp_path, others | users)
+    changed = ["src/pkg/gpu/models.py"]
+    assert red.importing_tests(tmp_path, changed) == list(users)
+    related = red.related_tests(tmp_path, changed)
+    assert related[:2] == list(users)
+    assert len(related) == 20
+
+
 def test_names_that_the_card_asks_for_must_exist(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -100,17 +100,39 @@ def outline(path: Path) -> str:
     return "\n".join(found)
 
 
+def importing_tests(root: Path, paths: list[str]) -> list[str]:
+    """Tests that import one of the modules by its full name or through its package."""
+    wanted = []
+    for path in paths:
+        package, _, module = (
+            path.removeprefix("src/").removesuffix(".py").replace("/", ".").rpartition(".")
+        )
+        if package:
+            wanted.append(rf"{re.escape(package)}\.{re.escape(module)}\b")
+            wanted.append(rf"from {re.escape(package)} import\b")
+        else:
+            wanted.append(rf"^\s*(import|from) {re.escape(module)}\b")
+    pattern = re.compile("|".join(wanted), re.MULTILINE)
+    return [
+        path.relative_to(root).as_posix()
+        for path in sorted((root / "tests").rglob("test_*.py"))
+        if wanted and pattern.search(path.read_text(encoding="utf-8"))
+    ]
+
+
 def related_tests(root: Path, paths: list[str]) -> list[str]:
+    """At most 20 tests: first those that import the modules, then those that use the file names."""
     names = {Path(path).stem for path in paths} | {
         path.removeprefix("src/").removesuffix(".py").replace("/", ".") for path in paths
     }
     pattern = re.compile(r"\b(" + "|".join(re.escape(n) for n in sorted(names)) + r")\b")
     files = sorted((root / "tests").rglob("test_*.py"))
-    return [
+    named = [
         path.relative_to(root).as_posix()
         for path in files
         if pattern.search(path.read_text(encoding="utf-8"))
-    ][:20]
+    ]
+    return list(dict.fromkeys([*importing_tests(root, paths), *named]))[:20]
 
 
 def model_test(root: Path, paths: list[str], nearby: list[str]) -> str:

@@ -127,7 +127,9 @@ def earlier_tests(backlog: Backlog, task: Task) -> list[str]:
         if other["state"] == "done" and other.get("test"):
             wanted |= {str(other["test"]), *as_list(other, "updates_tests")}
     changed = [name for name in tool.changed_files(backlog.root) if name.startswith("src/")]
-    wanted |= set(red.related_tests(backlog.root, changed)) if changed else set()
+    if changed:
+        wanted |= set(red.related_tests(backlog.root, changed))
+        wanted |= set(red.importing_tests(backlog.root, changed))
     return sorted(name for name in wanted - own if (backlog.root / name).is_file())
 
 

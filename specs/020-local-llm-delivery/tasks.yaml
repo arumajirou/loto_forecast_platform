@@ -92,7 +92,14 @@ tasks:
     specs/020-local-llm-delivery/red/T-5141/tests/ensemble/test_pmf_pool.py: sha256:06b2a30b86b275c1a5c1785f830abbdda7e91bb9e706ac621c8e765f4a816200
     specs/020-local-llm-delivery/red/T-5142/tests/ensemble/test_position_sets.py: sha256:16712a3794dfaaf51c7c91c416abeb5dc30dae1fe046a746434df3bc2c16ae94
     tests/sdd/test_backlog.py: sha256:8c1d72ab0dfb05ff8a28f72ea10ffa3628ff5fb4b635a5bf53437ae5692b00e0
-    tests/sdd/test_red.py: sha256:c4a363b28a6915ba486695f8ab25536ccdc740dced97a5bd0a18a5c7d0a6d626
+    tests/sdd/test_red.py: sha256:3202456587f96ff32c2c5084ffb36f500aba0cabf975e163ea958d704d630f74
+- id: T-5027
+  title: Check that the LLM is idle in the adaptive supervisor too
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5026
+  card: cards/T-5027.md
 - id: T-5016
   title: Start the provider runners without loto installed, and repair the old Chronos-3 tests
   owner: local-llm
