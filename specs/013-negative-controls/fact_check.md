@@ -1,0 +1,40 @@
+# 013 Negative controls — fact check
+
+Checked on 2026-12-28 against `origin/main` = `3c87730`. Papers were read through page extraction, not in full;
+no search for retractions or failed replications was completed (UNVERIFIED).
+
+| # | Claim | Primary source | Verdict | Use in this project |
+|---|---|---|---|---|
+| 1 | A negative control exposes spurious effects; a null result does not prove absence of bias. | [Lipsitch et al. 2010](https://pmc.ncbi.nlm.nih.gov/articles/PMC3053408) | CONFIRMED (epidemiology; applied here by analogy) | `CLEAN` is not proof; no ACCEPT from this module |
+| 2 | A Monte Carlo p-value must be (b+1)/(m+1); p = 0 breaks multiple-testing control. | [Phipson & Smyth, arXiv 1603.05766](https://arxiv.org/pdf/1603.05766) | CONFIRMED for permutation and Monte Carlo tests; the paper does not treat bootstrap in general | REQ-010; bootstrap error rate is measured by REQ-018 |
+| 3 | Holm controls the family-wise error rate under any dependence. | [PMC2583789, Prop. 2, citing Holm 1979](https://pmc.ncbi.nlm.nih.gov/articles/PMC2583789) | CONFIRMED through a secondary citation; the 1979 paper was not read | shared rows across seeds and controls are allowed |
+| 4 | A permutation test is exact only under exchangeability; with dependence it can be invalid. | [arXiv 2009.03170](https://arxiv.org/pdf/2009.03170) | CONFIRMED | shuffling is used to create a control series, not to test real data by permutation |
+| 5 | Bingo5 has 8 squares and one of 5 numbers is chosen in each. | [Mizuho Bank](https://www.mizuhobank.co.jp/takarakuji/products/bingo5/index.html) | CONFIRMED (the page does not list the number range of each square; the ranges come from `GameGeometry`) | ±1 ceiling is 0.6000, see below |
+
+## Contradictions found
+- **Bingo5 ±1 ceiling.** `docs/THEORETICAL_BOUNDS.md` says 0.2895 (family `select`). The current code uses family `sections` and
+  returns 0.6000; the median forecast also reaches 0.6000. The document is stale. This spec uses the code and does not edit the document.
+- `evaluation/multiplicity.py::paired_bootstrap_p` can return 0 (observed in simulation). This spec does not use it.
+
+## Simulations (synthetic data only, exploratory; REQ-018 will reproduce them as tests)
+Six games × 6 tests, Holm alpha 0.05, 10,000 resamples, 120 runs per cell. Share of runs with at least one flag:
+
+| Evaluation draws | No skill | 5% leak | 10% leak | 20% leak |
+|---:|---:|---:|---:|---:|
+| 50 | 3.3% | 13.3% | 69.2% | 100% |
+| 200 | 2.5% | 100% | 100% | 100% |
+
+- Baseline choice (mini, uniform data, 300 draws, 400 runs): the ±1-optimal constant beats the median forecast at p ≤ 0.05 in 95.5% of runs.
+- Fixed number bias (numbers3 format, artificial bias, 1 run): a frequency model gained on both real order and shuffled order.
+
+## Model facts listed in the request
+Not used by this spec, which adds no model. Re-check on 2026-12-28:
+
+| Model | Re-confirmed | Not confirmed today |
+|---|---|---|
+| [Chronos-3](https://huggingface.co/amazon/chronos-3-base) | base 473.4M, tiny 24.7M, Apache-2.0, PyPI 3.0.0 | commit SHA |
+| [TimesFM-3.0](https://huggingface.co/google/timesfm-3.0-pytorch) | 330.7M, non-commercial license v1.0, PyPI 3.0.2 | commit SHA |
+| [Timestral](https://huggingface.co/mistralai/Timestral-209M) | 209.3M, license tag `other`, absent from PyPI; GitHub HEAD `a534bdbd244d64f3d9d743f46c7bf6fc330ed4ff` | license text, HF commit SHA |
+| [TabPFN-3.5](https://huggingface.co/Prior-Labs/tabpfn_3_5) | access request; model and outputs not for commercial or production use | commit SHA |
+
+`huggingface.co` is blocked from the shell in this environment, so SHA, Python/torch and VRAM checks stay with specs 007–009.
