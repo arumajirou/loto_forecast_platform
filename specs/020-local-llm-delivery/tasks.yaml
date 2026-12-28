@@ -151,7 +151,7 @@ tasks:
 - id: T-5011
   title: Pass every Chronos-3 inference argument explicitly
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on: []
   card: cards/T-5011.md
 - id: T-5012

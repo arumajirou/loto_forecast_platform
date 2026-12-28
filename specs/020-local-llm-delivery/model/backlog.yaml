@@ -754,7 +754,7 @@ tasks:
       - The fake pipeline receives exactly the eight arguments listed in the issue.
       - "`cross_learning=False` and `snap_integers=False`."
       - The response `properties` contain the values that were really passed.
-    state: ready
+    state: done
     red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
     read: ["scripts/run_chronos_3_provider.py"]
     regression: ["tests/models/providers/test_chronos3_provider.py", "tests/scripts/test_run_chronos_3_provider.py"]
