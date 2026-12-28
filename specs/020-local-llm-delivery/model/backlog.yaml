@@ -118,7 +118,7 @@ tasks:
       - A baseline with a fractional value (the mean baseline) is rounded with the same rule before `hit_at_1` and `hit_at_1_delta`.
       - MAE, MSE, RMSE and `baseline_errors` keep the raw values.
     notes: The hit cannot be computed from the absolute error; round the prediction first.
-    state: ready
+    state: done
     red_author: local-llm
     read: ["src/loto/evaluation/runtime_oof.py::evaluate_paired_oof", "src/loto/evaluation/hit_pm1.py::to_integer_forecast", "src/loto/evaluation/hit_pm1.py::hit_pm1_matrix"]
     regression: ["tests/evaluation/test_runtime_oof.py"]

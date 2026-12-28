@@ -38,7 +38,7 @@ tasks:
 - id: T-5006
   title: Use the integer rule in the paired OOF summary
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5003
   card: cards/T-5006.md

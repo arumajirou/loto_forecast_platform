@@ -4,7 +4,7 @@
 
 | 順番 | Issue | 優先度 | 内容 | 依存 | 着手可 | テスト待ち | 判断待ち | 完了 |
 |---:|---|---|---|---|---:|---:|---:|---:|
-| 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 1 | 3 | 0 | 4 |
+| 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 0 | 3 | 0 | 5 |
 | 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 0 | 3 | 0 | 1 |
 | 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 0 | 3 | 0 | 0 |
 | 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 4 | 1 | 0 |
@@ -35,7 +35,7 @@
 - [x] [T-5001](cards/T-5001.md) `done` Shared integer rule for Hit@±1
 - [x] [T-5002](cards/T-5002.md) `done` Use the integer rule in the evaluation scorers (after T-5001)
 - [x] [T-5003](cards/T-5003.md) `done` Use the integer rule in the campaign and runtime scorers (after T-5001)
-- [ ] [T-5006](cards/T-5006.md) `ready` Use the integer rule in the paired OOF summary (after T-5003)
+- [x] [T-5006](cards/T-5006.md) `done` Use the integer rule in the paired OOF summary (after T-5003)
 - [ ] [T-5007](cards/T-5007.md) `needs_red` Use the integer rule in the prospective prediction rows (after T-5003)
 - [ ] [T-5008](cards/T-5008.md) `needs_red` Round half up in the auto campaign selection (after T-5003, T-5007)
 - [ ] [T-5004](cards/T-5004.md) `needs_red` Refuse to rank results that used different rounding rules (after T-5002, T-5006, T-5007, T-5008)
