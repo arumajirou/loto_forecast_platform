@@ -41,6 +41,7 @@ tasks:
     specs/020-local-llm-delivery/red/T-5043/tests/test_kpi_lab_duplicates.py: sha256:9db013e3623e22d927ee580ca009fcdad98e2edf06248c8e08687e2addc8c848
     specs/020-local-llm-delivery/red/T-5044/tests/test_kpi_lab_ledger_schema.py: sha256:238cc146e2dbfadd13800d56d13a6c8d05a990c2ac5a263a13c788b2961d13ed
     specs/020-local-llm-delivery/red/T-5151/tests/probabilistic/test_position_marginals.py: sha256:71e8a14602c445f4cf937bcd76f5f1b2757c18829d8fad0ac93ec401c310897d
+    specs/020-local-llm-delivery/red/T-5152/tests/probabilistic/test_subset_within_tau_decoding.py: sha256:319b390eb82b3d1471eb28a0817386f720e6bed70277caac0a9ab9eb22a5d907
     tests/sdd/test_backlog.py: sha256:8c1d72ab0dfb05ff8a28f72ea10ffa3628ff5fb4b635a5bf53437ae5692b00e0
     tests/sdd/test_red.py: sha256:5fbf68c7fcc190fb80de52372f9ceb0eeb4cd420d98ce917a920a11547b829d7
 - id: T-5001
@@ -263,7 +264,7 @@ tasks:
 - id: T-5152
   title: Decode subset models for Hit@±1
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5151
   - T-5001

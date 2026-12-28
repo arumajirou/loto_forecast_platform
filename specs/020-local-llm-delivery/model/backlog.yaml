@@ -1498,17 +1498,54 @@ tasks:
       - No new error words are introduced; the issue does not decide any error message.
   - id: T-5152
     issue: 495
-    state: needs_red
+    state: ready
     title: Decode subset models for Hit@±1
     depends_on: [T-5151, T-5001]
     edits: [src/loto/probabilistic/subset_evaluation.py]
-    read: ["src/loto/probabilistic/decoder.py"]
     test: tests/probabilistic/test_subset_within_tau_decoding.py
     goal: "Subset models use `decode_select_distribution(..., objective=\"within_tau\")` and record `decoder_objective`."
     cases:
       - Equal weights reach `within_tau_ceiling`.
       - A model with inclusion probabilities only is labelled `top_k_inclusion`.
       - The best theoretical constant is always in the comparison.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/probabilistic/subset_evaluation.py:1-53", "src/loto/probabilistic/subset_evaluation.py:220-379", "src/loto/probabilistic/decoder.py::decode_select_distribution", "src/loto/probabilistic/math/position_marginals.py::averaged_position_marginals", "src/loto/probabilistic/models/subset_native.py::ConditionalBernoulliPosterior", "src/loto/evaluation/theory_general.py::theoretical_bounds"]
+    regression: ["tests/probabilistic/test_ppl02_subset_evaluation.py"]
+    body: |
+      # Change
+      Only `src/loto/probabilistic/subset_evaluation.py`.
+
+      1. Model decode. In `evaluate_cutoff`, replace the model prediction
+         (`posterior.point_indices`) with a within-tau decode of the position distribution:
+         `positional = averaged_position_marginals(posterior.logit_draws, geometry.positions)` then
+         `prediction = decode_select_distribution(positional, geometry, objective="within_tau")`.
+         Keep `candidate_marginals`, `joint_log_probability` and all metric keys unchanged. Add
+         `"decoder_objective": "within_tau"` to the model row.
+      2. Inclusion-only baselines. `frequency` and `statistical_shrinkage` select by top-k of
+         inclusion probabilities and carry no position distribution, so keep their current
+         selection and add `"decoder_objective": "top_k_inclusion"` to their rows.
+      3. Theoretical constant. Add `"theoretical_constant"` to `BASELINES`. Its prediction is the
+         data-independent ±1-optimal constant `theoretical_bounds(geometry, tau=1).tau_prediction`;
+         handle it in `_baseline_state` and `_baseline_joint_log_probability` so it is always scored
+         and always present in the comparison.
+
+      # Rules
+      - `decoder_objective` must be present on every model row and every baseline row.
+      - Do not change `random`, `fixed_value`, `historical_mean`, `historical_median`,
+        `recent_value` predictions, any metric key, `err`/`sq`/`exact`, `BASELINES` order of the
+        existing seven entries, or any other function.
+      - `decode_select_positions` compatibility behaviour stays untouched.
+      - Existing `len(baseline_rows) == n_seeds * n_cutoffs * len(BASELINES)` and
+        `set(baseline_summary) == set(BASELINES)` invariants must keep holding.
+
+      # Assumptions
+      - `frequency` (and `statistical_shrinkage`) are inclusion-probability baselines with no
+        position distribution, so they retain top-k selection and are labelled `top_k_inclusion`;
+        the conditional-Bernoulli model has a posterior over sets and uses `within_tau`.
+      - The new baseline is named `theoretical_constant` and always predicts `tau_prediction`.
+      - "Equal weights reach `within_tau_ceiling`" is checked as the expected `element_within_1`
+        of the model prediction, averaged over all C(8, 3) possible actual draws of the toy
+        select game, equal to `theoretical_bounds(GEOMETRY, tau=1).within_tau_ceiling`.
   - id: T-5153
     issue: 495
     state: needs_red
