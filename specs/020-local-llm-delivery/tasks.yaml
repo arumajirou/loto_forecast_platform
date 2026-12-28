@@ -22,6 +22,7 @@ tasks:
     specs/020-local-llm-delivery/red/test_sentinel_holdout.py: sha256:c3538e69fd22e938b709c5b0d6485cad79417576baccadffb4353f7606981c5a
     specs/020-local-llm-delivery/red/test_sentinel.py: sha256:0b699b498a757c5ff6dc7a775281820de7ff515ea9c05345b8d10d77a5a5f873
     specs/020-local-llm-delivery/red/test_model_audit.py: sha256:72a066f4c8b6ffe4cb577f3ec09055d24e227810949ecd9fac2a28029eaa9521
+    specs/020-local-llm-delivery/red/test_research_v3_model_audit.py: sha256:ad1c350ad2b8ee85cc8ec293d21aea525a02b9010a9ed72f17600e11254c8fc4
     specs/020-local-llm-delivery/red/test_prospective_theory_threshold.py: sha256:03eb7d04bfd113aa642c9b4f5abed7e6d4daccf37400474bb6e4a10b3f9fb7de
     tests/sdd/test_backlog.py: sha256:0c72ef29624267cbf14d71b8c846021e39d2bb63c7f0f01c1c5d5a9696e5fbf5
     tests/sdd/test_red.py: sha256:74380e753cfc082fb74537cb7180d67d027ab24029e97c2954fe14980676d150
@@ -120,7 +121,7 @@ tasks:
 - id: T-5094
   title: Audit every ranked model in run_research
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5093
   card: cards/T-5094.md

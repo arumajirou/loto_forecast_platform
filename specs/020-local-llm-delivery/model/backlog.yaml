@@ -541,7 +541,6 @@ tasks:
       - This card's tests assert no error cases; the `ValueError` guard is interface-only.
   - id: T-5094
     issue: 489
-    state: needs_red
     title: Audit every ranked model in run_research
     depends_on: [T-5093]
     edits: [src/loto/orchestration/research_v3.py]
@@ -551,6 +550,49 @@ tasks:
       - An answer-copying model gives `promotion_allowed` False.
       - Each verdict carries the model id.
       - A model without a verdict is `NOT_CHECKED` and blocks promotion.
+    state: ready
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/orchestration/research_v3.py:1-60", "src/loto/orchestration/research_v3.py::run_research", "src/loto/evaluation/sentinel.py::run_sentinel_suite", "src/loto/evaluation/sentinel.py::SentinelVerdict", "src/loto/evaluation/null_controls.py::run_controls"]
+    regression: ["tests/test_research_v3.py"]
+    body: |
+      # Change
+
+      1. `run_research` (in `src/loto/orchestration/research_v3.py`): after the leaderboard is built,
+         audit every model that appears on the leaderboard and record per-model results in
+         `sentinel["model_audit"]`. `model_audit` is a list with exactly one entry per leaderboard
+         model (the models in `leaderboard["rows"]`, including mandatory controls and injected
+         predictors). Each entry is a dict with keys:
+         - `model_id`: the leaderboard model id (str).
+         - `verdict`: one of `SENTINEL_CLEAN`, `SENTINEL_TRIPPED`, `NOT_CHECKED` (str).
+      2. Audit the models, not internal stand-ins. Predictors keep the `(train, geometry, n_test)`
+         signature, so the audit must swap history (replace test-section values, regenerate series)
+         and re-call the same predictor, then score on the swapped series. Reuse the existing
+         machinery in `src/loto/evaluation/null_controls.py` and `src/loto/evaluation/sentinel.py`;
+         do not build a second copy of the same checks.
+      3. A model whose audit produced no verdict — for example the whole run has
+         `run_sentinel=False` — gets verdict `NOT_CHECKED`.
+      4. `promotion_allowed` in the returned `sentinel` dict must be `False` whenever any
+         `model_audit` verdict is not `SENTINEL_CLEAN` (that includes `SENTINEL_TRIPPED` and
+         `NOT_CHECKED`); otherwise it keeps its current meaning. A model that copies the test
+         answers must end up `SENTINEL_TRIPPED` and must not be promotable.
+
+      # Rules
+
+      - Change only `src/loto/orchestration/research_v3.py`.
+      - Do not change `ResearchConfig` fields, `ResearchOutcome` fields, `_legalise`, the
+        mandatory predictors, `build_leaderboard`, or the leaderboard row shape.
+      - Keep the existing `sentinel` keys (`status`, `promotion_allowed`, `verdicts`, ...) and
+        `stage_status["sentinel"]` behaviour; `model_audit` is added to the same dict.
+      - Verdict strings are exactly `SENTINEL_CLEAN`, `SENTINEL_TRIPPED`, `NOT_CHECKED`.
+
+      # Assumptions
+
+      - `model_audit` lives inside the existing `sentinel` dict; each entry carries `model_id` and
+        `verdict` keys.
+      - With `run_sentinel=False`, every leaderboard model is `NOT_CHECKED` and
+        `promotion_allowed` is `False`.
+      - Audit coverage is exactly the models on the leaderboard: one verdict per leaderboard model,
+        no extras.
 
   # ---------------------------------------------------------------- 505
   - id: T-5251
