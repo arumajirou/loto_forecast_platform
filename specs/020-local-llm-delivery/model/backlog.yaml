@@ -2573,7 +2573,7 @@ tasks:
   # ---------------------------------------------------------------- 491
   - id: T-5111
     issue: 491
-    state: needs_red
+    state: ready
     title: Correct baseline for the popularity payout ratio
     edits: [src/loto/strategy/popularity.py]
     test: tests/test_popularity_baseline.py
@@ -2583,6 +2583,26 @@ tasks:
       - The order of `suggest_unpopular` does not change.
       - The p-value is `(count + 1) / (B + 1)`.
       - Seed, sample size and baseline are stored in the model.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/strategy/popularity.py", "src/loto/strategy/popularity.py::fit_popularity", "src/loto/strategy/popularity.py::expected_value_ratio", "src/loto/strategy/popularity.py::suggest_unpopular", "src/loto/strategy/popularity.py::PopularityModel"]
+    regression: ["tests/test_popularity.py"]
+    body: |
+      # Change
+      1. `fit_popularity`: add keyword parameters `baseline_seed: int = 42` and `baseline_n_samples: int = 10000`. Sample that many uniform legal tickets with `baseline_seed`, compute the mean `score_combinations` as `baseline_value`. Store all three in `PopularityModel` and `to_dict()`.
+      2. `expected_value_ratio`: replace `baseline = model.intercept` with `baseline = model.baseline_value`.
+      3. `suggest_unpopular`: replace `model.intercept` in the `relative_payout_multiplier` computation with `model.baseline_value`.
+      4. `fit_popularity`: change `p_value = float((null_r2 >= r2).mean())` to `p_value = float(((null_r2 >= r2).sum() + 1) / (n_permutations + 1))`.
+
+      # Rules
+      - Do not change `intercept`, `coefficients`, `FEATURE_NAMES`, `combination_features`, or any existing result key name.
+      - `baseline_value` is the mean of `score_combinations` over `baseline_n_samples` uniform tickets sampled with `baseline_seed`.
+      - The p-value must never be 0; its minimum is `1 / (n_permutations + 1)`.
+      - `relative_payout_multiplier` in both `expected_value_ratio` and `suggest_unpopular` must use `baseline_value`, not `intercept`.
+
+      # Assumptions
+      - `baseline_seed` and `baseline_n_samples` are new keyword-only parameters to `fit_popularity`.
+      - The three new fields (`baseline_seed`, `baseline_n_samples`, `baseline_value`) are added to `PopularityModel` as dataclass fields with defaults and exposed in `to_dict()`.
+      - The uniform-ticket sampling for the baseline uses the same `rng.choice(values, size=positions, replace=False)` pattern as `suggest_unpopular`.
   - id: T-5112
     issue: 491
     state: needs_red
