@@ -8,5 +8,5 @@
 | R4 | Local LLM and forecast model contend for GPU | OOM, invalid runtime evidence | NFR-07 unload step before GPU runs | Claude |
 | R5 | Apparent gains from chance with many models | False discovery | Holm correction over the cycle family; negative controls | Judge |
 | R6 | Draws are fair and independent | No model beats the baseline | Treated as a valid result (`NO_MODEL_BEATS_BASELINE`) | — |
-| R7 | Timestral install source unknown | FR-TS-03 blocked | Resolve source and license before spec 008 design | Claude |
+| R7 | Timestral is installed from GitHub, not PyPI | The source can move or disappear | Resolved 2026-12-28: commit, revision, hashes and licence pinned in spec 008 | Claude |
 | R8 | Upstream library pins conflict (torch, transformers) | Environment build fails | One isolated environment per model (NFR-05) | Claude |

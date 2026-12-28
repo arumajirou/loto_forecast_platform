@@ -497,14 +497,21 @@ tasks:
 - id: T-5123
   title: Run the fairness tests on real development draws
   owner: human
-  status: BLOCKED
+  status: EXECUTED
   depends_on:
   - T-5122
   card: cards/T-5123.md
+- id: T-5125
+  title: Use the right null for BINGO5 sections and a stronger overlap statistic
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5122
+  card: cards/T-5125.md
 - id: T-5131
   title: Pin Optuna 4 in every extra
   owner: human
-  status: BLOCKED
+  status: EXECUTED
   depends_on: []
   card: cards/T-5131.md
 - id: T-5132
@@ -552,7 +559,7 @@ tasks:
 - id: T-5061
   title: Write spec 007 and lock the TimesFM-3.0 environment
   owner: human
-  status: BLOCKED
+  status: EXECUTED
   depends_on:
   - T-5031
   card: cards/T-5061.md
@@ -573,7 +580,7 @@ tasks:
 - id: T-5071
   title: Write spec 008 and lock the Timestral environment
   owner: human
-  status: BLOCKED
+  status: EXECUTED
   depends_on:
   - T-5031
   card: cards/T-5071.md
