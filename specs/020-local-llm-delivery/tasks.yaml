@@ -149,7 +149,7 @@ tasks:
 - id: T-5253
   title: Paired drift monitoring for AutoGluon
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5251
   card: cards/T-5253.md

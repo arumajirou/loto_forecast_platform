@@ -714,7 +714,7 @@ tasks:
         number.
   - id: T-5253
     issue: 505
-    state: ready
+    state: done
     title: Paired drift monitoring for AutoGluon
     depends_on: [T-5251]
     edits: [src/loto/autogluon_campaign/holdout_prospective.py, src/loto/autogluon_campaign/holdout_prospective_score.py]
