@@ -31,6 +31,7 @@ from loto.game.geometry import GameGeometry
 
 ControlKind = Literal["time_shuffled", "uniform_random"]
 ControlStatus = Literal["CLEAN", "TRIPPED", "INCONCLUSIVE"]
+Outcome = Literal["REJECTED", "INCONCLUSIVE", "ELIGIBLE_FOR_JUDGE"]
 
 CONTROL_KINDS: tuple[ControlKind, ...] = ("time_shuffled", "uniform_random")
 PRIMARY_METRIC = "hit_pm1"
@@ -313,3 +314,47 @@ def run_controls(
         tripped=tripped,
         status=status,
     )
+
+
+@dataclass(frozen=True)
+class Decision:
+    outcome: Outcome
+    reason: str | None
+    real_adjusted_p: float
+
+
+def decide(
+    report: ControlReport,
+    real_family_p: Mapping[tuple[str, str, str], float],
+    alpha: float | None = None,
+) -> dict[str, Decision]:
+    """Decide per game. ``real_family_p`` must hold every real-data test of the research cycle.
+
+    The outcome is never an acceptance: ``ELIGIBLE_FOR_JUDGE`` only allows the independent Judge
+    to look at the model.
+    """
+    level = report.config.alpha if alpha is None else alpha
+    for key, p_value in report.real_p_values().items():
+        if key not in real_family_p or abs(real_family_p[key] - p_value) > 1e-12:
+            raise ValueError(f"the program family lacks {key} or holds a different p-value")
+    _require_resamples(len(real_family_p), level, report.config.n_boot)
+    adjusted = dict(
+        zip(real_family_p, holm(list(real_family_p.values()), level).adjusted_p, strict=True)
+    )
+    decisions: dict[str, Decision] = {}
+    for game in report.real:
+        p_value = adjusted[(report.model_id, game, PRIMARY_METRIC)]
+        outcome: Outcome = "REJECTED"
+        reason: str | None
+        if "uniform_random" in report.tripped:
+            reason = "UNIFORM_GAIN"
+        elif "time_shuffled" in report.tripped:
+            reason = "SHUFFLE_GAIN"
+        elif p_value > level:
+            reason = "NO_REAL_GAIN"
+        elif report.status != "CLEAN":
+            outcome, reason = "INCONCLUSIVE", "KNOWN_LEAK_MISSED"
+        else:
+            outcome, reason = "ELIGIBLE_FOR_JUDGE", None
+        decisions[game] = Decision(outcome, reason, p_value)
+    return decisions
