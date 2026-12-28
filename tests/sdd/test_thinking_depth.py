@@ -89,29 +89,31 @@ def server() -> Iterator[Server]:
     running.server_close()
 
 
-def _run(server: Server, tmp_path: Path, steps: list[Step], model: str) -> list[dict[str, Any]]:
+def _config(port: int, old_format: bool) -> dict[str, Any]:
+    options = {"baseURL": f"http://127.0.0.1:{port}/v1", "apiKey": "x"}
+    limit = {"context": 200_000, "output": 16_384}
+    if old_format:
+        old_model = {"tool_call": True, "reasoning": True, "limit": limit, "variants": {"auto": {}}}
+        old = {"npm": "@ai-sdk/openai-compatible", "options": options, "models": {"m": old_model}}
+        return {"permission": "allow", "provider": {"local": old}}
+    model = {
+        "modelID": "m",
+        "capabilities": {"tools": True, "input": ["text"], "output": ["text"]},
+        "limit": limit,
+        "variants": [{"id": "auto"}],
+    }
+    package = "@opencode/ai/providers/openai-compatible"
+    provider = {"name": "local", "package": package, "settings": options, "models": {"m": model}}
+    return {"permission": "allow", "providers": {"local": provider}}
+
+
+def _run(
+    server: Server, tmp_path: Path, steps: list[Step], model: str, old_format: bool = False
+) -> list[dict[str, Any]]:
     server.steps = steps
     work = tmp_path / "work"
     shutil.copytree(PLUGIN, work / ".opencode/plugins/thinking-depth")
-    settings = {"baseURL": f"http://127.0.0.1:{server.server_port}/v1", "apiKey": "x"}
-    entry = {
-        "modelID": "m",
-        "capabilities": {"tools": True, "input": ["text"], "output": ["text"]},
-        "limit": {"context": 200_000, "output": 16_384},
-        "variants": [{"id": "auto"}],
-    }
-    config = {
-        "permission": "allow",
-        "providers": {
-            "local": {
-                "name": "local",
-                "package": "@opencode/ai/providers/openai-compatible",
-                "settings": settings,
-                "models": {"m": entry},
-            }
-        },
-    }
-    (work / "opencode.json").write_text(json.dumps(config))
+    (work / "opencode.json").write_text(json.dumps(_config(server.server_port, old_format)))
     home = tmp_path / "home"
     home.mkdir()
     kept = {k: v for k, v in os.environ.items() if not k.startswith(("OPENCODE", "XDG_"))}
@@ -148,6 +150,12 @@ def test_auto_changes_the_budget_per_call(
     assert [row["budget"] for row in rows] == budgets
     assert all(row["thinking_chars"] == 3 for row in rows[:-1])
     assert rows[-1]["thinking_chars"] == 0
+
+
+def test_auto_works_with_the_old_config_format(server: Server, tmp_path: Path) -> None:
+    rows = _run(server, tmp_path, [THINKS, THINKS, FAIL], "local/m#auto", old_format=True)
+    assert server.budgets == [12272, 4096, 2048, 12272]
+    assert [row["thinking_tokens"] for row in rows] == [99_999, 99_999, 10, 10]
 
 
 def test_other_conversations_are_untouched(server: Server, tmp_path: Path) -> None:

@@ -61,7 +61,8 @@ QWEN4_RED_MODEL=提供元/テスト用 QWEN4_GREEN_MODEL=提供元/実装用 bas
 
 `QWEN4_FAST=auto` を付けると、各段階の1回目だけ、LLMを呼ぶたびに思考の上限を変えます。不合格なら今の深さでやり直します。
 OpenCode 2 のプラグイン `.opencode/plugins/thinking-depth` が、モデル名に `#auto` が付いた会話だけで働きます。
-先に `opencode.json` のモデルの `variants` に `{"id": "auto"}` を加えます。モデル名の指定も必要です。
+先に `opencode.json` のモデルに `auto` を加えます。`provider` で始まる旧形式では `"variants": {"auto": {}}`、
+`providers` で始まる新形式では `"variants": [{"id": "auto"}]` です。モデル名の指定も必要です。
 
 ```bash
 QWEN4_FAST=auto QWEN4_RED_MODEL=提供元/名前 QWEN4_GREEN_MODEL=提供元/名前 bash scripts/sdd/qwen4-auto.sh 5
