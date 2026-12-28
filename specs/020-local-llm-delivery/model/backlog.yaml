@@ -195,14 +195,12 @@ tasks:
         no-entry path (case 4): raise `MODEL_WEIGHTS_UNVERIFIED` and never call `subprocess.run`.
   - id: T-5045
     issue: 484
-    state: needs_red
+    state: ready
     title: Ignore the window for point methods that do not use it, and repair the old test
     depends_on: [T-5043, T-5044]
     edits: [src/loto/kpi_lab/proposer.py]
-    read: ["src/loto/kpi_lab/proposer.py::canonical_parameters", "src/loto/kpi_lab/proposer.py::GridProposer", "src/loto/kpi_lab/arms.py::point_forecast"]
     test: tests/test_kpi_lab_window_identity.py
     updates_tests: [tests/test_kpi_lab_select_score_split.py]
-    regression: [tests/test_kpi_lab_duplicates.py, tests/test_kpi_lab_state_machine.py, tests/test_kpi_lab_ledger_schema.py]
     goal: Only `rolling_mean` keeps `window` in its identity, because only `rolling_mean` reads it, and the grid gives each identity once.
     cases:
       - "`canonical_parameters` is equal for `last` with window 5 and 100, and the same for `mean`, `median` and `drift` (today different)."
@@ -214,6 +212,38 @@ tasks:
       `search_coverage` instead of `sealed_coverage`, change nothing else there. `propose` skips a combination
       whose identity it already gave, so tests/test_kpi_lab_duplicates.py stays valid without a change
       (tried).
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/kpi_lab/proposer.py::canonical_parameters", "src/loto/kpi_lab/proposer.py:217-231", "src/loto/kpi_lab/proposer.py::GridProposer", "src/loto/kpi_lab/proposer.py::GridProposer.propose", "src/loto/kpi_lab/arms.py::point_forecast", "tests/test_kpi_lab_select_score_split.py::test_score_minus_unused_difference_interval_covers_zero"]
+    regression: ["tests/test_kpi_lab_duplicates.py"]
+    body: |
+      # Change
+      1. `src/loto/kpi_lab/proposer.py` `_POINT_METHOD_PARAMS` (lines 224-231): only
+         `rolling_mean` consumes `window`. Give `last`, `mean`, `median` and `drift` an empty
+         `frozenset()` so `canonical_parameters` drops `window` for them; keep
+         `ewm` -> `{"halflife"}` and `rolling_mean` -> `{"window"}`.
+      2. `GridProposer.propose`: skip a combination whose `canonical_parameters` identity this
+         proposer already gave, so the grid gives each identity exactly once; the first 12
+         proposals then have 12 different identities (without the skip, the new identity over
+         the current grid yields only 3 in the first 12).
+
+      # Rules
+      - Do not change `PARAMETER_SPACE`, `validate_proposal`, the default grid space,
+        `_SYNONYMOUS_POINT_METHODS`, or any other function.
+      - `canonical_parameters` must still return the sha256 hex digest of the sorted-key
+        canonical dict.
+      - In `tests/test_kpi_lab_select_score_split.py` change only
+        `sealed_coverage` -> `search_coverage` in
+        `test_score_minus_unused_difference_interval_covers_zero` (already applied here:
+        T-5044 renamed the record field); nothing else.
+
+      # Assumptions
+      - Case 3 "each point method" = the window-free `last`, `mean`, `median`, `ewm`, `drift`
+        plus `rolling_mean` for the window-keeping side.
+      - The skip keeps the first combination per identity in grid order; the whole grid then
+        yields 243 identities = 675 combinations with `window` collapsed for 4 of the 5
+        methods (4x27 + 5x27).
+      - The `search_coverage` rename is already in `state_machine.py`; the old test only reads
+        the new key.
   - id: T-5106
     issue: 490
     state: needs_red
