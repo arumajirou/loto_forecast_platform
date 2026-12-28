@@ -638,7 +638,7 @@ tasks:
       - An empty slot list counts as all-false and returns `False`; the issue does not decide it.
   - id: T-5183
     issue: 498
-    state: ready
+    state: done
     title: Choose the reference on legal draws
     depends_on: [T-5182]
     edits: [src/loto/kpi_lab/arms.py]

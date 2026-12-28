@@ -177,7 +177,7 @@ tasks:
 - id: T-5183
   title: Choose the reference on legal draws
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5182
   card: cards/T-5183.md
