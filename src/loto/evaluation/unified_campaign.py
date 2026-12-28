@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from loto.evaluation.hit_pm1 import to_integer_forecast
 from loto.evaluation.metric_registry import REQUIRED_BASELINE_IDS, REQUIRED_POINT_METRICS
 from loto.evaluation.metrics_general import positional_metrics
 from loto.evaluation.path_codec import encode_path_component
@@ -314,7 +315,7 @@ def _prepare_game(
 
 
 def _legalise(values: np.ndarray, geometry: GameGeometry) -> np.ndarray:
-    row = np.clip(np.rint(np.asarray(values, dtype=float)), geometry.value_min, geometry.value_max)
+    row = np.clip(to_integer_forecast(values), geometry.value_min, geometry.value_max)
     if geometry.family == "sections":
         if row.shape != (geometry.positions,) or not np.isfinite(values).all():
             raise ValueError("invalid section forecast")

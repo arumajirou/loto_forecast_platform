@@ -342,7 +342,7 @@ tasks:
       - "`ProtocolSpec` has `hit_rounding` with default `half_up_v1`; changing only this value changes `hash`."
       - Values outside the game range are still clipped, and a mini result is still strictly ascending.
     notes: The V2 protocol already says `half_up_v1`, but these campaigns round half to even. Change only the rounding call inside each `_legalise`. Do not rewrite old artifacts.
-    state: ready
+    state: done
     red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
     read: ["src/loto/evaluation/unified_campaign.py::_legalise", "src/loto/orchestration/research_v3.py::_legalise", "src/loto/evaluation/protocol.py:30-115", "src/loto/evaluation/hit_pm1.py::to_integer_forecast"]
     regression: ["tests/test_protocol_hash.py", "tests/test_research_v3.py", "tests/test_unified_campaign.py", "tests/test_bingo_sections.py"]

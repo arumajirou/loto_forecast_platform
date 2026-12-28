@@ -33,6 +33,7 @@ import numpy as np
 import pandas as pd
 
 from loto.evaluation.conformal import conformal_coverage, split_conformal
+from loto.evaluation.hit_pm1 import to_integer_forecast
 from loto.evaluation.leaderboard import ModelResult, build_leaderboard, composite_score
 from loto.evaluation.metrics_general import evaluate_all, positional_metrics
 from loto.evaluation.protocol import ProtocolSpec
@@ -219,9 +220,7 @@ def _legalise(prediction: np.ndarray, geometry: GameGeometry) -> np.ndarray:
     de-duplicating upward. A model that emits an illegal combination is not silently accepted;
     the projection is recorded so the cost of illegality is visible in the metrics.
     """
-    out = np.clip(
-        np.rint(np.asarray(prediction, dtype=float)), geometry.value_min, geometry.value_max
-    )
+    out = np.clip(to_integer_forecast(prediction), geometry.value_min, geometry.value_max)
     if geometry.family == "sections":
         if out.ndim != 2 or out.shape[1] != geometry.positions or not np.isfinite(prediction).all():
             raise ValueError("invalid section forecast")
