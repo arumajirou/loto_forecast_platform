@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import ast
 import copy
+import difflib
 import json
 import os
 import re
@@ -482,6 +483,34 @@ def changed_lines(root: Path, path: str) -> set[int]:
     return found
 
 
+def reverted(root: Path, path: str) -> list[tuple[int, str]]:
+    """(line, source) with one changed place put back to HEAD at a time.
+
+    This also covers a changed function call, which `mutate` never touches. Places that hold only
+    imports, comments or a new top-level definition are left out: undoing them proves nothing.
+    """
+    shown = subprocess.run(["git", "show", f"HEAD:{path}"], cwd=root, capture_output=True)
+    if shown.returncode:
+        return []
+    old = shown.stdout.decode("utf-8").splitlines(keepends=True)
+    new = (root / path).read_text(encoding="utf-8").splitlines(keepends=True)
+    found = []
+    for kind, a, b, c, d in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        lines = [line for line in old[a:b] + new[c:d] if line.strip()]
+        if kind == "equal" or all(re.match(r"\s*#|import |from ", line) for line in lines):
+            continue
+        if any(re.match(r"def |class |async def |@", line) for line in new[c:d]):
+            continue
+        source = "".join(new[:c] + old[a:b] + new[d:])
+        try:
+            same = ast.dump(ast.parse(source)) == ast.dump(ast.parse("".join(new)))
+        except SyntaxError:
+            continue
+        if not same:
+            found.append((c + 1, source))
+    return found
+
+
 def mutate(node: ast.AST) -> bool:
     """Change one node in place. False when this node has no mutation."""
     if isinstance(node, ast.Compare) and type(node.ops[0]) in SWAPS:
@@ -515,14 +544,19 @@ def mutations(source: str, lines: set[int]) -> list[tuple[int, str]]:
 def mutants(backlog: Backlog, task: Task) -> str:
     """Run the RED test against small errors in a temporary copy of the repository."""
     root = backlog.root
+    paths = [p for p in tool.allowed_paths(task) if p.endswith(".py") and (root / p).is_file()]
+    chosen = [
+        (path, f"{line} (change undone)", text)
+        for path in paths
+        for line, text in reverted(root, path)
+    ][:MAX_MUTANTS]
     pool = [
-        (path, line, text)
-        for path in tool.allowed_paths(task)
-        if path.endswith(".py") and (root / path).is_file()
+        (path, str(line), text)
+        for path in paths
         for line, text in mutations((root / path).read_text("utf-8"), changed_lines(root, path))
     ]
-    step = max(1.0, len(pool) / MAX_MUTANTS)
-    chosen = [pool[int(index * step)] for index in range(min(len(pool), MAX_MUTANTS))]
+    room = min(len(pool), MAX_MUTANTS - len(chosen))
+    chosen += [pool[int(index * len(pool) / room)] for index in range(room)]
     if not chosen:
         return "MUTANTS: 0/0"
     listed = subprocess.run(

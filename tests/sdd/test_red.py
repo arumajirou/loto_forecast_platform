@@ -224,8 +224,26 @@ def test_mutants_measure_how_strict_the_test_is(
     assert (repo / "src/limits.py").read_text(encoding="utf-8") == SOLUTION
 
 
+def test_mutants_undo_each_change_so_a_replaced_call_is_checked(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(repo, {"src/limits.py": "def limit(value: int) -> int:\n    return abs(value)\n"})
+    git(repo, "commit", "-qam", "old call")
+    author(repo)
+    fixed = "HIGHEST = 9\n\n\ndef limit(value: int) -> int:\n    return min(value, HIGHEST)\n"
+    write(repo, {"src/limits.py": fixed})
+    capsys.readouterr()
+    places = [line for line, _ in red.reverted(repo, "src/limits.py")]
+    assert places == [1, 5]
+    assert call(repo, "mutants", "T-5001") == 0
+    assert "SURVIVED" not in capsys.readouterr().out
+    write(repo, {"tests/test_limits.py": "def test_x() -> None:\n    assert 1 + 1 == 2\n"})
+    assert call(repo, "mutants", "T-5001") == 0
+    assert "SURVIVED: src/limits.py:5 (change undone)" in capsys.readouterr().out
+
+
 FAKE_OPENCODE = """#!{python}
-import pathlib, sys, time
+import os, pathlib, signal, sys, time
 if sys.argv[1] == "models":
     print("local/writer")
     print("local/coder")
@@ -233,8 +251,16 @@ if sys.argv[1] == "models":
 used = sys.argv[sys.argv.index("-m") + 1] if "-m" in sys.argv else "default"
 print("USED", used, sys.argv[sys.argv.index("--title") + 1], flush=True)
 order, files = sys.argv[-1], pathlib.Path({answers!r})
-if (files / "llm-error").exists():
+title = sys.argv[sys.argv.index("--title") + 1]
+bad = files / "llm-error"
+if bad.exists() and any(card in title for card in bad.read_text().split()):
+    pathlib.Path("src/limits.py").write_text("partial")
     print("! retrying (attempt 5): generation failed: invalid_logits", flush=True)
+    time.sleep(60)
+if (files / "interrupt").exists():
+    pathlib.Path("src/limits.py").write_text("partial")
+    timeout = pathlib.Path(f"/proc/{{os.getppid()}}/stat").read_text()
+    os.kill(int(timeout.rsplit(")", 1)[1].split()[1]), signal.SIGTERM)  # the script
     time.sleep(60)
 kind = "red" if "RED" in order else "green"
 again = "retry" in sys.argv[sys.argv.index("--file") + 1]
@@ -245,6 +271,15 @@ for path in source.rglob("*"):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(path.read_bytes())
 """
+
+
+def add_second_card(repo: Path) -> None:
+    path = repo / SPEC / "model/backlog.yaml"
+    first = path.read_text(encoding="utf-8")
+    block = first[first.index("  - id:") : first.index("  # ---- last")]
+    second = block.replace("T-5001", "T-5002").replace("test_limits", "test_more")
+    path.write_text(first.replace("  # ---- last", second + "  # ---- last"), encoding="utf-8")
+    tool.render(tool.Backlog(repo), check=False)
 
 
 def run_auto(
@@ -316,22 +351,68 @@ def test_auto_script_undoes_a_failed_card_and_stops(repo: Path, tmp_path: Path) 
     assert list((tmp_path / "logs").rglob("T-5001-green-failed.patch"))
 
 
-def test_auto_script_stops_when_the_llm_server_fails(repo: Path, tmp_path: Path) -> None:
-    output = run_auto(repo, tmp_path, {"llm-error": ""}, code=3)
+def test_auto_script_postpones_a_card_with_llm_errors(repo: Path, tmp_path: Path) -> None:
+    add_second_card(repo)
+    answers = {
+        "llm-error": "T-5001",
+        "red-1/tests/test_more.py": TEST,
+        f"red-1/{SPEC}/drafts/T-5002.md": DRAFT,
+        "green-1/src/limits.py": SOLUTION,
+    }
+    output = run_auto(repo, tmp_path, answers)
     assert output.count("== T-5001-red") == 2
-    assert "LLM側のエラー" in output
+    assert "T-5001-red 後回し" in output
+    assert "T-5002 実装 合格=yes" in output
     assert "合格=no" not in output
+    assert list((tmp_path / "logs").rglob("T-5001-red-llm-error.patch"))
+
+
+def test_auto_script_stops_when_two_cards_in_a_row_hit_llm_errors(
+    repo: Path, tmp_path: Path
+) -> None:
+    add_second_card(repo)
+    output = run_auto(repo, tmp_path, {"llm-error": "T-5001 T-5002"}, code=3)
+    assert output.count("== T-5001-red") == output.count("== T-5002-red") == 2
+    assert "一括実行を止めました" in output
+
+
+def test_auto_script_skips_named_cards(repo: Path, tmp_path: Path) -> None:
+    add_second_card(repo)
+    output = run_auto(repo, tmp_path, {}, QWEN4_SKIP="T-5001")
+    assert "== T-5001" not in output
+    assert "== T-5002-red" in output
+
+
+def test_auto_script_refuses_an_unknown_card_to_skip(repo: Path, tmp_path: Path) -> None:
+    assert "T-9999" in run_auto(repo, tmp_path, {}, code=1, QWEN4_SKIP="T-9999")
+
+
+def test_reviewed_marks_only_finished_cards(repo: Path) -> None:
+    path = repo / SPEC / "model/backlog.yaml"
+    before = path.read_text(encoding="utf-8")
+    arguments = ["--repo-root", str(repo), "reviewed", "T-5001"]
+    author(repo)
+    assert call(repo, "accept", "T-5001") == 0
+    ready = path.read_text(encoding="utf-8")
+    assert tool.main(arguments) == 2
+    assert path.read_text(encoding="utf-8") == ready != before
+    path.write_text(ready.replace("state: ready", "state: done"), encoding="utf-8")
+    assert tool.main(arguments) == 0
+    assert tool.main(arguments) == 0
+    assert path.read_text(encoding="utf-8").count("reviewed: true") == 1
+    assert tool.status(tool.Backlog(repo).task("T-5001")) == "VERIFIED"
+
+
+def test_auto_script_undoes_partial_changes_when_interrupted(repo: Path, tmp_path: Path) -> None:
+    output = run_auto(repo, tmp_path, {"interrupt": ""}, code=130)
+    assert "中断しました" in output
+    assert list((tmp_path / "logs").rglob("interrupted.patch"))
 
 
 def test_auto_script_uses_one_model_per_step_and_writes_tests_first(
     repo: Path, tmp_path: Path
 ) -> None:
-    path = repo / SPEC / "model/backlog.yaml"
-    first = path.read_text(encoding="utf-8")
-    block = first[first.index("  - id:") : first.index("  # ---- last")]
-    second = block.replace("T-5001", "T-5002").replace("test_limits", "test_more")
-    path.write_text(first.replace("  # ---- last", second + "  # ---- last"), encoding="utf-8")
-    tool.render(tool.Backlog(repo), check=False)
+    add_second_card(repo)
     answers = {
         "red-1/tests/test_limits.py": TEST,
         f"red-1/{SPEC}/drafts/T-5001.md": DRAFT,
