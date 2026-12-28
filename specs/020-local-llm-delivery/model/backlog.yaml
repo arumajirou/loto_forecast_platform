@@ -2028,7 +2028,7 @@ tasks:
   # ---------------------------------------------------------------- 497
   - id: T-5171
     issue: 497
-    state: ready
+    state: done
     title: Continuity checks between draws
     test: tests/test_draw_continuity.py
     goal: Gaps, order mismatch, future dates and duplicate dates fail; unusual weekdays warn.

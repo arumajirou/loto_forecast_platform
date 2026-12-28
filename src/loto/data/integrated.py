@@ -4,7 +4,7 @@ import json
 import shutil
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -35,7 +35,11 @@ def _append_event(path: Path, event: Mapping[str, Any]) -> None:
         stream.write(json.dumps(dict(event), ensure_ascii=False, default=str) + "\n")
 
 
-def _quality_report(frame: pd.DataFrame, spec: LotterySpec) -> dict[str, Any]:
+def _quality_report(
+    frame: pd.DataFrame,
+    spec: LotterySpec,
+    exceptions: Sequence[Mapping[str, object]] | None = None,
+) -> dict[str, Any]:
     issues: list[str] = []
     if frame.empty:
         issues.append("empty_frame")
@@ -92,6 +96,69 @@ def _quality_report(frame: pd.DataFrame, spec: LotterySpec) -> dict[str, Any]:
         unordered_rows = int((ordered.diff(axis=1).iloc[:, 1:] <= 0).any(axis=1).sum())
         if unordered_rows:
             issues.append(f"unordered_or_duplicate_main_numbers:{unordered_rows}")
+    exempt_nos: set[int] = set()
+    for exc in exceptions or []:
+        reason = exc.get("reason")
+        if not isinstance(reason, str) or not reason:
+            raise ValueError(f"exception entry missing non-empty reason: {exc}")
+        dn = exc.get("draw_no")
+        if isinstance(dn, int):
+            exempt_nos.add(dn)
+    missing_draw_nos: list[int] = []
+    order_mismatch_draw_nos: list[int] = []
+    future_date_draw_nos: list[int] = []
+    duplicate_date_draw_nos: list[int] = []
+    weekday_mismatch_draw_nos: list[int] = []
+    if not frame.empty and "draw_no" in frame and "draw_date" in frame:
+        nos = pd.to_numeric(frame["draw_no"], errors="coerce")
+        dates = pd.to_datetime(frame["draw_date"], errors="coerce")
+        valid_mask = nos.notna() & dates.notna()
+        valid_nos = nos[valid_mask].astype(int)
+        valid_dates = dates[valid_mask]
+        if len(valid_nos) > 0:
+            all_nos = set(valid_nos.tolist())
+            missing_draw_nos = sorted(
+                (set(range(min(all_nos), max(all_nos) + 1)) - all_nos) - exempt_nos
+            )
+            sorted_df = (
+                pd.DataFrame({"draw_no": valid_nos, "draw_date": valid_dates})
+                .sort_values("draw_no")
+                .reset_index(drop=True)
+            )
+            mismatch_set: set[int] = set()
+            for i in range(len(sorted_df) - 1):
+                if sorted_df.iloc[i + 1]["draw_date"] < sorted_df.iloc[i]["draw_date"]:
+                    mismatch_set.add(int(sorted_df.iloc[i]["draw_no"]))
+                    mismatch_set.add(int(sorted_df.iloc[i + 1]["draw_no"]))
+            order_mismatch_draw_nos = sorted(mismatch_set - exempt_nos)
+            today = pd.Timestamp.now(tz="UTC").normalize().tz_localize(None)
+            future_set: set[int] = set()
+            for i in range(len(sorted_df)):
+                if sorted_df.iloc[i]["draw_date"] > today:
+                    future_set.add(int(sorted_df.iloc[i]["draw_no"]))
+            future_date_draw_nos = sorted(future_set - exempt_nos)
+            date_counts = valid_dates.value_counts()
+            dup_dates = set(date_counts[date_counts > 1].index)
+            dup_set: set[int] = set()
+            for i in range(len(valid_dates)):
+                if valid_dates.iloc[i] in dup_dates:
+                    dup_set.add(int(valid_nos.iloc[i]))
+            duplicate_date_draw_nos = sorted(dup_set - exempt_nos)
+            if spec.draw_weekdays:
+                wd_set = set(spec.draw_weekdays)
+                wd_mismatch: set[int] = set()
+                for i in range(len(valid_dates)):
+                    if valid_dates.iloc[i].dayofweek not in wd_set:
+                        wd_mismatch.add(int(valid_nos.iloc[i]))
+                weekday_mismatch_draw_nos = sorted(wd_mismatch - exempt_nos)
+    if missing_draw_nos:
+        issues.append(f"missing_draw_nos:{missing_draw_nos}")
+    if order_mismatch_draw_nos:
+        issues.append(f"order_mismatch_draw_nos:{order_mismatch_draw_nos}")
+    if future_date_draw_nos:
+        issues.append(f"future_date_draw_nos:{future_date_draw_nos}")
+    if duplicate_date_draw_nos:
+        issues.append(f"duplicate_date_draw_nos:{duplicate_date_draw_nos}")
     return {
         "status": "PASS" if not issues else "FAIL",
         "rows": int(len(frame)),
@@ -103,6 +170,11 @@ def _quality_report(frame: pd.DataFrame, spec: LotterySpec) -> dict[str, Any]:
         "non_integer_numbers": non_integer_numbers,
         "range_violations": range_violations,
         "unordered_rows": unordered_rows,
+        "missing_draw_nos": missing_draw_nos,
+        "order_mismatch_draw_nos": order_mismatch_draw_nos,
+        "future_date_draw_nos": future_date_draw_nos,
+        "duplicate_date_draw_nos": duplicate_date_draw_nos,
+        "weekday_mismatch_draw_nos": weekday_mismatch_draw_nos,
         "issues": issues,
     }
 
