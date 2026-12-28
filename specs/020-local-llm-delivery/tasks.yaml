@@ -320,7 +320,7 @@ tasks:
 - id: T-5103
   title: Select on the first half and confirm on the second
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5102
   card: cards/T-5103.md

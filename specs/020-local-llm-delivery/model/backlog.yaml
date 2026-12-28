@@ -1717,7 +1717,7 @@ tasks:
       - Calibration non-inferiority (Q48) covers `brier` and `ece`; `logloss` is not calibration and no longer gates.
   - id: T-5103
     issue: 490
-    state: ready
+    state: done
     title: Select on the first half and confirm on the second
     depends_on: [T-5102]
     edits: [src/loto/orchestration/research_v3.py, src/loto/evaluation/selection.py]

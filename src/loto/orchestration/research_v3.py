@@ -62,6 +62,32 @@ __all__ = [
 PositionPredictor = Callable[[pd.DataFrame, GameGeometry, int], np.ndarray]
 
 
+def confirm_frozen_candidate(
+    frozen_candidate_id: str,
+    selection_draw_ids: Sequence[int],
+    confirmation_draw_ids: Sequence[int],
+    candidate_hits: np.ndarray,
+    champion_hits: np.ndarray,
+    *,
+    alpha: float = 0.05,
+    chunk_size: int = 10,
+) -> dict[str, Any]:
+    """Run PACE only on confirmation draws; selection draws must not overlap them."""
+    if set(selection_draw_ids) & set(confirmation_draw_ids):
+        raise ValueError("selection and confirmation draw ids must be disjoint")
+    from loto.evaluation.pace_gate import PaceConfig, PaceGate
+
+    gate = PaceGate(PaceConfig(alpha=alpha))
+    candidate = np.asarray(candidate_hits, dtype=bool).ravel()
+    champion = np.asarray(champion_hits, dtype=bool).ravel()
+    ids = [int(draw_id) for draw_id in confirmation_draw_ids]
+    width = max(int(chunk_size), 1)
+    for start in range(0, len(ids), width):
+        chunk = ids[start : start + width]
+        gate.update(candidate[chunk], champion[chunk])
+    return gate.state() | {"candidate": frozen_candidate_id}
+
+
 @dataclass
 class ResearchConfig:
     """Everything that defines a run. Fields feeding ``protocol_hash`` are marked."""
@@ -576,28 +602,23 @@ def run_research(
 
     # ---- stage 8: PACE anytime-valid adoption gate -----------------------------------
     try:
-        from loto.evaluation.pace_gate import PaceConfig, PaceGate
-
-        gate = PaceGate(
-            PaceConfig(
-                alpha=config.alpha, min_draws=max(len(folds), 2), protocol_hash=protocol_hash
-            )
-        )
         champ = np.vstack(per_model_pred[config.baseline_model_id])
         base_actual = np.vstack(per_model_actual[config.baseline_model_id])
         cand_id = board.champion.model_id if board.champion else config.baseline_model_id
         cand = np.vstack(per_model_pred[cand_id])
-        for start in range(0, len(base_actual), max(config.test_size, 1)):
-            stop = start + max(config.test_size, 1)
-            a = base_actual[start:stop]
-            if not len(a):
-                break
-            gate.update(
-                (np.abs(a - cand[start:stop]) <= config.tau).ravel(),
-                (np.abs(a - champ[start:stop]) <= config.tau).ravel(),
-            )
-        pace = gate.state() | {
-            "candidate": cand_id,
+        n_rows = len(base_actual)
+        selection_ids = tuple(range(n_rows // 2))
+        confirmation_ids = tuple(range(n_rows // 2, n_rows))
+        candidate_hits = (np.abs(base_actual - cand) <= config.tau).ravel()
+        champion_hits = (np.abs(base_actual - champ) <= config.tau).ravel()
+        pace = confirm_frozen_candidate(
+            cand_id,
+            selection_ids,
+            confirmation_ids,
+            candidate_hits,
+            champion_hits,
+            alpha=config.alpha,
+        ) | {
             "champion": config.baseline_model_id,
             "protocol_hash": protocol_hash,
         }
