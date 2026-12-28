@@ -238,7 +238,7 @@ def _candidate_position_metrics(frame: pd.DataFrame) -> pd.DataFrame:
         )
         actual = aggregate["actual"].to_numpy(dtype=float)
         prediction = aggregate["prediction"].to_numpy(dtype=float)
-        rounded = np.clip(np.rint(prediction), 1, 31)
+        rounded = np.clip(to_integer_forecast(prediction), 1, 31)
         absolute = np.abs(rounded - actual)
         hits = int(np.sum(absolute <= 1.0))
         count = int(len(aggregate))
@@ -526,7 +526,7 @@ def _calibrate_candidates(
         group["calibration_enabled"] = enable
         output_parts.append(group)
         prediction_std = float(np.std(group["crossfit_prediction"]))
-        rounded_unique = int(pd.Series(np.rint(group["crossfit_prediction"])).nunique())
+        rounded_unique = int(pd.Series(to_integer_forecast(group["crossfit_prediction"])).nunique())
         unique_ratio = rounded_unique / len(group) if len(group) else 0.0
         rows.append(
             {
@@ -604,7 +604,7 @@ def _choose_position_ensemble(
         prediction = matrix[candidate].to_numpy(dtype=float)
         metrics = _score_vector(actual, prediction)
         prediction_std = float(np.std(prediction))
-        unique_ratio = pd.Series(np.rint(prediction)).nunique() / len(prediction)
+        unique_ratio = pd.Series(to_integer_forecast(prediction)).nunique() / len(prediction)
         collapsed = bool(
             prediction_std < settings.collapse_std_threshold
             and unique_ratio < settings.collapse_unique_ratio_threshold

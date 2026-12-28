@@ -93,7 +93,7 @@ tasks:
 - id: T-5009
   title: Finish half-up rounding in the auto campaign candidate selection
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5008
   card: cards/T-5009.md

@@ -279,7 +279,7 @@ tasks:
 
   - id: T-5009
     issue: 480
-    state: ready
+    state: done
     title: Finish half-up rounding in the auto campaign candidate selection
     depends_on: [T-5008]
     edits: [src/loto/auto_campaign/accuracy.py]
