@@ -12,7 +12,7 @@
 | 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 0 | 0 | 0 | 4 |
 | 2 | #495 | P0 | 番号の組のモデルを ±1 最適な選び方に変更 | #480 | 0 | 0 | 0 | 3 |
 | 2 | #496 | P0 | 複数ゲームの PostgreSQL 保存を修正 | なし | 0 | 2 | 1 | 0 |
-| 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 0 | 1 | 0 | 4 |
+| 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 1 | 0 | 0 | 4 |
 | 3 | #483 | P0 | 分位点を確率分布と番号の選択へ接続 | #480, #481 | 0 | 3 | 1 | 0 |
 | 3 | #497 | P1 | 抽せん回の欠けと日付の検査 | なし | 0 | 4 | 0 | 0 |
 | 3 | #503 | P1 | 再取得と訂正の記録 | なし | 0 | 3 | 1 | 0 |
@@ -95,7 +95,7 @@
 - [x] [T-5101](cards/T-5101.md) `done` Rank research models by Hit@±1 loss (after T-5002, T-5004, T-5094)
 - [x] [T-5102](cards/T-5102.md) `done` One promotion rule (after T-5101)
 - [x] [T-5103](cards/T-5103.md) `done` Select on the first half and confirm on the second (after T-5102)
-- [ ] [T-5104](cards/T-5104.md) `needs_red` Finite-sample p-values and degenerate differences
+- [ ] [T-5104](cards/T-5104.md) `ready` Finite-sample p-values and degenerate differences
 
 ## #483 分位点を確率分布と番号の選択へ接続
 
