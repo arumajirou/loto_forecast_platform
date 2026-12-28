@@ -2824,7 +2824,7 @@ tasks:
   # ---------------------------------------------------------------- 498
   - id: T-5181
     issue: 498
-    state: ready
+    state: done
     title: Exact ticket count and full-cover designs
     edits: [src/loto/combinatorics/designs.py]
     test: tests/test_reference_designs.py

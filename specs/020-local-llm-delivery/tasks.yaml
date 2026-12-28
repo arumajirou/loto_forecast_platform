@@ -519,7 +519,7 @@ tasks:
 - id: T-5181
   title: Exact ticket count and full-cover designs
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on: []
   card: cards/T-5181.md
 - id: T-5182
