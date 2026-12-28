@@ -133,14 +133,12 @@ tasks:
         safetensors rule.
   - id: T-5245
     issue: 504
-    state: needs_red
+    state: ready
     title: Give the runners a stored weight ledger
     depends_on: [T-5244]
     creates: [src/loto/models/weight_ledger.py]
     edits: [src/loto/models/providers/granite_ttm.py, src/loto/models/providers/tirex.py]
-    read: ["src/loto/models/weight_manifest.py", "src/loto/models/providers/granite_ttm.py", "src/loto/models/providers/tirex.py"]
     test: tests/provider_sandbox/test_weight_ledger.py
-    regression: [tests/provider_sandbox/test_weight_manifest.py]
     goal: The provider puts the stored ledger entry in `request["manifest"]`; without an entry it stops before the subprocess.
     cases:
       - "`load_ledger(path, repo_id)` returns the entry with `model_id`, `revision` and `files`; an unknown repo id raises KeyError."
@@ -151,6 +149,55 @@ tasks:
       Default ledger path `configs/weights/ledger.json`; a missing file means no entries. Do not invent hashes
       and do not download anything. The real hashes are recorded later by the owner, as in T-0606. Tests
       replace `subprocess.run` and `validate_environment`, and pass their own ledger file.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/models/providers/base.py::FoundationProviderError", "src/loto/models/providers/base.py::FoundationProvider.__init__", "src/loto/models/providers/granite_ttm.py::GraniteTTMProvider._run_provider", "src/loto/models/providers/tirex.py::TiRexProvider._run_provider", "src/loto/models/providers/subprocess/contract.py::validate_provider_request", "src/loto/models/weight_manifest.py::verify_weights"]
+    regression: ["tests/test_granite_ttm_runtime_probe.py", "tests/runtime_validation/test_runtime_validation_contracts.py"]
+    body: |
+      # Interface (do not change)
+
+      New file `src/loto/models/weight_ledger.py`:
+
+      ```python
+      DEFAULT_LEDGER_PATH: Path  # ROOT / "configs" / "weights" / "ledger.json"
+
+      def load_ledger(path: Path, repo_id: str) -> dict[str, Any]: ...
+      ```
+
+      `load_ledger` reads a JSON object mapping repo id -> entry. An entry is an object with the
+      keys `model_id` (non-empty str), `revision` (40-character lowercase hexadecimal commit id)
+      and `files` (mapping file name -> sha256 hex), the shape `verify_weights` consumes. The
+      entry is returned as a plain dict, unchanged. A missing ledger file means an empty ledger.
+      An unknown repo id — including any repo when the file is missing — raises `KeyError`.
+
+      `GraniteTTMProvider.__init__` and `TiRexProvider.__init__` gain the keyword-only parameter
+      `ledger_path: Path | None = None`; when `None` the providers use `DEFAULT_LEDGER_PATH`.
+
+      # Change
+      1. `weight_ledger.load_ledger`: create the new module as above.
+      2. `granite_ttm.GraniteTTMProvider._run_provider`: load the entry via
+         `load_ledger(self.ledger_path or DEFAULT_LEDGER_PATH, self.repo_id)`. No entry (the repo
+         id is unknown) -> raise `FoundationProviderError("MODEL_WEIGHTS_UNVERIFIED", ...)` before
+         writing the request file and before `subprocess.run` is called. With an entry: set
+         `request["manifest"] = entry` and `request["revision"] = entry["revision"]` (Granite
+         sends no revision today).
+      3. `tirex.TiRexProvider._run_provider`: same, except that an entry whose `revision` is not
+         `TiRexProvider.revision` counts as no entry (unverified stop, no subprocess). With a
+         matching entry: `request["manifest"] = entry`; `request["revision"]` is the entry
+         revision, which equals the class revision.
+
+      # Rules
+      - With no usable entry, both providers raise `FoundationProviderError` with status
+        `MODEL_WEIGHTS_UNVERIFIED` and never call `subprocess.run`.
+      - `manifest` in the request is the entry dict unchanged (`model_id`, `revision`, `files`).
+      - Do not change other request keys, `validate_provider_request`, the order of the checks,
+        post-subprocess error handling, or any other provider.
+      - Do not invent hashes and do not download anything; the real hashes are recorded later by
+        the owner. A missing ledger file is not an error beyond the unverified stop.
+
+      # Assumptions
+      - The ledger JSON is one object mapping repo id -> entry (smallest reading of the card).
+      - `ledger_path` is a keyword-only constructor parameter on both providers; the tests pass
+        their own ledger file and replace `subprocess.run` and `validate_environment`.
   - id: T-5045
     issue: 484
     state: needs_red

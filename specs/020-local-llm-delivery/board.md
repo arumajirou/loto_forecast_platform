@@ -16,7 +16,7 @@
 | 3 | #483 | P0 | 分位点を確率分布と番号の選択へ接続 | #480, #481 | 0 | 1 | 1 | 3 |
 | 3 | #497 | P1 | 抽せん回の欠けと日付の検査 | なし | 0 | 1 | 0 | 3 |
 | 3 | #503 | P1 | 再取得と訂正の記録 | なし | 0 | 1 | 1 | 3 |
-| 3 | #504 | P1 | 重みの照合と専用環境の検査 | なし | 0 | 1 | 1 | 3 |
+| 3 | #504 | P1 | 重みの照合と専用環境の検査 | なし | 1 | 0 | 1 | 3 |
 | 3 | #500 | P1 | 規則を仕込んだ合成データで検出力を測定 | #480 | 0 | 1 | 0 | 2 |
 | 4 | #491 | P1 | 配当倍率の基準を修正 | なし | 0 | 1 | 0 | 2 |
 | 4 | #492 | P1 | 抽せんの偏りの検定 | なし | 0 | 2 | 0 | 3 |
@@ -134,7 +134,7 @@
 ## #504 重みの照合と専用環境の検査
 
 - [x] [T-5244](cards/T-5244.md) `done` Let a correct snapshot pass the weight check (after T-5241, T-5242)
-- [ ] [T-5245](cards/T-5245.md) `needs_red` Give the runners a stored weight ledger (after T-5244)
+- [ ] [T-5245](cards/T-5245.md) `ready` Give the runners a stored weight ledger (after T-5244)
 - [x] [T-5241](cards/T-5241.md) `done` Verify weights before loading
 - [x] [T-5242](cards/T-5242.md) `done` Call the weight check from the runners (after T-5241)
 - [ ] [T-5243](cards/T-5243.md) `needs_owner` Audit and update the isolated environments (after T-5242, T-5244, T-5245)
