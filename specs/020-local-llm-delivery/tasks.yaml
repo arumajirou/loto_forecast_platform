@@ -431,7 +431,7 @@ tasks:
 - id: T-5242
   title: Call the weight check from the runners
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5241
   card: cards/T-5242.md

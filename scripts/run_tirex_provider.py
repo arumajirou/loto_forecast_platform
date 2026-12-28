@@ -67,6 +67,8 @@ def _snapshot(
 def run_provider(request: dict[str, Any]) -> dict[str, Any]:
     from tirex2 import TimeseriesType, load_model
 
+    from loto.models.weight_manifest import verify_weights
+
     repo_id = str(request.get("repo_id", REPO_ID))
     revision = str(request.get("revision") or REVISION)
     snapshot_path = _snapshot(
@@ -75,6 +77,7 @@ def run_provider(request: dict[str, Any]) -> dict[str, Any]:
         bool(request.get("local_files_only", True)),
         request.get("snapshot_path"),
     )
+    verify_weights(snapshot_path, request.get("manifest", {}))
     config_path = snapshot_path / "model-config.yaml"
     weights = (
         sorted(snapshot_path.glob("*.ckpt"))
