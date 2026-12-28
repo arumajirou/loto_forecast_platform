@@ -42,7 +42,7 @@ if sys.argv[3] == 'wait':
 def live(pid: int) -> bool:
     try:
         state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):  # gone before the open, or before the read
         return False
     return state not in {"Z", "X"}
 
