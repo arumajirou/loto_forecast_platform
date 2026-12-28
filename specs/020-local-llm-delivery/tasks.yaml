@@ -614,7 +614,7 @@ tasks:
 - id: T-5212
   title: Penalised training with nested time splits
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5211
   - T-5202

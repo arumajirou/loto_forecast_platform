@@ -3091,7 +3091,7 @@ tasks:
       - Column order follows `geometry.values` (`value_min`..`value_max`).
   - id: T-5212
     issue: 501
-    state: ready
+    state: done
     title: Penalised training with nested time splits
     depends_on: [T-5211, T-5202, T-5103]
     edits: [src/loto/probabilistic/models/fair_prior_categorical.py]
