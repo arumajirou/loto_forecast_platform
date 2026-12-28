@@ -122,7 +122,7 @@ tasks:
 - id: T-5251
   title: Theory-aware threshold in sktime monitoring
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5003
   card: cards/T-5251.md

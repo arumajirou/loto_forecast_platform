@@ -11,6 +11,7 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from loto.evaluation.theory_guard import TheoryAwareThreshold, ThresholdSemantics
 from loto.sktime_campaign.benchmark import (
     FORMAL_BASELINES,
     FORMAL_MODELS,
@@ -442,19 +443,60 @@ class DriftPolicy(BaseModel):
         return self
 
 
+class DriftPolicyV2(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    game: str = Field(min_length=1)
+    tau: int = Field(default=1, ge=0)
+    hit_at_1_target: float = Field(default=0.0, ge=-1.0, le=1.0)
+    warning_hit_drop: float = Field(default=0.05, ge=0.0, le=1.0)
+    critical_hit_drop: float = Field(default=0.10, ge=0.0, le=1.0)
+    warning_mae_increase: float = Field(default=0.50, ge=0.0)
+    critical_mae_increase: float = Field(default=1.00, ge=0.0)
+
+    @model_validator(mode="after")
+    def validate_thresholds(self) -> DriftPolicyV2:
+        if self.critical_hit_drop < self.warning_hit_drop:
+            raise ValueError("critical_hit_drop must be >= warning_hit_drop")
+        if self.critical_mae_increase < self.warning_mae_increase:
+            raise ValueError("critical_mae_increase must be >= warning_mae_increase")
+        self._theory_threshold()
+        return self
+
+    def _theory_threshold(self) -> TheoryAwareThreshold:
+        return TheoryAwareThreshold(
+            game=self.game,
+            tau=self.tau,
+            semantics=ThresholdSemantics.EXCESS_VS_IID_NULL,
+            target=self.hit_at_1_target,
+        )
+
+    @property
+    def null_ceiling(self) -> float:
+        return float(self._theory_threshold().assessment()["iid_null_ceiling"])
+
+    @property
+    def implied_hit_at_1_target(self) -> float:
+        return float(self._theory_threshold().assessment()["implied_absolute_target"])
+
+
 class ProspectiveMonitoringRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal["1.0"] = "1.0"
+    schema_version: Literal["1.0", "2.0"] = "1.0"
     operation: Literal["prospective_monitor"] = "prospective_monitor"
     run_id: str = Field(pattern=r"^[A-Za-z0-9._-]+$", min_length=1)
     prediction_lock: dict[str, Any]
     actuals: ProspectiveActuals
     holdout_reference_metrics: dict[str, Any]
-    policy: DriftPolicy = Field(default_factory=DriftPolicy)
+    policy: DriftPolicy | DriftPolicyV2 = Field(default_factory=DriftPolicy)
 
     @model_validator(mode="after")
     def validate_monitoring(self) -> ProspectiveMonitoringRequest:
+        if self.schema_version == "2.0" and not isinstance(self.policy, DriftPolicyV2):
+            raise ValueError(
+                "schema_version 2.0 requires DriftPolicyV2; v1 policy is rejected for new runs"
+            )
         verify_prospective_lock(self.prediction_lock)
         sealed = _parse_utc(
             str(self.prediction_lock["sealed_at_utc"]),
@@ -575,58 +617,81 @@ def monitor_prospective(
         reference_mae = float(reference["mae"]["mean"])
         hit_drop = reference_hit - current_hit
         mae_increase = current_mae - reference_mae
-        if (
-            current_hit < request.policy.hit_at_1_target
-            or hit_drop >= request.policy.critical_hit_drop
-            or mae_increase >= request.policy.critical_mae_increase
-        ):
-            level = "CRITICAL"
-        elif (
-            hit_drop >= request.policy.warning_hit_drop
-            or mae_increase >= request.policy.warning_mae_increase
-        ):
-            level = "WARNING"
-        if current_hit < request.policy.hit_at_1_target:
-            alerts.append(
-                {
-                    "code": "HIT_AT_1_BELOW_TARGET",
-                    "severity": "CRITICAL",
-                    "value": current_hit,
-                    "target": request.policy.hit_at_1_target,
-                }
+        suspicious_above_ceiling = False
+        if isinstance(request.policy, DriftPolicyV2):
+            ceiling = request.policy.null_ceiling
+            if current_hit > ceiling:
+                suspicious_above_ceiling = True
+                level = "SUSPICIOUS_ABOVE_CEILING"
+                alerts.append(
+                    {
+                        "code": "SUSPICIOUS_ABOVE_CEILING",
+                        "severity": "CRITICAL",
+                        "value": current_hit,
+                        "ceiling": ceiling,
+                    }
+                )
+        if not suspicious_above_ceiling:
+            target = (
+                request.policy.implied_hit_at_1_target
+                if isinstance(request.policy, DriftPolicyV2)
+                else request.policy.hit_at_1_target
             )
-        if hit_drop >= request.policy.warning_hit_drop:
-            alerts.append(
-                {
-                    "code": "HIT_AT_1_DROP",
-                    "severity": (
-                        "CRITICAL" if hit_drop >= request.policy.critical_hit_drop else "WARNING"
-                    ),
-                    "value": hit_drop,
-                }
-            )
-        if mae_increase >= request.policy.warning_mae_increase:
-            alerts.append(
-                {
-                    "code": "MAE_INCREASE",
-                    "severity": (
-                        "CRITICAL"
-                        if mae_increase >= request.policy.critical_mae_increase
-                        else "WARNING"
-                    ),
-                    "value": mae_increase,
-                }
-            )
+            if (
+                current_hit < target
+                or hit_drop >= request.policy.critical_hit_drop
+                or mae_increase >= request.policy.critical_mae_increase
+            ):
+                level = "CRITICAL"
+            elif (
+                hit_drop >= request.policy.warning_hit_drop
+                or mae_increase >= request.policy.warning_mae_increase
+            ):
+                level = "WARNING"
+            if current_hit < target:
+                alerts.append(
+                    {
+                        "code": "HIT_AT_1_BELOW_TARGET",
+                        "severity": "CRITICAL",
+                        "value": current_hit,
+                        "target": target,
+                    }
+                )
+            if hit_drop >= request.policy.warning_hit_drop:
+                alerts.append(
+                    {
+                        "code": "HIT_AT_1_DROP",
+                        "severity": (
+                            "CRITICAL"
+                            if hit_drop >= request.policy.critical_hit_drop
+                            else "WARNING"
+                        ),
+                        "value": hit_drop,
+                    }
+                )
+            if mae_increase >= request.policy.warning_mae_increase:
+                alerts.append(
+                    {
+                        "code": "MAE_INCREASE",
+                        "severity": (
+                            "CRITICAL"
+                            if mae_increase >= request.policy.critical_mae_increase
+                            else "WARNING"
+                        ),
+                        "value": mae_increase,
+                    }
+                )
 
     recommendation = {
         "STABLE": "CONTINUE_SHADOW",
         "WARNING": "CONTINUE_SHADOW_REVIEW_REQUIRED",
         "CRITICAL": "BLOCK_PROMOTION_RETRAIN_REVIEW_REQUIRED",
+        "SUSPICIOUS_ABOVE_CEILING": "LEAK_CHECK_REQUIRED",
     }[level]
     all_pass = bool(rows) and all(row.get("status") == "PASS" for row in rows)
     status = "PASS" if all_pass else "PARTIAL"
     return {
-        "schema_version": "1.0",
+        "schema_version": request.schema_version,
         "status": status,
         "stage": "prospective_monitoring",
         "shadow_candidate_id": shadow_id,
