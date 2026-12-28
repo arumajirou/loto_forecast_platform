@@ -302,13 +302,11 @@ tasks:
       - "ties by model id" means the smallest model id wins.
   - id: T-5107
     issue: 490
-    state: needs_red
+    state: ready
     title: Put the ranking loss in the protocol hash
     depends_on: [T-5101, T-5105]
     edits: [src/loto/orchestration/research_v3.py, src/loto/evaluation/protocol.py]
-    read: ["src/loto/evaluation/protocol.py::HASHED_FIELDS", "src/loto/evaluation/protocol.py::ProtocolSpec", "src/loto/orchestration/research_v3.py::ResearchConfig", "src/loto/orchestration/research_v3.py:377-402", "src/loto/orchestration/research_v3.py:488-498"]
     test: tests/test_protocol_loss_name.py
-    regression: [tests/test_research_v3.py, tests/test_protocol_hash.py, tests/test_research_v3_hit_loss.py, tests/evaluation/test_campaign_half_up_legalise.py]
     goal: "`ProtocolSpec` has `loss_name`, and `run_research` records the loss it really ranks by."
     cases:
       - "`ProtocolSpec` has `loss_name`; changing only this value changes `hash` (today the field does not exist)."
@@ -318,6 +316,22 @@ tasks:
       Case 3 must call `run_research` with two predictors; the T-5101 test builds the results by hand, so
       going back to MAE inside `run_research` is not noticed. Give `loss_name` a default (empty text) so that
       other callers of `ProtocolSpec` keep working. Do not rewrite old artifacts.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/evaluation/protocol.py", "src/loto/orchestration/research_v3.py::run_research", "src/loto/orchestration/research_v3.py:99-137"]
+    regression: ["tests/test_research_v3.py", "tests/test_protocol_hash.py", "tests/test_research_v3_confirmation_draws.py", "tests/test_research_v3_model_audit.py"]
+    body: |
+      # Change
+      1. `src/loto/evaluation/protocol.py`: add the field `loss_name: str = ""` to `ProtocolSpec` (after `hit_rounding`) and add `"loss_name"` to `HASHED_FIELDS`, so `canonical()` and `hash` include it.
+      2. `src/loto/orchestration/research_v3.py`: change the `ResearchConfig.objective_primary` default from `"position_mae"` to `"hit_pm1"`, and pass `loss_name="per_draw_hit_pm1_loss"` in the `ProtocolSpec(...)` construction inside `run_research` (the same string the `build_leaderboard` call already passes).
+
+      # Rules
+      - `loss_name` defaults to the empty text `""` so existing `ProtocolSpec` callers keep working; do not rewrite old artifacts.
+      - Do not change any other hashed field, any result key, or any other function. The leaderboard keys `point_estimate` and `metrics` keep their current meaning (`point_estimate` stays the mean per-draw loss `1 - mean Hit@±1`).
+      - The loss name is exactly `per_draw_hit_pm1_loss`; the primary objective is exactly `hit_pm1`.
+
+      # Assumptions
+      - Case 3 passes today: `run_research` already scores each draw with `1 - mean Hit@±1` (`hit_pm1_matrix`) and the leaderboard ranks by that loss; the test pins this against a regression to MAE inside `run_research`, per the card note.
+      - The issue's "change the `run_research` default" is read as changing the `ResearchConfig.objective_primary` default to `hit_pm1`; no existing test pins the old default.
   - id: T-5095
     issue: 489
     state: needs_red
