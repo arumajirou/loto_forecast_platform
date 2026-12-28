@@ -1,7 +1,8 @@
 # 016 LLM autosearch: requirements
 
 Issue: #485 (parent #479). Card: T-5051.
-Status: PROPOSED. Implementation starts only after the owner approves this file and `design.md`.
+Status: PROPOSED. Requirements and design approved by the owner on 2026-12-28; no code exists yet. Progress: cards T-5052 to
+T-5059 in `specs/020-local-llm-delivery/`, acceptance runs in `tasks.yaml`.
 
 ## Goal
 With the same budget, find good forecast settings earlier than random search or Optuna TPE, and never claim an

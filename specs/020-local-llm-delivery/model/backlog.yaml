@@ -3783,9 +3783,200 @@ tasks:
   # ---------------------------------------------------------------- 485
   - id: T-5051
     issue: 485
-    state: needs_owner
+    state: done
     owner: operator
     title: Write and approve spec 016
     depends_on: [T-5042, T-5043, T-5103]
     creates: [specs/016-llm-autosearch/requirements.md, specs/016-llm-autosearch/design.md]
-    goal: The owner approves requirements and design. Implementation cards are split after that.
+    goal: The owner approves requirements and design. Approved on 2026-12-28; the cards are T-5052 to T-5059.
+  - id: T-5052
+    issue: 485
+    state: needs_red
+    title: Search space and synthetic series
+    depends_on: [T-5051]
+    creates: [src/loto/autosearch/__init__.py, src/loto/autosearch/space.py, src/loto/autosearch/synthetic.py]
+    read: ["specs/016-llm-autosearch/design.md", "src/loto/evaluation/null_series.py"]
+    test: tests/autosearch/test_space.py
+    regression: [tests/evaluation/test_null_controls.py]
+    goal: "`space.validate(raw) -> Setting` checks one setting of search space v1 and normalises it; `synthetic` makes series without signal and with a known signal (spec 016 REQ-003, ACC-02)."
+    cases:
+      - "`validate({})` equals `DEFAULT`: version 1, feature_groups 'frequency', window 200, lags 1, estimator 'modal', regularisation 1.0, shrink_to_uniform 0.0, pmf_smoothing 1.0, ensemble_weight 0.0, decoder 'pm1'."
+      - "An unknown key, a wrong type (also `True` for `window`, and '200'), NaN, infinity, window 19 or 1001, lags 0 or 21, an unknown estimator and an unknown or repeated feature group each raise `SettingError` naming the key; no value is clamped."
+      - "`feature_groups` is a comma-separated string: 'lag,frequency' and 'frequency,lag' give the same setting and hash; the empty string is rejected."
+      - "Keys without effect return to their default: `regularisation` 5 with `modal`, `lags` 7 without the group 'lag', and `window` 50 with `modal` and ensemble_weight 0 all have the hash of `DEFAULT`. `window` 50 with `modal` and ensemble_weight 0.5 does not."
+      - "A `Setting` cannot be changed, and its SHA-256 is the same in a second Python process."
+      - "`repeat_series('numbers4', n_draws=5000, p=0.2, seed=1)` is legal, equals its second call, and repeats the previous digit in 0.28 of the cases within 0.02 at every position; p = 0 gives 0.10 within 0.02."
+      - "`no_signal_series(game, n_draws, seed)` is legal for all six games, equals its second call and differs for another seed."
+    notes: >-
+      Effect rules, for normalisation: feature_groups and regularisation count only for ridge and logistic; lags only for these
+      with the group 'lag'; ensemble_weight not for frequency; pmf_smoothing only for frequency or ensemble_weight above 0;
+      window and shrink_to_uniform not for modal with ensemble_weight 0. Use `null_series.uniform_random` for the draws.
+      `repeat_series` accepts only numbers3 and numbers4. Do not reuse `kpi_lab.proposer.ParameterSpec`: it clamps.
+      Test names for T-5052 that must exist: see `specs/016-llm-autosearch/trace.csv`.
+  - id: T-5053
+    issue: 485
+    state: needs_red
+    title: Forecast from one setting
+    depends_on: [T-5052]
+    creates: [src/loto/autosearch/forecast.py]
+    read: ["src/loto/autosearch/space.py", "src/loto/evaluation/theory_general.py::theoretical_bounds", "src/loto/evaluation/theory_general.py::position_pmf"]
+    test: tests/autosearch/test_forecast.py
+    goal: "`forecast(setting, series, game, targets) -> (points, pmf)` predicts each target row from the rows before it only; `pmf` has the shape (targets, positions, legal values) (spec 016 REQ-002)."
+    cases:
+      - "For all six games `DEFAULT` gives `theoretical_bounds(game).tau_prediction` for every target, and its pmf equals `position_pmf`."
+      - "For each estimator every pmf row is finite, not negative and sums to 1 within 1e-9, and a second call gives the same arrays."
+      - "For each estimator with all feature groups, replacing every row from target t on by other legal draws and later dates leaves the forecast of t unchanged."
+      - "shrink_to_uniform 1.0 gives `position_pmf` for every estimator."
+      - "On `repeat_series('numbers4', 1000, p=0.5, seed=1)` `ridge` and `logistic` with the group 'lag' put more than 0.35 on the previous digit, averaged over the last 200 targets."
+      - "Decoder 'mode' returns the most probable value; decoder 'pm1' the value with the most mass within 1. Ties go to the smaller MAE, then to the smaller value."
+      - "A target with fewer than 100 earlier rows raises ValueError. 400 targets of loto7 with `ridge` and all groups finish in 60 s."
+    notes: >-
+      One row per position and candidate value v; the outcome is 1 when v was drawn there. Features, each from earlier rows only:
+      frequency = share of v in the window; gap = draws since v; lag = one 0/1 column for each of the last `lags` draws that was v;
+      calendar = share of v among draws whose previous draw had the weekday of the last known draw (the next date is not known).
+      ridge fits the outcome minus the `position_pmf` probability in closed form and adds that probability back; logistic uses
+      scikit-learn with C = 1/regularisation and that probability as an extra column. Clip at 1e-9 and normalise. Scale features on the fit
+      rows only. Fit again only every 50 draws, on the last `window` rows before `t - t % 50`, so the result depends on t alone.
+      Then mix: `(1 - ensemble_weight) * estimator + ensemble_weight * frequency`, then shrink to `position_pmf`.
+      frequency counts add `pmf_smoothing * legal values * position_pmf`. Round masses to 12 decimals before comparing ties.
+      Test names for T-5053 that must exist: see `specs/016-llm-autosearch/trace.csv`.
+  - id: T-5054
+    issue: 485
+    state: needs_red
+    title: Fixed evaluator and noise-aware gate
+    depends_on: [T-5053]
+    creates: [src/loto/autosearch/evaluator.py, src/loto/autosearch/gate.py]
+    read: ["src/loto/autosearch/forecast.py", "src/loto/autosearch/space.py", "src/loto/evaluation/null_controls.py:43-115", "src/loto/evaluation/metrics_general.py::expected_calibration_error"]
+    test: tests/autosearch/test_evaluator_gate.py
+    regression: [tests/evaluation/test_null_controls.py]
+    goal: "`evaluate(setting, series, game, segment)` returns one Hit@±1 and one Brier score per draw and the ECE; `gate(candidate, champion, controls)` returns KEEP or REJECT and a reason (spec 016 REQ-001, 002, 008, 009)."
+    cases:
+      - "`segments(n, search=200, validation=200, confirmation=50)` gives three neighbouring ranges that end at n; fewer than 100 rows before Search raises ValueError."
+      - "`hit` has one value per draw, equal to a hand calculation on a small series; `DEFAULT` on 5,000 no-signal numbers4 draws hits within 0.02 of 0.30."
+      - "`evaluate` accepts only a `Setting`: a dict raises TypeError, and it has no parameter for metric, threshold or budget."
+      - "`check_no_future(forecaster, series, game, targets)` passes for `forecast` and raises `LeakError` for all six games when 1 % of a feature comes from the target row."
+      - "A mean paired gain of exactly one standard error is REJECT, a little more is KEEP. Differences without variance, all 0 or all 0.25, are REJECT with the reason DEGENERATE."
+      - "REJECT when the mean Brier score is above 1.02 times the champion's or the ECE is more than 0.02 above it."
+      - "REJECT when the control report has a tripped control. `controls` is a function and is not called when an earlier check already failed."
+      - "`evaluate` raises `TrialTimeout` when the `deadline` function returns True; it is asked at least once per 50 targets."
+      - "`forecaster_for(setting, game)` works in `run_controls` with `ControlConfig(holdout_size=0, eval_draws=200, min_train=100)` on a no-signal series."
+    notes: >-
+      Standard error = sd(ddof=1) / sqrt(draws) of the paired differences. The gate has no parameter for an LLM text or confidence.
+      `forecaster_for` calls `forecast` once on the longest history, with the history lengths as targets, and rejects histories
+      that are not a prefix of it. Brier: squared error summed over the legal values, mean over the positions.
+      Test names for T-5054 that must exist: see `specs/016-llm-autosearch/trace.csv`.
+  - id: T-5055
+    issue: 485
+    state: needs_red
+    title: Resumable runner with budgets and ledger
+    depends_on: [T-5054]
+    creates: [src/loto/autosearch/runner.py]
+    read: ["src/loto/autosearch/evaluator.py", "src/loto/autosearch/gate.py", "src/loto/autosearch/space.py", "src/loto/kpi_lab/ledger.py"]
+    test: tests/autosearch/test_runner.py
+    goal: "`run_search(proposer, series, game, config, ledger, clock)` runs a number of trials fixed before the start and writes each one to the ledger; it also defines `Trial`, `Proposer` and `ProposalFailed` as in the design (spec 016 REQ-004, 010, 013 to 016)."
+    cases:
+      - "Trial 1 is `DEFAULT` for every proposer and the proposer is not asked for it. The first event is `run_started` with trials, seed, data hash, code SHA, space version and proposer."
+      - "Kept, rejected, failed and duplicate trials each write one `trial` event with parent hash, normalised setting, code SHA, data hash, seed, seconds, decision and reason. A changed past line makes `verify()` fail."
+      - "A trial with a mean Search score not above the champion's is REJECT and Validation is not evaluated. The proposer gets `Trial` objects without a Validation value or gate reason."
+      - "A setting that was already evaluated uses one trial, is recorded as duplicate with the stored score, and is not evaluated again."
+      - "An invalid setting, `ProposalFailed`, `LeakError` and `TrialTimeout` become failed trials, use one trial, and the run goes on."
+      - "With a fake clock the run stops with the right reason at 120 minutes, or at 12 trials in a row without a KEEP; a trial is failed at 10 minutes. Time spent in `propose` counts."
+      - "More than 12 trials per cycle raises ValueError. A resumed ledger with another trial count, seed, data hash, code SHA or proposer raises ValueError."
+      - "Stopped after trial 5 and started again, the run gives the same settings, scores and decisions as a run without a stop, and used minutes are carried over."
+    notes: >-
+      Rebuild all state from the ledger at the start; keep no other state file. Append the `trial` event only when the trial is
+      complete. Default config: trials 12, cycles 1, minutes_per_trial 10, minutes_per_session 120, stop_without_keep 12, mock False.
+      The code SHA is a SHA-256 over `src/loto/autosearch/*.py`. The last event is `run_finished` with the stop reason and the champion hash.
+      Test names for T-5055 that must exist: see `specs/016-llm-autosearch/trace.csv`.
+  - id: T-5056
+    issue: 485
+    state: needs_red
+    title: Random and TPE proposers
+    depends_on: [T-5055]
+    creates: [src/loto/autosearch/proposers.py]
+    read: ["src/loto/autosearch/runner.py", "src/loto/autosearch/space.py"]
+    test: tests/autosearch/test_proposers.py
+    goal: "`RandomProposer(seed)` and `TpeProposer(seed)` propose settings of space v1 from the trial history alone (spec 016 REQ-004, 005, 016)."
+    cases:
+      - "Both have the method `propose(history, remaining)`; 200 proposals of each pass `space.validate`."
+      - "The same seed and history give the same proposal in a new object; another seed gives another one."
+      - "Random reaches all four estimators and both decoders in 200 proposals, and between 0.35 and 0.65 of its `regularisation` values are below 0.1 (log scale)."
+      - "The study that TPE builds holds the setting of each `Trial` as evaluated, with its Search score; a failed trial is in the state FAIL. The sampler has `n_startup_trials` 4."
+      - "When the score is higher for one estimator only, TPE proposes that estimator more often in trials 20 to 60 than Random does."
+      - "Interrupted after 5 of 12 trials through `run_search` and resumed, both give the same trials as without a stop."
+    notes: >-
+      Keep no state: for each proposal build a new in-memory Optuna study, add the history with `optuna.trial.create_trial`, and use
+      `TPESampler(seed=...)` with a seed derived by SHA-256 from (seed, len(history)). Import optuna inside the function, because it is an
+      optional dependency. Silence its log output. Sample all keys of the space; `feature_groups` is one categorical with 15 choices.
+      Test names for T-5056 that must exist: see `specs/016-llm-autosearch/trace.csv`.
+  - id: T-5057
+    issue: 485
+    state: needs_red
+    title: LLM client, LLM proposer and hybrid proposer
+    depends_on: [T-5056]
+    creates: [src/loto/autosearch/llm_client.py, src/loto/autosearch/llm_proposers.py]
+    read: ["src/loto/autosearch/proposers.py", "src/loto/autosearch/runner.py", "src/loto/autosearch/space.py"]
+    test: tests/autosearch/test_llm_proposers.py
+    goal: "`LlmProposer` and `HybridProposer` get settings from a local model through a client that talks to loopback only (spec 016 REQ-004 to 007, 016)."
+    cases:
+      - "The client accepts http://127.0.0.1, http://[::1] and http://localhost and raises ValueError for another host, https://example.com, user info in the URL, and `127.0.0.1.example.com`. Proxy variables are ignored."
+      - "Against a test server on 127.0.0.1: a redirect is not followed; a timeout, a closed connection, text that is not JSON, and a JSON list each raise `ProposalFailed`."
+      - "Each of these failures becomes one failed trial in `run_search` and no other proposer is asked for that trial."
+      - "The prompt holds only schema, past settings, Search scores, keep or reject, failure reasons and the remaining budget. A marker written into the draws, Validation scores and file paths does not appear in it."
+      - "Two series with other draws but the same history give the same prompt."
+      - "Hybrid with 12 trials and share 0.3: the seeded schedule names 3 of the 11 proposals after trial 1 before the run, and only these reach the client. The others equal the TPE proposals for the same history."
+      - "The next TPE proposal is built on the revised setting, not on the one TPE proposed."
+      - "Prompt, reply, model name and seconds are in the ledger as `llm_call` before the trial is evaluated. A restart after `llm_call` reuses the reply, also a failed one, and sends no request."
+    notes: >-
+      Use `http.client` from the standard library, POST /v1/chat/completions, temperature 0, one request per trial and no retry. URL and
+      model name are parameters without a default. The tests start their own small server; never contact a real model server. The proposers get
+      `replies` (trial number to stored reply) and `record` (a function that writes the event), so `runner.py` does not change.
+      Number of revised trials = floor(share * proposals).
+      Test names for T-5057 that must exist: see `specs/016-llm-autosearch/trace.csv`.
+  - id: T-5058
+    issue: 485
+    state: needs_red
+    title: Search process without Confirmation and the single final test
+    depends_on: [T-5056]
+    creates: [src/loto/autosearch/isolation.py, src/loto/autosearch/judge.py]
+    read: ["src/loto/autosearch/runner.py", "src/loto/autosearch/evaluator.py", "src/loto/autosearch/proposers.py", "src/loto/evaluation/null_controls.py::bootstrap_p_value"]
+    test: tests/autosearch/test_isolation_judge.py
+    goal: "The search runs in a child process that never receives Confirmation; `judge` opens Confirmation once, after the champion is frozen (spec 016 REQ-010, 017)."
+    cases:
+      - "`split_series` writes Search and Validation rows into the directory of the child and the last 50 rows to a file outside it. The arguments, environment and config file of the child do not hold the Confirmation path."
+      - "The search in the child process gives the same trials as `run_search` in the test process."
+      - "In a subprocess with `install_open_guard(allowed, on_block)`, `open`, `Path.read_text`, `os.open` and `pandas.read_csv` on a file outside the allowed directories raise PermissionError and call `on_block` with the path; files inside still open."
+      - "`judge` raises when the ledger does not verify, when the champion is not frozen, or when the given hash is not the frozen one; Confirmation is not read in these cases."
+      - "A second `judge` call raises, also when the first one failed after the event `confirmation_opened`."
+      - "When the frozen champion is `DEFAULT`, `judge` records `confirmation_skipped`, returns None and does not open the file."
+      - "The result has 50 paired differences against `DEFAULT`, both Hit@±1, Brier and ECE values, the one-sided bootstrap p-value and the 5 % bootstrap quantile of the mean difference; a second run in a new directory gives the same numbers."
+    notes: >-
+      `freeze_champion(ledger)` appends `champion_frozen` with the hash from `run_finished`. Append `confirmation_opened` before the file is
+      opened. The guard is a `sys.addaudithook` on the event `open` and allows the Python installation, the source tree, /proc, /sys, /dev
+      and system libraries. Prevent recursion when `on_block` itself opens the ledger. `n_boot` 10,000 and seed 0 are fixed. It protects against mistakes, not
+      against hostile code. Call the child with a list of arguments, never through a shell.
+      Test names for T-5058 that must exist: see `specs/016-llm-autosearch/trace.csv`.
+  - id: T-5059
+    issue: 485
+    state: needs_red
+    title: Final decision, comparison report and CLI
+    depends_on: [T-5057, T-5058]
+    creates: [src/loto/autosearch/report.py, src/loto/autosearch/cli.py]
+    read: ["src/loto/autosearch/judge.py", "src/loto/autosearch/runner.py", "src/loto/autosearch/isolation.py", "src/loto/evaluation/promotion.py", "src/loto/evaluation/multiplicity.py::holm"]
+    test: tests/autosearch/test_report_cli.py
+    regression: [tests/evaluation/test_null_controls.py]
+    goal: "`report.final_decision` names the outcome, `report.compare` compares the proposers, and `python -m loto.autosearch.cli` runs a search on synthetic data (spec 016 REQ-011, 012, 018, 019, ACC-05, ACC-06)."
+    cases:
+      - "Decision table: champion `DEFAULT` gives NO_CHANGE; all conditions of `assess_promotion` true and p at most 0.05 gives IMPROVED; each single condition false gives NOT_IMPROVED; fewer than 50 draws gives INCONCLUSIVE; no LLM gives EXECUTION_PENDING; a fake LLM gives MOCK."
+      - "The report always gives the difference from `position-modal`. For numbers4 (ceiling 0.30), a baseline of 0.28 and a champion of 0.35 give 0.02 up to the ceiling, 0.05 above it and `leak_review_required` true; 0.28 and 0.29 give 0.01, 0 and false."
+      - "`compare` raises for a MOCK or EXECUTION_PENDING result and for fewer than 20 paired seeds. It reports mean, standard deviation and worst seed, and never the best seed alone."
+      - "The default becomes an LLM proposer only when the Holm-adjusted p-value of its paired gain over TPE is at most 0.05 at equal trials and at equal time, and its ACC-01 result is PASS; otherwise it is `tpe`."
+      - "`cli run --proposer random --game numbers4 --seed 1 --out DIR` uses synthetic data, writes ledger and report, and exits 0."
+      - "`--data real` exits 2 without a flag and without an approval file, and also with only one of them. With both it exits 3 with the text that real data stays closed until gate G2. No data file is opened in any of these cases."
+      - "`--proposer llm` without an LLM address ends as EXECUTION_PENDING and exits 0 without a trial."
+    notes: >-
+      Part above the ceiling = max(champion - ceiling, 0) - max(baseline - ceiling, 0); the rest of the gain is the part up to it. Fold wins
+      = blocks of 10 draws with a positive mean difference, out of 5. `multiplicity_significant` = p at most 0.05, because one test is made.
+      `negative_control_clean` = the gate kept the champion after its controls. CLI options: --proposer, --game, --seed, --trials, --signal, --draws
+      (default 1000), --llm-url, --llm-model, --fake-llm, --data, --allow-real, --approval, --out.
+      Test names for T-5059 that must exist: see `specs/016-llm-autosearch/trace.csv`.

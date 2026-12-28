@@ -817,9 +817,66 @@ tasks:
 - id: T-5051
   title: Write and approve spec 016
   owner: human
-  status: BLOCKED
+  status: EXECUTED
   depends_on:
   - T-5042
   - T-5043
   - T-5103
   card: cards/T-5051.md
+- id: T-5052
+  title: Search space and synthetic series
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5051
+  card: cards/T-5052.md
+- id: T-5053
+  title: Forecast from one setting
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5052
+  card: cards/T-5053.md
+- id: T-5054
+  title: Fixed evaluator and noise-aware gate
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5053
+  card: cards/T-5054.md
+- id: T-5055
+  title: Resumable runner with budgets and ledger
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5054
+  card: cards/T-5055.md
+- id: T-5056
+  title: Random and TPE proposers
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5055
+  card: cards/T-5056.md
+- id: T-5057
+  title: LLM client, LLM proposer and hybrid proposer
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5056
+  card: cards/T-5057.md
+- id: T-5058
+  title: Search process without Confirmation and the single final test
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5056
+  card: cards/T-5058.md
+- id: T-5059
+  title: Final decision, comparison report and CLI
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5057
+  - T-5058
+  card: cards/T-5059.md

@@ -1,7 +1,8 @@
 # 016 LLM autosearch: design
 
 ## Status
-PROPOSED. Waiting for owner approval. No code exists for this spec.
+PROPOSED. Approved by the owner on 2026-12-28. No code exists yet. Details fixed while splitting the cards are listed
+under "Details fixed in the cards".
 
 ## Overview
 ```
@@ -16,14 +17,17 @@ Validation. The proposer sees the same `reject` in both cases.
 ## Files
 ```
 src/loto/autosearch/space.py       NEW  schema, validation, normalisation, hash
+src/loto/autosearch/forecast.py    NEW  one setting -> forecast from earlier rows only
 src/loto/autosearch/evaluator.py   NEW  rolling-origin per-draw scores, leak check
-src/loto/autosearch/proposers.py   NEW  Random, TPE, LLM, hybrid
+src/loto/autosearch/proposers.py   NEW  Random, TPE
+src/loto/autosearch/llm_proposers.py NEW  LLM, hybrid
 src/loto/autosearch/llm_client.py  NEW  loopback-only JSON client, timeout
 src/loto/autosearch/gate.py        NEW  keep/reject
-src/loto/autosearch/judge.py       NEW  separate process, opens Confirmation once
+src/loto/autosearch/isolation.py   NEW  search in a child process without Confirmation
+src/loto/autosearch/judge.py       NEW  opens Confirmation once, after the search process has ended
 src/loto/autosearch/runner.py      NEW  budgets, resume, ledger events
 src/loto/autosearch/report.py      NEW  final decision, gain split, comparison
-src/loto/autosearch/synthetic.py   NEW  no-signal, signal and leak series
+src/loto/autosearch/synthetic.py   NEW  no-signal and signal series
 src/loto/autosearch/cli.py         NEW  `python -m loto.autosearch.cli`
 tests/autosearch/                  NEW  one test file per module, plus the rate simulation
 ```
@@ -54,9 +58,9 @@ class Trial:                       # everything a proposer may know about the pa
 class Proposer(Protocol):
     def propose(self, history: Sequence[Trial], remaining: int) -> Mapping[str, Scalar]: ...
 
-def evaluate(setting: Setting, series: pd.DataFrame, segment: Segment, seed: int) -> np.ndarray   # (draws,)
-def gate(candidate: Scores, champion: Scores, controls: ControlReport) -> tuple[Decision, str]    # the reason goes only to the ledger
-def judge(frozen_champion_hash: str, confirmation: Path) -> FinalReport                           # raises on a second call
+def evaluate(setting: Setting, series: pd.DataFrame, game: str, segment: range) -> Scores        # hit and Brier per draw, ECE
+def gate(candidate: Scores, champion: Scores, controls: Callable[[], ControlReport]) -> tuple[Decision, str]    # the reason goes only to the ledger
+def judge(ledger, frozen_champion_hash: str, confirmation: Path, ...) -> JudgeResult | None      # raises on a second call; None for the default
 ```
 
 ## Search space v1
@@ -132,10 +136,29 @@ Read as preprints. None of them tests lottery data.
 | ACC-01 needs up to 1,200 runs | statistical models only, CPU, at most 8 processes; Random and TPE for all runs, LLM and hybrid for stage 1 only |
 | The LLM adds nothing | expected as possible; ACC-05 keeps TPE as the default |
 
-## Implementation order (cards are written after approval)
-space → synthetic → evaluator → gate → ledger events and runner → Random and TPE → judge and isolation → report and CLI →
-ACC-01 to ACC-03 with Random and TPE → LLM client → LLM and hybrid → ACC-04 and ACC-05.
-Every card changes at most 200 lines. `trace.csv`, `tasks.yaml` and `test_plan.md` are written in the first card.
+## Implementation order
+| Card | Content | Requirements |
+|---|---|---|
+| T-5052 | space, synthetic series | REQ-003 |
+| T-5053 | forecast from one setting | REQ-002 |
+| T-5054 | evaluator, leak check, gate | REQ-001, 002, 008, 009 |
+| T-5055 | runner, budgets, ledger events, resume | REQ-010, 013 to 016 |
+| T-5056 | Random and TPE | REQ-004, 005, 016 |
+| T-5057 | LLM client, LLM and hybrid | REQ-004 to 007, 016 |
+| T-5058 | search process without Confirmation, judge | REQ-010, 017 |
+| T-5059 | final decision, comparison report, CLI | REQ-011, 012, 018, 019 |
+
+T-5057 and T-5058 do not depend on each other. After T-5059 the operator runs ACC-01 to ACC-05 (`tasks.yaml`). Every card
+changes at most 200 lines. `trace.csv` maps each requirement to its tests and card.
+
+## Details fixed in the cards
+- The forecasts are deterministic, so `evaluate` has no seed; the seed belongs to the series and the proposer.
+- Random and TPE keep no state. Each proposal is derived from the seed and the history, so a resumed run equals a run
+  without a stop.
+- Estimators are fitted again every 50 draws, always on earlier rows only.
+- The gate asks for the slow negative controls only when gain and calibration have passed.
+- Calibration margins are those of `assess_promotion`: Brier at most 1.02 times, ECE at most 0.02 above.
+- Real data has no loader in this spec: even with flag and approval record the CLI stops until gate G2.
 
 ## Owner decisions
 1. `IMPROVED` is decided only by one test on Confirmation; the one-standard-error rule only guides the search.

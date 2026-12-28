@@ -28,7 +28,7 @@
 | 5 | #502 | P1 | Chronos-3-Synth を比較用に追加 | #481, #483 | 0 | 2 | 0 | 0 |
 | 5 | #501 | P1 | 公正な分布から学習する小型モデル | #480, #489, #490, #495, #500 | 0 | 1 | 0 | 2 |
 | 5 | #494 | P2 | 確率分布の段階でアンサンブル | #483, #490 | 0 | 1 | 0 | 2 |
-| 5 | #485 | P1 | LLM 自動探索 | #480, #484, #489, #490 | 0 | 0 | 1 | 0 |
+| 5 | #485 | P1 | LLM 自動探索 | #480, #484, #489, #490 | 0 | 8 | 0 | 1 |
 
 ## #480 Hit@±1 を整数の予測値で統一
 
@@ -208,4 +208,12 @@
 
 ## #485 LLM 自動探索
 
-- [ ] [T-5051](cards/T-5051.md) `needs_owner` Write and approve spec 016 (after T-5042, T-5043, T-5103)
+- [x] [T-5051](cards/T-5051.md) `done` Write and approve spec 016 (after T-5042, T-5043, T-5103)
+- [ ] [T-5052](cards/T-5052.md) `needs_red` Search space and synthetic series (after T-5051)
+- [ ] [T-5053](cards/T-5053.md) `needs_red` Forecast from one setting (after T-5052)
+- [ ] [T-5054](cards/T-5054.md) `needs_red` Fixed evaluator and noise-aware gate (after T-5053)
+- [ ] [T-5055](cards/T-5055.md) `needs_red` Resumable runner with budgets and ledger (after T-5054)
+- [ ] [T-5056](cards/T-5056.md) `needs_red` Random and TPE proposers (after T-5055)
+- [ ] [T-5057](cards/T-5057.md) `needs_red` LLM client, LLM proposer and hybrid proposer (after T-5056)
+- [ ] [T-5058](cards/T-5058.md) `needs_red` Search process without Confirmation and the single final test (after T-5056)
+- [ ] [T-5059](cards/T-5059.md) `needs_red` Final decision, comparison report and CLI (after T-5057, T-5058)
