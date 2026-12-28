@@ -21,6 +21,10 @@ tasks:
     specs/020-local-llm-delivery/red/T-5255/tests/autogluon_campaign/test_paired_drift_wired.py: sha256:5270d2d36abb2a52857c2394aaf4d34f51940b5cb7b555ee1d94dd38f186ae62
     specs/020-local-llm-delivery/red/T-5025/tests/gpu_exclusive/test_lmstudio_documented_api.py: sha256:574d4ded606be381a92283967d5c6d9a174b5f0e4d58a22ed0b75f5364922bb7
     specs/020-local-llm-delivery/red/T-5025/tests/gpu_exclusive/test_lmstudio_runtime.py: sha256:f75a37433d1db9bdd7842b0a33ac15fdacd874a6a14bfca8febc2db4039470c6
+    specs/020-local-llm-delivery/red/T-5026/tests/gpu_exclusive/test_llm_busy_unknown.py: sha256:a00082f7d7ca7831d60b21a39a7874ac35dcddcffdcce99d636a765daf1babc5
+    specs/020-local-llm-delivery/red/T-5026/tests/gpu_exclusive/test_supervisor.py: sha256:1fc2cfc8c785ed5fdf35f24871f6ebe54ee8e124d1b5258a9fe87bcc0fbe7483
+    specs/020-local-llm-delivery/red/T-5026/tests/gpu_exclusive/test_shared_supervisor_lease.py: sha256:5583038f0d37767290cbca2942762104ab6ec8cafa9be7fa14ed1d081cb09c6e
+    specs/020-local-llm-delivery/red/T-5026/tests/gpu_exclusive/test_llm_restore.py: sha256:cdbb647d180a5dbe0f0f3602cc6b828d75503e3e88fb1fa9d5095f1644ce7b03
     specs/020-local-llm-delivery/red/test_hit_pm1.py: sha256:2ceddb1597db9a342d3a88ccb8820ce46b813d5d2f3746eafd4eff7e0f71a585
     specs/020-local-llm-delivery/red/test_hit_pm1_evaluation_scores.py: sha256:aad82ee0192f06cd654180a5bc7afe7f20161505d3a8080a8f24c5050c620e01
     specs/020-local-llm-delivery/red/test_hit_pm1_campaign_scores.py: sha256:56129afbf95305ecdf6a8aa11b8973aaf931e48a1246935f603cd8f533900fd9
@@ -165,7 +169,7 @@ tasks:
 - id: T-5026
   title: Treat a runtime without a busy check as unknown
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5022
   card: cards/T-5026.md

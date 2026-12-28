@@ -595,14 +595,12 @@ tasks:
         require an exact whole-dict match.
   - id: T-5026
     issue: 482
-    state: needs_red
+    state: ready
     title: Treat a runtime without a busy check as unknown
     depends_on: [T-5022]
     edits: [src/loto/gpu_exclusive/supervisor.py, src/loto/gpu_exclusive/adapters.py, src/loto/gpu_exclusive/models.py]
-    read: ["src/loto/gpu_exclusive/supervisor.py:460-505", "src/loto/gpu_exclusive/adapters.py::HttpRuntime", "tests/gpu_exclusive/test_llm_busy.py"]
     test: tests/gpu_exclusive/test_llm_busy_unknown.py
     updates_tests: [tests/gpu_exclusive/test_supervisor.py, tests/gpu_exclusive/test_shared_supervisor_lease.py, tests/gpu_exclusive/test_llm_restore.py]
-    regression: [tests/gpu_exclusive/test_llm_busy.py]
     goal: No LLM is stopped unless it is known to be idle or the user gave `--allow-interrupt`.
     cases:
       - "A runtime object without `busy` gives BLOCKED_LLM_BUSY and gets no stop request (today it is stopped)."
@@ -613,6 +611,31 @@ tasks:
       The issue says that an unknown state must stop and must not be guessed as idle. In the old tests only
       add `busy` returning False to the fake runtimes; in `test_llm_restore.py` also to the `Runtime` class
       inside the script text. All three files need it (tried).
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/gpu_exclusive/supervisor.py::ExclusiveGpuSupervisor._run_handoff_locked", "src/loto/gpu_exclusive/adapters.py::HttpRuntime", "src/loto/gpu_exclusive/adapters.py::_request", "src/loto/gpu_exclusive/models.py::HttpRuntimeConfig"]
+    regression: ["tests/gpu_exclusive/test_llm_busy.py", "tests/gpu_exclusive/test_supervisor.py"]
+    body: |
+      # Change
+      1. `supervisor._run_handoff_locked`: in the `if qwen_initially_running:` block, initialize
+         `busy_state` to `None` instead of `False`, so a runtime without a callable `busy`
+         attribute is unknown. Keep the guard
+         `if busy_state is not False and not self._allow_interrupt: raise ExclusiveGpuError("BLOCKED_LLM_BUSY: runtime busy or state unknown")` unchanged.
+      2. `models.HttpRuntimeConfig`: add `busy_url: str | None = None`.
+      3. `adapters.HttpRuntime`: add `busy()`. With `busy_url` set, GET it (via `_request`); the
+         JSON body must be a list of slot objects each with a boolean `is_processing`: any `True`
+         returns `True`, all `False` returns `False`. Without `busy_url`, on a non-2xx status, an
+         unparseable body, or a body that is not a list of such slots, return `None`. `busy()`
+         must never raise.
+
+      # Rules
+      - Do not change the `BLOCKED_LLM_BUSY` message, the `allow_interrupt` constructor argument
+        (`--allow-interrupt`), or any existing T-5022 busy/raise path.
+      - Do not change other runtime methods, config fields, or result keys.
+
+      # Assumptions
+      - A runtime object without a `busy` attribute is treated as unknown (`None`), the same as a
+        `busy()` that raises.
+      - An empty slot list counts as all-false and returns `False`; the issue does not decide it.
   - id: T-5183
     issue: 498
     state: needs_red
