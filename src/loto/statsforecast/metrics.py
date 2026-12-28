@@ -5,6 +5,8 @@ from collections import Counter
 import numpy as np
 import pandas as pd
 
+from loto.evaluation.hit_pm1 import hit_pm1_matrix, to_integer_forecast
+
 
 def regression_metrics(actual: np.ndarray, predicted: np.ndarray) -> dict[str, float]:
     y = np.asarray(actual, dtype=float)
@@ -15,7 +17,7 @@ def regression_metrics(actual: np.ndarray, predicted: np.ndarray) -> dict[str, f
         raise ValueError("metrics require finite values")
     error = y_hat - y
     return {
-        "hit_at_pm1": float(np.mean(np.abs(error) <= 1.0)),
+        "hit_at_pm1": float(np.mean(hit_pm1_matrix(y, to_integer_forecast(y_hat)))),
         "mae": float(np.mean(np.abs(error))),
         "mse": float(np.mean(np.square(error))),
         "rmse": float(np.sqrt(np.mean(np.square(error)))),
@@ -37,11 +39,10 @@ def evaluate_prediction_frame(frame: pd.DataFrame) -> dict[str, object]:
         )
         for unique_id, group in frame.groupby("unique_id", sort=False)
     }
-    per_draw = (
-        frame.assign(hit=(frame["prediction"].sub(frame["actual"]).abs() <= 1.0))
-        .groupby("ds", sort=False)["hit"]
-        .all()
+    hits = hit_pm1_matrix(
+        frame["actual"].to_numpy(), to_integer_forecast(frame["prediction"].to_numpy())
     )
+    per_draw = frame.assign(hit=hits).groupby("ds", sort=False)["hit"].all()
     return {
         **overall,
         "all_position_hit_at_pm1": float(per_draw.mean()),

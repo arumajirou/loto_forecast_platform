@@ -29,7 +29,7 @@ tasks:
 - id: T-5003
   title: Use the integer rule in the campaign and runtime scorers
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: VERIFIED
   depends_on:
   - T-5001
   card: cards/T-5003.md

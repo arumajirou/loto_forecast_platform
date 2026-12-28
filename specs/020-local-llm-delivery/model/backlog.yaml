@@ -86,7 +86,7 @@ tasks:
       - Import both names from `loto.evaluation.hit_pm1`.
   - id: T-5003
     issue: 480
-    state: ready
+    state: done
     title: Use the integer rule in the campaign and runtime scorers
     depends_on: [T-5001]
     edits: [src/loto/auto_campaign/metrics.py, src/loto/statsforecast/metrics.py, src/loto/evaluation/runtime_scoring.py]
