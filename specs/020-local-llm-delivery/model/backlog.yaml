@@ -81,7 +81,7 @@ tasks:
       - `tests/scripts/test_chronos3_inference_settings.py` failed today only because T-5014 filled the two real hashes; with the fixture patch it passes (verified in this RED step).
   - id: T-5244
     issue: 504
-    state: ready
+    state: done
     title: Let a correct snapshot pass the weight check
     depends_on: [T-5241, T-5242]
     edits: [src/loto/models/weight_manifest.py]

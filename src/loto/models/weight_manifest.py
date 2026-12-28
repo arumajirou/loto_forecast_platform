@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any, TypeVar
 T = TypeVar("T")
 
 _HEX_40_RE = re.compile(r"[0-9a-f]{40}")
+_WEIGHT_SUFFIXES = (".safetensors", ".bin", ".ckpt", ".pt", ".pth", ".pkl")
 
 
 def verify_weights(
@@ -24,8 +26,24 @@ def verify_weights(
     if not isinstance(revision, str) or not _HEX_40_RE.fullmatch(revision):
         raise ValueError("revision must be a full 40-character lowercase hexadecimal commit id")
 
+    expected_model_id = manifest.get("expected_model_id")
+    if expected_model_id is not None and expected_model_id != model_id:
+        raise ValueError(
+            f"expected_model_id mismatch: expected {expected_model_id!r}, got {model_id!r}"
+        )
+
+    expected_revision = manifest.get("expected_revision")
+    if expected_revision is not None and expected_revision != revision:
+        raise ValueError(
+            f"expected_revision mismatch: expected {expected_revision!r}, got {revision!r}"
+        )
+
     files: Mapping[str, str] = manifest.get("files", {})
-    snapshot_files = {p.name for p in snapshot.iterdir() if p.is_file()}
+    snapshot_files: set[str] = set()
+    for root, _dirs, filenames in os.walk(snapshot, followlinks=True):
+        root_path = Path(root)
+        for name in filenames:
+            snapshot_files.add(root_path.joinpath(name).relative_to(snapshot).as_posix())
 
     for file_name in snapshot_files:
         if file_name not in files:
@@ -43,7 +61,7 @@ def verify_weights(
     has_safetensors = any(f.endswith(".safetensors") for f in snapshot_files)
     if has_safetensors:
         for f in snapshot_files:
-            if not f.endswith(".safetensors"):
+            if f.endswith(_WEIGHT_SUFFIXES) and not f.endswith(".safetensors"):
                 raise ValueError(f"safetensors required but found non-safetensors file: {f}")
 
     if loader is None:

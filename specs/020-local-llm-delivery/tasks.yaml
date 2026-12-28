@@ -87,7 +87,7 @@ tasks:
 - id: T-5244
   title: Let a correct snapshot pass the weight check
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5241
   - T-5242
