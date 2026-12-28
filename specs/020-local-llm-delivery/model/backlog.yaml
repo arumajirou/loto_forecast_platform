@@ -1318,7 +1318,7 @@ tasks:
         scores against.
   - id: T-5043
     issue: 484
-    state: needs_red
+    state: ready
     title: Skip duplicate experiments
     depends_on: [T-5041]
     edits: [src/loto/kpi_lab/proposer.py, src/loto/kpi_lab/state_machine.py]
@@ -1328,6 +1328,49 @@ tasks:
       - The first 12 default proposals are really different.
       - A proposer that only returns duplicates still stops.
       - Old configuration files still load.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/kpi_lab/proposer.py", "src/loto/kpi_lab/state_machine.py:601-679", "src/loto/kpi_lab/state_machine.py::LabReport"]
+    regression: ["tests/test_kpi_lab_minimal.py", "tests/test_kpi_lab_state_machine.py", "tests/test_kpi_lab_solver_contract.py"]
+    body: |
+      # Change
+      1. `proposer.py`: add public `canonical_parameters(parameters: Mapping[str, Any]) -> str`.
+         Drop parameters the chosen `point_method` does not use (the issue names `window`, used only
+         by `rolling_mean`), map synonymous methods together (`seasonal_naive` is the same
+         computation as `last`), then return a deterministic hex digest (e.g. sha256 over the
+         sorted-key canonical dict). Equal canonical identity for synonymous configurations,
+         different identity for genuinely different ones.
+      2. `proposer.py`: `GridProposer.__init__` default `point_method` grid: add `rolling_mean`,
+         remove `seasonal_naive`. Leave `PARAMETER_SPACE` untouched so `seasonal_naive` stays a
+         valid choice and old configuration files still load through `validate_proposal`.
+      3. `state_machine.py`: in the search loop, compute `canonical_parameters(proposal.parameters)`
+         for each accepted proposal and keep the set of seen identities. A proposal whose identity
+         was already seen is not evaluated: append a ledger entry whose content contains the token
+         `DUPLICATE` (written to the ledger file named by `ledger_path`), append no
+         `ExperimentRecord`, and do not count it toward `budget.max_experiments` or
+         `n_experiments`. Add a separate cap on proposal rounds so a proposer that only returns
+         duplicates still terminates.
+
+      # Rules
+      - Do not change `PARAMETER_SPACE`, `validate_proposal` acceptance, `Proposal` fields,
+        `ExperimentRecord` fields, `LabReport` fields, or any other function.
+      - `GridProposer().propose(count=12)` must return status `ACCEPTED` with 12 proposals whose
+        `canonical_parameters` identities are all distinct.
+      - Duplicates never reach `_evaluate_proposal`; they appear only as `DUPLICATE` ledger
+        entries; `experiments` and `n_experiments` exclude them.
+      - A duplicate-only proposer must terminate via the separate proposal cap, never loop forever.
+      - Legacy proposals such as `{"point_method": "seasonal_naive", "window": 10}` must still be
+        accepted by `validate_proposal` with those exact parameters.
+
+      # Assumptions
+      - `canonical_parameters` returns a hash string (the issue says "then hash"); the test compares
+        those strings with `set`, so the return type must be hashable.
+      - The duplicate ledger entry contains the literal token `DUPLICATE` (the issue's word); the
+        test greps the ledger file text for it.
+      - The exact proposal-cap value is the implementer's choice; the test only requires that the
+        run terminates and that exactly one experiment (the first, non-duplicate proposal) is
+        counted.
+      - The import of `canonical_parameters` is inside the case-1 test function so the legacy test
+        (case 3) can still pass today while the name does not exist yet.
   - id: T-5044
     issue: 484
     state: needs_red
