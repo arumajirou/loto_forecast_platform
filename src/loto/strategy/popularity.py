@@ -39,7 +39,7 @@ Honesty constraints built in:
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -138,6 +138,9 @@ class PopularityModel:
     sales_adjusted: bool
     ridge_lambda: float
     diagnostics: dict[str, float] = field(default_factory=dict)
+    baseline_seed: int = 42
+    baseline_n_samples: int = 10000
+    baseline_value: float = 1.0
 
     @property
     def usable(self) -> bool:
@@ -167,6 +170,9 @@ class PopularityModel:
             "ridge_lambda": self.ridge_lambda,
             "usable": self.usable,
             "diagnostics": self.diagnostics,
+            "baseline_seed": self.baseline_seed,
+            "baseline_n_samples": self.baseline_n_samples,
+            "baseline_value": self.baseline_value,
             "interpretation": (
                 "popularity surface is statistically detectable; low-score combinations are "
                 "expected to be shared with fewer co-winners"
@@ -190,6 +196,8 @@ def fit_popularity(
     ridge_lambda: float = 1e-3,
     n_permutations: int = 500,
     seed: int = 42,
+    baseline_seed: int = 42,
+    baseline_n_samples: int = 10000,
 ) -> PopularityModel:
     """Weighted ridge regression of ``log1p(winner_counts)`` on behavioural features.
 
@@ -242,13 +250,20 @@ def fit_popularity(
         rp = yp - xd @ bp
         sp = float(np.sum((yp - yp.mean()) ** 2))
         null_r2[i] = 1.0 - np.sum(rp**2) / sp if sp > 0 else 0.0
-    p_value = float((null_r2 >= r2).mean())
+    p_value = float(((null_r2 >= r2).sum() + 1) / (n_permutations + 1))
 
     # convert standardised coefficients back to raw feature scale
     raw_coef = beta[1:] / sd
     raw_intercept = float(beta[0] - float(np.sum(beta[1:] * mu / sd)))
 
-    return PopularityModel(
+    # baseline: mean score over uniformly sampled legal tickets
+    baseline_rng = np.random.default_rng(baseline_seed)
+    values = np.arange(geometry.value_min, geometry.value_max + 1)
+    baseline_combos: list[list[int]] = []
+    for _ in range(baseline_n_samples):
+        pick = sorted(baseline_rng.choice(values, size=geometry.positions, replace=False).tolist())
+        baseline_combos.append(pick)
+    model = PopularityModel(
         game=geometry.key,
         intercept=raw_intercept,
         coefficients=tuple(raw_coef.tolist()),
@@ -264,7 +279,12 @@ def fit_popularity(
             "null_r2_p95": float(np.quantile(null_r2, 0.95)),
             "n_permutations": float(n_permutations),
         },
+        baseline_seed=baseline_seed,
+        baseline_n_samples=baseline_n_samples,
+        baseline_value=0.0,
     )
+    baseline_value = float(score_combinations(baseline_combos, model, geometry).mean())
+    return replace(model, baseline_value=baseline_value)
 
 
 def score_combinations(
@@ -284,7 +304,7 @@ def expected_value_ratio(
     average combination -- never an absolute claim of profit.
     """
     score = float(score_combinations([combination], model, geometry)[0])
-    baseline = model.intercept
+    baseline = model.baseline_value
     ratio = float(np.exp(baseline - score))
     return {
         "combination": list(combination),
@@ -344,7 +364,7 @@ def suggest_unpopular(
         {
             "combination": list(pool[int(i)]),
             "predicted_log_cowinners": float(scores[int(i)]),
-            "relative_payout_multiplier": float(np.exp(model.intercept - scores[int(i)])),
+            "relative_payout_multiplier": float(np.exp(model.baseline_value - scores[int(i)])),
             "percentile": float((scores < scores[int(i)]).mean() * 100.0),
         }
         for i in order

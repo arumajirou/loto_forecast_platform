@@ -26,7 +26,11 @@ from typing import Any, Literal
 
 import numpy as np
 
-from loto.combinatorics.designs import DEFAULT_CONSTRUCTION, reference_pool
+from loto.combinatorics.designs import (
+    DEFAULT_CONSTRUCTION,
+    REFERENCE_CONSTRUCTIONS,
+    reference_pool,
+)
 from loto.combinatorics.estimate import (
     empirical_coverage,
     monte_carlo_coverage,
@@ -48,6 +52,7 @@ __all__ = [
 
 ArmId = Literal["A_reference", "B_model"]
 _SCHEMA_VERSION = "1.0.0"
+_SELECTION_SAMPLE_SIZE = 4000
 
 
 @dataclass(frozen=True)
@@ -263,32 +268,60 @@ def build_reference_arm(
     seed: int = 42,
     n_monte_carlo: int = 8000,
 ) -> ArmResult:
-    """Arm A. Never sees ``sealed_draws`` during construction -- only during scoring."""
-    tickets, spec = reference_pool(
-        game,
-        n_tickets=n_tickets,
-        construction=construction,
-        tolerance=tolerance,
-        seed=seed,
-    )
-    sealed = empirical_coverage(sealed_draws, tickets, tolerance=tolerance)
+    """Arm A. Never sees ``sealed_draws`` during construction -- only during scoring.
+
+    The construction is chosen by widest +-1 coverage on a uniform-random selection
+    sample (never ``sealed_draws`` nor history), frozen, and only then scored.
+    """
+    geometry = geometry_for(game)
+    selection_seed = int(seed) * 2
+    report_seed = int(seed) * 2 + 1
+    rng = np.random.default_rng(selection_seed)
+    selection = rng.integers(
+        geometry.value_min,
+        geometry.value_max + 1,
+        size=(_SELECTION_SAMPLE_SIZE, geometry.positions),
+    ).astype(np.int64)
+
+    candidate_coverage: dict[str, float] = {}
+    scored: list[tuple[float, str, list[tuple[int, ...]], Any]] = []
+    for name in sorted(REFERENCE_CONSTRUCTIONS):
+        cand, cand_spec = reference_pool(
+            game,
+            n_tickets=n_tickets,
+            construction=name,
+            tolerance=tolerance,
+            seed=selection_seed,
+        )
+        cov = float(empirical_coverage(selection, cand, tolerance=tolerance).coverage)
+        candidate_coverage[name] = cov
+        scored.append((cov, name, list(cand), cand_spec))
+    best_cov, best_name, best_tickets, best_spec = max(scored, key=lambda item: item[0])
+
+    parameters: dict[str, Any] = dict(best_spec.to_dict())
+    parameters["chosen_construction"] = best_name
+    parameters["candidate_coverage"] = candidate_coverage
+    parameters["selection_seed"] = int(selection_seed)
+    parameters["report_seed"] = int(report_seed)
+
+    sealed = empirical_coverage(sealed_draws, best_tickets, tolerance=tolerance)
     mc = monte_carlo_coverage(
-        game, tickets, tolerance=tolerance, n_samples=n_monte_carlo, seed=seed + 3
+        game, best_tickets, tolerance=tolerance, n_samples=n_monte_carlo, seed=report_seed
     )
     return ArmResult(
         arm_id="A_reference",
         game=game,
-        construction=construction,
-        n_tickets=len(tickets),
+        construction=best_name,
+        n_tickets=len(best_tickets),
         tolerance=tolerance,
-        tickets=tuple(tickets),
+        tickets=tuple(best_tickets),
         sealed_coverage=sealed.coverage,
         sealed_ci=(sealed.ci_low, sealed.ci_high),
         n_sealed_draws=sealed.n_samples,
         monte_carlo_coverage=mc.coverage,
         monte_carlo_ci=(mc.ci_low, mc.ci_high),
         n_monte_carlo=mc.n_samples,
-        parameters=spec.to_dict(),
+        parameters=parameters,
         calibration_coverage=None,
     )
 
@@ -393,7 +426,11 @@ def compare_arms(
     tolerance: int = 1,
     keep_hits: bool = True,
 ) -> ArmComparison:
-    """Paired per-draw comparison. Flags unequal ticket counts rather than normalising them."""
+    """Paired per-draw comparison. Rejects unequal ticket counts rather than normalising them."""
+    if reference.n_tickets != model.n_tickets:
+        raise ValueError(
+            f"ticket counts differ: reference={reference.n_tickets}, model={model.n_tickets}"
+        )
     draws = np.asarray(sealed_draws, dtype=np.int64)
     ref_hits = per_draw_hits(draws, list(reference.tickets), tolerance=tolerance)
     mod_hits = per_draw_hits(draws, list(model.tickets), tolerance=tolerance)

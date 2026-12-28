@@ -27,6 +27,7 @@ from loto.autogluon_campaign.holdout_prospective import (
     compute_metrics,
 )
 from loto.autogluon_campaign.holdout_prospective_lock import verify_prediction_lock
+from loto.evaluation.pace_gate import PaceConfig, PaceGate
 
 _DEFAULT_DRIFT_POLICY = DriftPolicy()
 
@@ -93,6 +94,22 @@ def _drift(current: Mapping[str, Any], reference: Mapping[str, Any], policy: Dri
         "mae_increase": mae_increase,
         "automatic_retraining": False,
     }
+
+
+def paired_drift_state(
+    hits_candidate: Sequence[float],
+    hits_champion: Sequence[float],
+    alpha: float = 0.05,
+) -> str:
+    gate = PaceGate(PaceConfig(alpha=alpha, min_draws=20))
+    for candidate_hit, champion_hit in zip(hits_candidate, hits_champion, strict=True):
+        gate.update(champion_hit, candidate_hit)
+    decision = gate.decision()
+    if decision == "COLLECTING":
+        return "INSUFFICIENT_DATA"
+    if decision == "ACCEPT":
+        return "CRITICAL"
+    return "STABLE"
 
 
 def verify_scoring_output(root: Path) -> dict[str, Any]:

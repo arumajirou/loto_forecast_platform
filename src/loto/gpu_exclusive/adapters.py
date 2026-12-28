@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import math
+import os
 import subprocess
 import time
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
-from .models import ExternalGateConfig, GpuProbeConfig, HttpRuntimeConfig
+from .models import ExternalGateConfig, GpuProbeConfig, HttpRuntimeConfig, LmStudioConfig
 
 
 class AdapterError(RuntimeError):
@@ -71,6 +74,104 @@ class HttpRuntime:
         )
         if not 200 <= status < 300:
             raise AdapterError(f"runtime stop returned HTTP {status}")
+
+    def wait_running(self, expected: bool) -> None:
+        deadline = time.monotonic() + self.config.transition_timeout_seconds
+        while time.monotonic() < deadline:
+            if self.running() is expected:
+                return
+            time.sleep(self.config.poll_interval_seconds)
+        raise AdapterError(f"runtime did not reach running={expected}")
+
+
+class LmStudioRuntime:
+    def __init__(self, config: LmStudioConfig) -> None:
+        host = urlparse(config.endpoint).hostname or ""
+        loopback = host == "localhost"
+        if not loopback:
+            try:
+                loopback = ipaddress.ip_address(host).is_loopback
+            except ValueError:
+                loopback = False
+        if not loopback:
+            raise AdapterError("LM Studio endpoint host must be a loopback address")
+        self.config = config
+
+    def _token(self) -> str | None:
+        if self.config.token_env is None:
+            return None
+        return os.environ.get(self.config.token_env)
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: dict[str, str] | None = None,
+    ) -> tuple[int, str]:
+        url = self.config.endpoint.rstrip("/") + path
+        headers: dict[str, str] = {}
+        token = self._token()
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
+        data: bytes | None = None
+        if json_body is not None:
+            data = json.dumps(json_body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        request = Request(url, data=data, headers=headers, method=method)
+        try:
+            with urlopen(request, timeout=self.config.timeout_seconds) as response:
+                status = int(response.status)
+                body = response.read().decode("utf-8", errors="replace")
+        except HTTPError as exc:
+            raise AdapterError(f"{method} {path} returned HTTP {exc.code}") from exc
+        except (URLError, TimeoutError) as exc:
+            raise AdapterError(f"{method} {path} failed: {type(exc).__name__}") from exc
+        return status, body
+
+    @staticmethod
+    def _models(body: str) -> list[dict[str, object]]:
+        try:
+            payload = json.loads(body)
+        except json.JSONDecodeError as exc:
+            raise AdapterError("LM Studio models response is not JSON") from exc
+        if not isinstance(payload, dict):
+            raise AdapterError("LM Studio models response is not an object")
+        models = payload.get("models")
+        if not isinstance(models, list):
+            raise AdapterError("LM Studio models response has no models list")
+        return [entry for entry in models if isinstance(entry, dict)]
+
+    def identity_snapshot(self) -> RuntimeIdentitySnapshot:
+        try:
+            status, body = self._request("GET", "/api/v1/models")
+        except AdapterError:
+            return RuntimeIdentitySnapshot(running=False, body="", body_sha256="")
+        running = False
+        if 200 <= status < 300:
+            try:
+                running = any(entry.get("state") == "loaded" for entry in self._models(body))
+            except AdapterError:
+                running = False
+        digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+        return RuntimeIdentitySnapshot(running=running, body=body, body_sha256=digest)
+
+    def running(self) -> bool:
+        return self.identity_snapshot().running
+
+    def start(self) -> None:
+        self._request("POST", "/api/v1/models/load")
+
+    def stop(self) -> None:
+        _, body = self._request("GET", "/api/v1/models")
+        for entry in self._models(body):
+            identifier = entry.get("identifier")
+            if entry.get("state") != "loaded" or not isinstance(identifier, str):
+                continue
+            if identifier in self.config.allowed_models:
+                self._request(
+                    "POST", "/api/v1/models/unload", json_body={"instance_id": identifier}
+                )
 
     def wait_running(self, expected: bool) -> None:
         deadline = time.monotonic() + self.config.transition_timeout_seconds

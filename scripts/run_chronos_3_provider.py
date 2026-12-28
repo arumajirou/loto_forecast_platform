@@ -12,11 +12,14 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import sys
 import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from loto.game.geometry import geometry_for
 
 MODEL_ID = "chronos-3-base"
 REPO_ID = "amazon/chronos-3-base"
@@ -27,8 +30,8 @@ WEIGHT_FILENAME = "model.safetensors"
 CONFIG_FILENAME = "config.json"
 
 # "" = not checked here. Hashes recorded in tasks.yaml T-0606; the runner tests use a fake snapshot.
-EXPECTED_WEIGHT_SHA256 = ""
-EXPECTED_CONFIG_SHA256 = ""
+EXPECTED_WEIGHT_SHA256 = "ff8ec0605f8fa6114fa8b9a379a016babb547c7dada91c007ac9bea7643a8ccc"
+EXPECTED_CONFIG_SHA256 = "1ddbfda3e4cdd21e7c00868d15e23a2d4ae7ec2c6afef832cd487518b246322b"
 
 QUANTILE_LEVELS = [0.01, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99]
 MEDIAN_INDEX = QUANTILE_LEVELS.index(0.5)
@@ -223,8 +226,24 @@ def run_provider(
         return _error("INVALID_REQUEST", "history must contain at least 2 rows")
 
     history = history[-FIXED_CONTEXT_LENGTH:]
+    game = request.get("game", "loto7")
     try:
-        inputs = [[float(row[position]) for row in history] for position in POSITIONS]
+        geometry = geometry_for(game)
+    except ValueError as exc:
+        return _error("INVALID_REQUEST", str(exc))
+    columns = geometry.column_names()
+    count = len(columns)
+    prefix = "d" if geometry.family == "digits" else "n"
+    pattern = re.compile(rf"^{prefix}\d+$")
+    column_set = set(columns)
+    try:
+        for row in history:
+            if {key for key in row if pattern.match(key)} != column_set:
+                return _error(
+                    "INVALID_REQUEST",
+                    f"history position columns do not match game={game!r}",
+                )
+        inputs = [[float(row[column]) for row in history] for column in columns]
     except Exception as exc:
         return _error("INVALID_REQUEST", f"invalid history payload: {exc}")
     if not all(math.isfinite(value) for series in inputs for value in series):
@@ -241,11 +260,19 @@ def run_provider(
             inputs=inputs,
             prediction_length=FIXED_PREDICTION_LENGTH,
             quantile_levels=QUANTILE_LEVELS,
+            batch_size=FIXED_BATCH_SIZE,
+            context_length=FIXED_CONTEXT_LENGTH,
+            cross_learning=False,
+            snap_integers=False,
+            symmetric_averaging=True,
+            trend_differencing=False,
+            context_upsampling=True,
+            clip_nonnegative=True,
         )
 
-        if len(quantiles) != SERIES_COUNT:
+        if len(quantiles) != count:
             raise RuntimeError(f"unexpected quantile list length: {len(quantiles)}")
-        if len(means) != SERIES_COUNT:
+        if len(means) != count:
             raise RuntimeError(f"unexpected mean list length: {len(means)}")
 
         quantile_rows: list[list[float]] = []
@@ -279,7 +306,7 @@ def run_provider(
             "device": device,
             "peak_vram_bytes": peak_vram_bytes,
             "predictions": predictions,
-            "prediction_shape": [SERIES_COUNT],
+            "prediction_shape": [count],
             "quantiles": quantile_rows,
             "quantile_levels": list(QUANTILE_LEVELS),
             "finite": True,
@@ -287,10 +314,16 @@ def run_provider(
                 "library": "chronos",
                 "package": "chronos-forecasting",
                 "backend": "torch",
-                "context_length": len(history),
+                "context_length": FIXED_CONTEXT_LENGTH,
                 "maximum_context_length": FIXED_CONTEXT_LENGTH,
                 "prediction_length": FIXED_PREDICTION_LENGTH,
                 "batch_size": FIXED_BATCH_SIZE,
+                "cross_learning": False,
+                "snap_integers": False,
+                "symmetric_averaging": True,
+                "trend_differencing": False,
+                "context_upsampling": True,
+                "clip_nonnegative": True,
                 "seed": FIXED_SEED,
                 **artifact,
             },

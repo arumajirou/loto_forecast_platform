@@ -44,12 +44,15 @@ def run_provider(request: dict[str, Any]) -> dict[str, Any]:
     from huggingface_hub import snapshot_download
     from tsfm_public import TinyTimeMixerForPrediction
 
+    from loto.models.weight_manifest import verify_weights
+
     snapshot = snapshot_download(
         repo_id=request.get("repo_id", REPO_ID),
         revision=request.get("revision"),
         local_files_only=bool(request.get("local_files_only", True)),
         allow_patterns=["*.json", "*.safetensors", "*.bin", "*.py", "*.txt", "README.md"],
     )
+    verify_weights(Path(snapshot), request.get("manifest", {}))
     device = "cuda" if request.get("device") == "cuda" and torch.cuda.is_available() else "cpu"
     model = TinyTimeMixerForPrediction.from_pretrained(snapshot, local_files_only=True)
     model.to(device)

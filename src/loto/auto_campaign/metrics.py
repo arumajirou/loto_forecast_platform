@@ -139,7 +139,7 @@ def nearest_unique_sorted(
 
 def prediction_variants(values: np.ndarray) -> dict[str, np.ndarray]:
     raw = np.asarray(values, dtype=float).reshape(-1)
-    rounded = np.clip(np.rint(raw), 1, 31)
+    rounded = np.clip(to_integer_forecast(raw), 1, 31)
     variants = {"raw": raw, "rounded": rounded}
     if raw.size > 1:
         variants["reconciled"] = nearest_unique_sorted(raw)

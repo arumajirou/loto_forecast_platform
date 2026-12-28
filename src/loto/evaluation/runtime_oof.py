@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
+from loto.evaluation.hit_pm1 import hit_pm1_matrix, to_integer_forecast
 from loto.evaluation.metric_registry import REQUIRED_BASELINE_IDS
 from loto.evaluation.prediction_seal import (
     seal_prediction_record,
@@ -103,6 +104,7 @@ def evaluate_paired_oof(
         raise ValueError("series is not in game geometry")
     slot = columns.index(first.series_id)
     rows: list[dict[str, Any]] = []
+    baseline_hits: list[dict[str, float]] = []
     inventory_hash = canonical_sha256([step.manifest.manifest_hash for step in steps])
     summary_path = directory / f"{inventory_hash}.oof-summary.json"
     if summary_path.exists():
@@ -145,9 +147,15 @@ def evaluate_paired_oof(
 
         metrics = score_sealed_series(m, sealed, read_scoring_actuals)
         baseline_errors = {}
+        baseline_hit: dict[str, float] = {}
         for key in REQUIRED_BASELINE_IDS:
             verify_sealed_prediction(control_seals[key])
             baseline_errors[key] = abs(actual - controls[key][slot])
+            rounded = to_integer_forecast(np.array([controls[key][slot]], dtype=np.float64))
+            baseline_hit[key] = float(
+                hit_pm1_matrix(np.array([actual], dtype=np.float64), rounded)[0]
+            )
+        baseline_hits.append(baseline_hit)
         rows.append(
             {
                 "run_id": m.run_id,
@@ -162,18 +170,24 @@ def evaluate_paired_oof(
             }
         )
 
-    def aggregate(errors: list[float]) -> dict[str, float]:
+    def aggregate(errors: list[float], hits: list[float]) -> dict[str, float]:
         e = np.asarray(errors, dtype=float)
         return {
-            "hit_at_1": float(np.mean(e <= 1)),
+            "hit_at_1": float(np.mean(hits)),
             "mae": float(np.mean(e)),
             "mse": float(np.mean(e**2)),
             "rmse": float(np.sqrt(np.mean(e**2))),
         }
 
-    model_metrics = aggregate([row["metrics"]["mae"] for row in rows])
+    model_metrics = aggregate(
+        [row["metrics"]["mae"] for row in rows],
+        [float(row["metrics"]["hit_at_1"]) for row in rows],
+    )
     baseline_metrics = {
-        key: aggregate([row["baseline_errors"][key] for row in rows])
+        key: aggregate(
+            [row["baseline_errors"][key] for row in rows],
+            [hits[key] for hits in baseline_hits],
+        )
         for key in REQUIRED_BASELINE_IDS
     }
     summary = {

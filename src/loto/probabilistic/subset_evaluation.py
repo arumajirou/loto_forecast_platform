@@ -15,13 +15,16 @@ from loto.evaluation.metrics_general import (
     probabilistic_metrics,
     set_overlap_metrics,
 )
+from loto.evaluation.theory_general import theoretical_bounds
 from loto.game.geometry import GameGeometry
 from loto.probabilistic.artifact_store import ProbabilisticArtifactStore
 from loto.probabilistic.dataset import DatasetBundle
+from loto.probabilistic.decoder import decode_select_distribution
 from loto.probabilistic.math.elementary_symmetric import (
     conditional_bernoulli_log_probability,
     fixed_cardinality_marginals,
 )
+from loto.probabilistic.math.position_marginals import averaged_position_marginals
 from loto.probabilistic.models.subset_native import (
     MODEL_ID,
     fit_conditional_bernoulli_map,
@@ -38,6 +41,7 @@ BASELINES = (
     "recent_value",
     "frequency",
     "statistical_shrinkage",
+    "theoretical_constant",
 )
 
 _LOWER_IS_BETTER = {
@@ -258,6 +262,10 @@ def _baseline_state(
     if name == "statistical_shrinkage":
         log_weights, marginals = _statistical_shrinkage_state(training_indicator)
         return _point_from_marginals(marginals, geometry), marginals, log_weights
+    if name == "theoretical_constant":
+        prediction = list(theoretical_bounds(geometry, tau=1).tau_prediction)
+        geometry.validate_outcome(prediction)
+        return prediction, _indicator_row(np.asarray(prediction), geometry), None
     raise KeyError(name)
 
 
@@ -285,6 +293,9 @@ def _baseline_joint_log_probability(
             actual_indices,
             geometry.positions,
         )
+    if name == "theoretical_constant":
+        predicted_indices = tuple(value - geometry.value_min for value in prediction)
+        return 0.0 if predicted_indices == actual_indices else floor
     predicted_indices = tuple(value - geometry.value_min for value in prediction)
     return 0.0 if predicted_indices == actual_indices else floor
 
@@ -312,7 +323,8 @@ def evaluate_cutoff(
         seed=seed,
         cardinality=geometry.positions,
     )
-    prediction = [value + geometry.value_min for value in posterior.point_indices]
+    positional = averaged_position_marginals(posterior.logit_draws, geometry.positions)
+    prediction = decode_select_distribution(positional, geometry, objective="within_tau")
     marginals = posterior.candidate_marginals
     joint_log_probability = posterior.posterior_predictive_log_probability(actual_indices)
     metrics = _score_prediction(
@@ -330,6 +342,7 @@ def evaluate_cutoff(
         "draw_id": bundle.draw_ids[cutoff],
         "actual": actual.astype(int).tolist(),
         "prediction": prediction,
+        "decoder_objective": "within_tau",
         "candidate_marginals": marginals.tolist(),
         "training_rows": int(posterior.training_rows),
         "optimizer_success": bool(posterior.optimizer_success),
@@ -371,6 +384,9 @@ def evaluate_cutoff(
                 "draw_id": bundle.draw_ids[cutoff],
                 "actual": actual.astype(int).tolist(),
                 "prediction": baseline_prediction,
+                "decoder_objective": (
+                    "top_k_inclusion" if name in ("frequency", "statistical_shrinkage") else "none"
+                ),
                 "candidate_marginals": baseline_marginals.tolist(),
                 **baseline_metrics,
             }

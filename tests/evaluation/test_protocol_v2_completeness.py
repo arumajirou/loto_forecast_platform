@@ -109,6 +109,7 @@ def test_protocol_v2_required_field_inventory_is_complete() -> None:
         "reconciliation_identity",
         "seed_inventory",
         "seed_aggregation_policy",
+        "hit_rounding",
         "search_space_identity",
         "resource_budget",
         "package_versions",

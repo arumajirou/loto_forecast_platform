@@ -16,17 +16,19 @@ model/backlog.yaml  --github_sync-->  issue comments, sub-issues, Projects field
 | Task | id, issue, state, title, depends_on, creates, edits, read, test, regression, goal, cases, body, notes, owner | id = 5000 + (issue - 480) * 10 + n |
 | RED test | file name, SHA-256 | Exists for every `ready` and `done` task |
 
-`read` accepts `path` or `path:first-last`. `creates` are new files, `edits` are existing files; together 1 to 3.
+`read` accepts `path`, `path:first-last`, `path::function` or `path::Class.method`. Names survive earlier cards; line
+numbers do not. `updates_tests` lists old tests that the RED author replaces. `red_wait` holds a card back until the
+operator did what it says. `creates` are new files, `edits` are existing files; together 1 to 3.
 
 ## State machine
 
 | State | Meaning | Who moves it on |
 |---|---|---|
 | needs_red | Goal and cases exist, no test | RED author writes and freezes the test, writes `body` -> ready |
-| ready | The local LLM may start when dependencies are done | Reviewer accepts and merges -> done |
+| ready | The local LLM may start when dependencies are done | `check` passes -> done |
 | needs_owner | Decision, permission or dependency file | Operator |
 | needs_runtime | Real GPU, database or network run | Operator |
-| done | Reviewed and merged | Final |
+| done | Passed `check` and committed (EXECUTED). `reviewed: true` after an independent review (VERIFIED) | Final |
 
 ## Change procedure
 
