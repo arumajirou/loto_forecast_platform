@@ -245,10 +245,9 @@ class Backlog:
                 "# Steps",
                 "1. Edit only `allowed_paths`. The test file is already in place; never edit it.",
                 f"2. Run `uv run --no-sync pytest -q -x {task['test']}` until it passes.",
-                "3. Run `uv run --no-sync ruff format`, then `uv run --no-sync ruff check --fix`,"
-                " on the Python files you changed.",
-                "4. Run the `done_when` command. Its report, unchanged, is your final message.",
-                "5. Stop with BLOCKED after 5 repairs, or when the same failure appears twice.",
+                "3. Run the `done_when` command. It also formats your files."
+                " Its report, unchanged, is your final message.",
+                "4. Stop with BLOCKED after 5 repairs, or when the same failure appears twice.",
                 "",
             ]
         return "\n".join(lines)
@@ -403,6 +402,7 @@ class Backlog:
             blocker = "no product file was changed"
         command, code, tail = "", 1, ""
         if not blocker:
+            tidy(self.root, product)
             for command in self.gates(task, product):
                 code, tail = run(command, self.root)
                 if code:
@@ -430,8 +430,11 @@ class Backlog:
         typed = [p for p in python if p in as_list(task, "creates") or p in scope]
         if typed:
             commands.append("mypy --follow-imports=silent " + " ".join(typed))
-        tests = " ".join(dict.fromkeys([*self.frozen_tests(task), *as_list(task, "regression")]))
-        return [*commands, f"pytest -q -p no:cacheprovider {tests}"]
+        frozen = list(self.frozen_tests(task))
+        for tests in (frozen, [p for p in as_list(task, "regression") if p not in frozen]):
+            if tests:
+                commands.append(f"pytest -q -p no:cacheprovider {' '.join(tests)}")
+        return commands
 
 
 def changed_files(root: Path) -> list[str]:
@@ -455,6 +458,14 @@ def run(command: str, root: Path) -> tuple[int, str]:
         text=True,
     )
     return result.returncode, "\n".join(result.stdout.splitlines()[-TAIL_LINES:])
+
+
+def tidy(root: Path, paths: list[str]) -> None:
+    """Format and apply safe lint fixes, so that the model spends no turn on layout."""
+    python = " ".join(p for p in paths if p.endswith(".py") and (root / p).is_file())
+    if python:
+        run(f"ruff check --fix --quiet {python}", root)
+        run(f"ruff format --quiet {python}", root)
 
 
 def freeze(backlog: Backlog, task: Task, source: Path) -> None:

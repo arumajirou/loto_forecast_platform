@@ -15,12 +15,23 @@ later and sees only your card text, your test and the code lines you name. Never
 6. Use small synthetic data with fixed seeds. Never use the network (a local `http.server` is allowed), the GPU,
    a real database, real draw results, holdout or prospective data. No skip, no xfail. The file runs in under 60 s.
 7. The test file has at most 200 lines and complete type hints. Lines have at most 100 characters.
-8. Open the files you need, and look at existing tests of the same module for fixtures. Do not write a plan.
+8. This message has the card, the issue, the closest old test and the code. Write the test and the draft first.
+   Open another file only for a name you must call and cannot see here: at most 5 files, only the needed lines.
+   Never open `scripts/sdd/`, other cards, other drafts or other `specs/` files. "What `check` tests" below is complete.
+   Long conversations make the model fail. Do not write a plan, and do not run the check again after it passed.
 9. Never use git to commit, push, stash, reset or switch. Never edit product code, `specs/` (except the draft),
    `pyproject.toml` or `uv.lock`.
 10. Run `done_when`, repair, and repeat at most 5 times. Final message: its report, unchanged.
 11. If the issue does not decide something that the test needs, choose the smallest reading and write it
     under `# Assumptions` in the draft. A reviewer reads that section.
+
+# What `check` tests
+
+It formats the test file for you. Then: only allowed files changed; every test asserts something; every case number
+is in the draft and names existing test functions; `now: fail` cases really fail and `now: pass` cases really pass today;
+no failure comes from a broken test; `read` names exist; regression files pass today; each file in `updates_tests`
+changed and lost no test and no assertion. If an old test fixes the behaviour that the card changes and it is not in
+`updates_tests`, stop and name that test: the card is wrong.
 
 # Draft format
 

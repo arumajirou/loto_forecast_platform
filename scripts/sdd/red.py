@@ -33,6 +33,7 @@ from scripts.sdd.backlog import SPEC, Backlog, BacklogError, Task, as_list  # no
 
 EXAMPLE = "test_hit_pm1_evaluation_scores.py"
 FULL_FILE_CHARS = 24_000
+MODEL_TEST_CHARS = 9_000
 MAX_BODY_CHARS = 6_000
 MAX_TEST_LINES = 200
 MAX_REGRESSION = 4
@@ -108,6 +109,19 @@ def related_tests(root: Path, paths: list[str]) -> list[str]:
     ][:20]
 
 
+def model_test(root: Path, paths: list[str], nearby: list[str]) -> str:
+    """The start of the old test that names the changed modules most often (fixtures, imports)."""
+    names = [Path(path).stem for path in paths]
+    if not nearby:
+        return ""
+    texts = {path: (root / path).read_text(encoding="utf-8") for path in nearby}
+    best = max(nearby, key=lambda path: sum(texts[path].count(name) for name in names))
+    text = texts[best]
+    if len(text) > MODEL_TEST_CHARS:
+        text = text[:MODEL_TEST_CHARS].rsplit("\n", 1)[0] + "\n# ... (cut)\n"
+    return f"# Closest existing test: {best}\n```python\n{text}```\n"
+
+
 def pack(backlog: Backlog, task: Task) -> str:
     if task not in waiting(backlog):
         raise BacklogError(f"{task['id']} takes no RED test now; see `next`")
@@ -136,12 +150,14 @@ def pack(backlog: Backlog, task: Task) -> str:
     nearby = related_tests(root, tool.allowed_paths(task))
     if nearby:
         parts.append("# Existing tests that name these modules\n" + "\n".join(nearby) + "\n")
+        parts.append(model_test(root, tool.allowed_paths(task), nearby))
     sources = as_list(task, "edits") + as_list(task, "updates_tests")
     if sources:
         parts.append("# Current code")
     for path in sources:
         text = (root / path).read_text(encoding="utf-8")
-        if len(text) <= FULL_FILE_CHARS or not path.endswith(".py"):
+        named = any(item.startswith(f"{path}:") for item in as_list(task, "read"))
+        if not named and len(text) <= FULL_FILE_CHARS or not path.endswith(".py"):
             parts.append(f"## {path}\n```\n{text}```\n")
         else:
             parts.append(
@@ -268,6 +284,8 @@ def weakened_tests(backlog: Backlog, task: Task) -> list[str]:
             text=True,
         ).stdout
         new = (backlog.root / path).read_text(encoding="utf-8")
+        if new == old:
+            found.append(f"{path}: the card says that this old test must change, but it did not")
         before, after = test_functions(old), test_functions(new)
         lost = [n for n in before if n not in after or assertions(after[n]) < assertions(before[n])]
         if lost:
@@ -362,6 +380,7 @@ def judge(backlog: Backlog, task: Task) -> tuple[list[str], str]:
     found += draft_problems(backlog, task, front, body) + weakened_tests(backlog, task)
     if found:
         return found, ""
+    tool.tidy(root, [test, *as_list(task, "updates_tests")])
     files = " ".join([test, *as_list(task, "updates_tests")])
     for command in (f"ruff check {files}", f"ruff format --check {files}"):
         code, tail = tool.run(command, root)

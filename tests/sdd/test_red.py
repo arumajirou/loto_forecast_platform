@@ -173,6 +173,12 @@ def test_incomplete_drafts_are_refused(
     assert message in capsys.readouterr().out
 
 
+def test_check_formats_the_test_itself(repo: Path) -> None:
+    author(repo, TEST.replace("limits.limit(12) == 9", "limits.limit( 12 )==9"))
+    assert call(repo, "check", "T-5001") == 0
+    assert (repo / "tests/test_limits.py").read_text(encoding="utf-8") == TEST
+
+
 def test_red_author_must_not_touch_product_code(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -185,6 +191,9 @@ def test_red_author_must_not_touch_product_code(
 def test_an_updated_old_test_must_not_become_weaker(repo: Path) -> None:
     backlog = tool.Backlog(repo)
     task = backlog.task("T-5001") | {"updates_tests": ["tests/test_old.py"]}
+    assert "must change" in red.weakened_tests(backlog, task)[0]
+    old = (repo / "tests/test_old.py").read_text(encoding="utf-8")
+    write(repo, {"tests/test_old.py": old.replace("limit(1) == 1", "limit(2) == 2")})
     assert red.weakened_tests(backlog, task) == []
     write(repo, {"tests/test_old.py": "def test_old() -> None: ...\n"})
     assert "test_old" in red.weakened_tests(backlog, task)[0]
@@ -216,8 +225,11 @@ def test_mutants_measure_how_strict_the_test_is(
 
 
 FAKE_OPENCODE = """#!{python}
-import pathlib, sys
+import pathlib, sys, time
 order, files = sys.argv[-1], pathlib.Path({answers!r})
+if (files / "llm-error").exists():
+    print("! retrying (attempt 5): generation failed: invalid_logits", flush=True)
+    time.sleep(60)
 kind = "red" if "RED" in order else "green"
 again = "retry" in sys.argv[sys.argv.index("--file") + 1]
 source = files / (kind + ("-2" if again else "-1"))
@@ -229,7 +241,7 @@ for path in source.rglob("*"):
 """
 
 
-def run_auto(repo: Path, tmp_path: Path, answers: dict[str, str]) -> str:
+def run_auto(repo: Path, tmp_path: Path, answers: dict[str, str], code: int = 0) -> str:
     for name in ("backlog.py", "red.py", "qwen4-auto.sh"):
         (repo / "scripts/sdd").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "scripts/sdd" / name, repo / "scripts/sdd" / name)
@@ -250,6 +262,7 @@ def run_auto(repo: Path, tmp_path: Path, answers: dict[str, str]) -> str:
         **{f"{name}_EMAIL": "t@example.com" for name in names},
         "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
         "QWEN4_LOGS": str(tmp_path / "logs"),
+        "QWEN4_PAUSE": "0",
     }
     done = subprocess.run(
         ["bash", "scripts/sdd/qwen4-auto.sh"],
@@ -259,7 +272,7 @@ def run_auto(repo: Path, tmp_path: Path, answers: dict[str, str]) -> str:
         capture_output=True,
         text=True,
     )
-    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.returncode == code, done.stdout + done.stderr
     assert tool.changed_files(repo) == []
     return done.stdout
 
@@ -292,3 +305,10 @@ def test_auto_script_undoes_a_failed_card_and_stops(repo: Path, tmp_path: Path) 
     assert "T-5001 実装 合格=no 試行=2" in output
     assert (repo / "src/limits.py").read_text(encoding="utf-8") == PRODUCT
     assert list((tmp_path / "logs").rglob("T-5001-green-failed.patch"))
+
+
+def test_auto_script_stops_when_the_llm_server_fails(repo: Path, tmp_path: Path) -> None:
+    output = run_auto(repo, tmp_path, {"llm-error": ""}, code=3)
+    assert output.count("== T-5001-red") == 2
+    assert "LLM側のエラー" in output
+    assert "合格=no" not in output

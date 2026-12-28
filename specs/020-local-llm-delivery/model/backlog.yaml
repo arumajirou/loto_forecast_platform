@@ -180,12 +180,16 @@ tasks:
     title: Refuse to rank results that used different rounding rules
     depends_on: [T-5002, T-5006, T-5007, T-5008]
     edits: [src/loto/evaluation/protocol_v2.py]
+    updates_tests: [tests/evaluation/test_protocol_v2_completeness.py]
+    read: ["src/loto/evaluation/hit_pm1.py"]
     test: tests/evaluation/test_hit_rounding_identity.py
     goal: The protocol identity contains `hit_rounding`; comparing two different values is an error.
     cases:
-      - Changing only `hit_rounding` changes the protocol hash.
-      - A record without the field is read as `raw_v0` and is not rewritten.
-      - Ranking records with different values raises ValueError.
+      - "`EvaluationProtocolV2` has the field `hit_rounding` (`raw_v0` or `half_up_v1`). A new protocol gets `half_up_v1`, the rule of `hit_pm1.HIT_ROUNDING`; any other value is a ValidationError."
+      - Changing only `hit_rounding` changes `protocol_hash`.
+      - "`read_protocol_artifact` reads a stored 2.0.0 record without the field as `raw_v0`, and the bytes of the file stay the same."
+      - "`assert_protocols_comparable` raises ValueError that names `hit_rounding` when the two values differ; equal protocols still pass."
+    notes: In the old test only add `hit_rounding` to the fixed field list. Its other tests stay. The default must not be `raw_v0`, because the scorers round since T-5002.
   - id: T-5005
     issue: 480
     state: done
@@ -242,6 +246,7 @@ tasks:
     depends_on: [T-5091]
     edits: [src/loto/evaluation/sentinel.py, src/loto/orchestration/research_v3.py]
     updates_tests: [tests/test_sentinel.py]
+    read: ["src/loto/orchestration/research_v3.py:36-48", "src/loto/orchestration/research_v3.py:405-446"]
     test: tests/evaluation/test_sentinel_holdout.py
     goal: Both controls require a chronological train / gap / test split and score only the test rows.
     cases:
