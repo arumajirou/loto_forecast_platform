@@ -65,7 +65,7 @@ tasks:
       - Only numpy is imported.
   - id: T-5002
     issue: 480
-    state: ready
+    state: done
     title: Use the integer rule in the evaluation scorers
     depends_on: [T-5001]
     edits: [src/loto/evaluation/accuracy_v2.py, src/loto/evaluation/metrics_general.py]
