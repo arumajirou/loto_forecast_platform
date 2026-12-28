@@ -415,7 +415,7 @@ tasks:
       `x_new.shape[0]` rows, and divide the tolerance by the square root of the test rows. In tests/test_sentinel.py add
       `split`, let `_honest_fit` return `x_new.shape[0]` rows and `_leaky_fit` return `x_new`, and give the leaking tests
       the leaking features of cases 2 and 3; returning the training labels is no leak on held-out rows.
-    state: ready
+    state: done
     red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
     read: ["src/loto/evaluation/sentinel.py", "src/loto/orchestration/research_v3.py::run_research", "src/loto/orchestration/research_v3.py:36-48"]
     regression: ["tests/test_research_v3.py"]

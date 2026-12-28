@@ -407,9 +407,9 @@ def run_research(
             features = np.arange(len(development), dtype=float).reshape(-1, 1)
 
             def _fit_predict(x: np.ndarray, y: np.ndarray, x_new: np.ndarray) -> np.ndarray:
-                del x, x_new
+                del x
                 med = np.median(y, axis=0)
-                return np.tile(med, (y.shape[0], 1))
+                return np.tile(med, (x_new.shape[0], 1))
 
             def _score(y_true: np.ndarray, y_pred: np.ndarray) -> float:
                 return float(
@@ -418,6 +418,10 @@ def run_research(
                     )["position_mae"]
                 )
 
+            n = len(slots)
+            test = max(1, n // 5)
+            gap = 1
+            train = n - gap - test
             perm = permutation_sentinel(
                 _fit_predict,
                 features,
@@ -427,8 +431,9 @@ def run_research(
                 higher_is_better=False,
                 tolerance=3.0
                 * float(np.std(np.abs(slots - np.median(slots, axis=0))))
-                / np.sqrt(max(len(slots), 1)),
+                / np.sqrt(test),
                 n_repeats=config.sentinel_repeats,
+                split=(train, gap, test),
             )
             sentinel = run_sentinel_suite(causality_verdicts + [perm])
             stage["sentinel"] = "SUCCEEDED"

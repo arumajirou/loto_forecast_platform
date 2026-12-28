@@ -69,7 +69,7 @@ class SentinelVerdict:
 
 def permutation_sentinel(
     fit_predict: Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray],
-    features: np.ndarray,
+    features: np.ndarray | Callable[[np.ndarray], np.ndarray],
     labels: np.ndarray,
     score: ScoreFn,
     *,
@@ -78,25 +78,50 @@ def permutation_sentinel(
     tolerance: float = 0.0,
     n_repeats: int = 20,
     seed: int = 42,
+    split: tuple[int, int, int],
 ) -> SentinelVerdict:
-    """Refit on label-permuted data ``n_repeats`` times and score.
+    """Refit on label-permuted data ``n_repeats`` times and score held-out rows.
 
     ``baseline`` is the theoretical score of an uninformative predictor (e.g. the exact
     within-tau ceiling from :mod:`loto.evaluation.theory_general`). ``tolerance`` should be
     set from the sampling noise of the score at this ``n``, not guessed.
     """
-    x = np.asarray(features)
     y = np.asarray(labels)
-    if x.shape[0] != y.shape[0]:
-        raise ValueError("features and labels must have the same number of rows")
+    n = y.shape[0]
+    train, gap, test = split
+    if train < 1 or test < 1 or gap < 0 or train + gap + test > n:
+        raise ValueError(
+            f"split {split} invalid: need train>=1, test>=1, gap>=0, train+gap+test<={n}"
+        )
     if n_repeats < 1:
         raise ValueError("n_repeats must be >= 1")
+    feat_fn: Callable[[np.ndarray], np.ndarray] | None = None
+    x_fixed: np.ndarray | None = None
+    if callable(features):
+        feat_fn = features
+    else:
+        x_fixed = np.asarray(features)
+        if x_fixed.shape[0] != n:
+            raise ValueError("features and labels must have the same number of rows")
     rng = np.random.default_rng(seed)
     scores: list[float] = []
+    train_end = train
+    gap_end = train + gap
+    test_end = train + gap + test
     for _ in range(n_repeats):
-        shuffled = y[rng.permutation(y.shape[0])]
-        prediction = fit_predict(x, shuffled, x)
-        scores.append(float(score(shuffled, np.asarray(prediction))))
+        y_train = y[:train_end][rng.permutation(train)]
+        y_test = y[gap_end:test_end][rng.permutation(test)]
+        if feat_fn is not None:
+            perm_y = y.copy()
+            perm_y[:train_end] = y_train
+            perm_y[gap_end:test_end] = y_test
+            x = np.asarray(feat_fn(perm_y))
+        else:
+            x = x_fixed
+        x_train = x[:train_end]
+        x_test = x[gap_end:test_end]
+        prediction = fit_predict(x_train, y_train, x_test)
+        scores.append(float(score(y_test, np.asarray(prediction))))
     observed = float(np.mean(scores))
     tripped = (
         observed > baseline + tolerance if higher_is_better else observed < baseline - tolerance
@@ -124,6 +149,7 @@ def time_shift_sentinel(
     higher_is_better: bool = True,
     tolerance: float = 0.0,
     shift: int = 1,
+    split: tuple[int, int, int],
 ) -> SentinelVerdict:
     """Score the model against labels shifted by ``shift`` draws.
 
@@ -137,8 +163,21 @@ def time_shift_sentinel(
     if y.shape[0] <= shift:
         raise ValueError("not enough rows to apply the shift")
     x_cut, y_shift = x[:-shift], y[shift:]
-    prediction = np.asarray(fit_predict(x_cut, y_shift, x_cut))
-    observed = float(score(y_shift, prediction))
+    n_shift = y_shift.shape[0]
+    train, gap, test = split
+    if train < 1 or test < 1 or gap < 0 or train + gap + test > n_shift:
+        raise ValueError(
+            f"split {split} invalid: need train>=1, test>=1, gap>=0, train+gap+test<={n_shift}"
+        )
+    train_end = train
+    gap_end = train + gap
+    test_end = train + gap + test
+    x_train = x_cut[:train_end]
+    x_test = x_cut[gap_end:test_end]
+    y_train = y_shift[:train_end]
+    y_test = y_shift[gap_end:test_end]
+    prediction = np.asarray(fit_predict(x_train, y_train, x_test))
+    observed = float(score(y_test, prediction))
     tripped = (
         observed > baseline + tolerance if higher_is_better else observed < baseline - tolerance
     )

@@ -105,7 +105,7 @@ tasks:
 - id: T-5092
   title: Score the permutation and time-shift controls on held-out rows
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5091
   card: cards/T-5092.md
