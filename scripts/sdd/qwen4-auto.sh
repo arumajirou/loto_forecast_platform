@@ -11,7 +11,8 @@ branch=$(git branch --show-current)
 command -v opencode > /dev/null || { echo "opencode が見つかりません"; exit 1; }
 logs="${QWEN4_LOGS:-$HOME/qwen4-logs}/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$logs"
 model=specs/020-local-llm-delivery/model/backlog.yaml
-tried=" "; written=0
+tried=" "; written=0; job=""
+trap '[[ -n $job ]] && kill "$job" 2> /dev/null; echo "中断しました"; exit 130' INT TERM
 py() { uv run --no-sync python "scripts/sdd/$1.py" "${@:2}"; }
 note() { echo "$*" | tee -a "$logs/summary.txt"; }
 
@@ -29,19 +30,48 @@ undo() { # 失敗した変更をパッチに残してから戻す
   git apply -R --index "$logs/$1.patch" || { echo "変更を戻せませんでした: $logs/$1.patch"; exit 1; }
 }
 
+llm() { # llm ログ 制限時間 表題 プロンプト 指示 : LLM側のエラーで終わったら 1
+  local log=$1 seconds=$2 shown
+  : > "$log"
+  timeout "$seconds" opencode run --title "$3" --file "$4" "$5" < /dev/null > "$log" 2>&1 &
+  job=$!
+  tail -n +1 -f --pid="$job" "$log" & shown=$!
+  while kill -0 "$job" 2> /dev/null; do
+    # 同じ会話の中で生成エラーが続くと回復しにくいので、5回目の再試行で打ち切る
+    grep -q 'retrying (attempt 5): generation failed' "$log" && kill "$job" 2> /dev/null
+    sleep 1
+  done
+  wait "$job" 2> /dev/null; job=""
+  wait "$shown" 2> /dev/null
+  ! grep -qE 'retrying \(attempt 5\): generation failed|^Error: generation failed' <(tail -n 5 "$log")
+}
+
 ask() { # ask 名前 制限時間 指示 検査コマンド... : 最大2回。最後の検査が合格なら 0
-  local name=$1 seconds=$2 order=$3 try head; shift 3
+  local name=$1 seconds=$2 order=$3 try=1 run=0 broken=0 healthy head; shift 3
   local prompt="$logs/$name.md"
   head=$(git rev-parse HEAD)
-  for try in 1 2; do
+  while ((try <= 2)); do
+    run=$((run + 1)); healthy=yes
     echo "== $name ($try 回目)"
-    timeout "$seconds" opencode run --title "$name-$try" --file "$prompt" "$order" \
-      < /dev/null 2>&1 | tee "$logs/$name-$try.log"
+    llm "$logs/$name-$run.log" "$seconds" "$name-$run" "$prompt" "$order" || healthy=no
     [[ $(git rev-parse HEAD) == "$head" && $(git branch --show-current) == "$branch" ]] ||
       { echo "モデルが git の履歴を変えたので止めました"; exit 1; }
     tries=$try
     "$@" > "$logs/$name-check.txt" 2>&1 && return 0
     tail -n 40 "$logs/$name-check.txt"
+    if [[ $healthy == no ]]; then # カードの失敗には数えない
+      broken=$((broken + 1))
+      if ((broken >= 2)); then
+        undo "$name-llm-error"
+        note "$name LLM側のエラーが続いたので、一括実行を止めました。カードの不合格ではありません"
+        echo "LLMサーバーを確認してから、同じコマンドをもう一度実行してください。ログ: $logs"
+        exit 3
+      fi
+      echo "LLM側のエラーです。新しい会話でやり直します"
+      sleep "${QWEN4_PAUSE:-30}"
+    else
+      try=$((try + 1))
+    fi
     prompt="$logs/$name-retry.md"
     { cat "$logs/$name.md"
       printf '\n# Previous attempt failed\nThe files may be partly written. Read them first, then make the smallest fix.\n```\n'
@@ -67,7 +97,8 @@ while :; do
       note "$card 実装 合格=yes 試行=$tries 誤り検出=${found:-測定できず} $((SECONDS - began))秒"
     else
       undo "$card-green-failed"
-      note "$card 実装 合格=no 試行=$tries $((SECONDS - began))秒（テストの誤りの可能性もあり、要確認）"
+      note "$card 実装 合格=no 試行=$tries $((SECONDS - began))秒（テストの誤りの可能性もあり、要確認）" \
+        "$(sed -n 's/^COMMAND: /落ちた検査: /p' "$logs/$card-green-check.txt")"
     fi
   elif ((written < limit)) && card=$(pick red) && [[ -n $card ]]; then
     tried+="red:$card "; written=$((written + 1))
