@@ -16,7 +16,7 @@ import pandas as pd
 import psycopg2
 import streamlit as st
 
-from config.db_config import DB_CONFIG
+from config.db_config import DB_CONFIG, connection_kwargs
 from src.data_access.loto_repository import (
     list_loto_tables,
     list_loto_values,
@@ -27,7 +27,7 @@ from src.ml.model_runner import run_loto_experiment, sweep_loto_experiments
 
 
 def _get_connection():
-    return psycopg2.connect(**DB_CONFIG)
+    return psycopg2.connect(**connection_kwargs())
 
 
 st.set_page_config(page_title="nf_loto_webui", layout="wide")

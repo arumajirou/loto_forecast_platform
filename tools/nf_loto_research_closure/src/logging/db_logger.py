@@ -10,11 +10,11 @@ from typing import Any, Dict, Optional, Sequence
 
 import psycopg2
 
-from config.db_config import DB_CONFIG
+from config.db_config import connection_kwargs
 
 
 def get_connection():
-    return psycopg2.connect(**DB_CONFIG)
+    return psycopg2.connect(**connection_kwargs())
 
 
 def log_run_start(
