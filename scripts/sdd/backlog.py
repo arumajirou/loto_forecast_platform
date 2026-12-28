@@ -292,9 +292,9 @@ class Backlog:
             for path, key in self.frozen_tests(task).items()
             if key in self.hashes
         }
-        own = "tests/sdd/test_backlog.py"
-        if (self.root / own).is_file():
-            frozen[own] = digest(self.root / own)
+        for own in ("tests/sdd/test_backlog.py", "tests/sdd/test_red.py"):
+            if (self.root / own).is_file():
+                frozen[own] = digest(self.root / own)
         rows: list[dict[str, Any]] = [
             {
                 "id": RED_TASK,

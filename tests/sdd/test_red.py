@@ -17,7 +17,10 @@ from scripts.sdd import red
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = tool.SPEC
 PRODUCT = "def limit(value: int) -> int:\n    return value\n"
-SOLUTION = "def limit(value: int) -> int:\n    if value > 9:\n        return 9\n    return value\n"
+SOLUTION = (
+    "def limit(value: int) -> int:\n    highest = 9\n"
+    "    return highest if value >= highest + 1 else value\n"
+)
 TEST = '''"""T-5001."""
 
 import limits
@@ -89,6 +92,7 @@ def repo(tmp_path: Path) -> Path:
             "src/limits.py": PRODUCT,
             "tests/test_old.py": "import limits\n\n\ndef test_old() -> None:\n"
             "    assert limits.limit(1) == 1\n",
+            "pyproject.toml": '[tool.pytest.ini_options]\npythonpath = ["src"]\n',
             ".gitignore": "__pycache__/\n.*_cache/\n",
             f"{SPEC}/model/backlog.yaml": MODEL,
             f"{SPEC}/implementer-rules.md": "# Implementer rules\n",
