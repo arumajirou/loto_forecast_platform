@@ -273,7 +273,7 @@ tasks:
 - id: T-5153
   title: Pass the decoding objective through the lifecycle
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5152
   card: cards/T-5153.md

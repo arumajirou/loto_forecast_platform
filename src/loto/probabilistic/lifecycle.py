@@ -16,7 +16,7 @@ from loto.probabilistic.catalog import get_probabilistic_model_spec
 from loto.probabilistic.config import execution_fingerprint
 from loto.probabilistic.dataset import DatasetBundle, task_arrays
 from loto.probabilistic.decision import choose_points
-from loto.probabilistic.decoder import decode
+from loto.probabilistic.decoder import DecodeObjective, decode, decode_select_distribution
 from loto.probabilistic.diagnostics import diagnose_probabilities
 from loto.probabilistic.models.reference import ReferencePosterior
 from loto.probabilistic.native import NativePosterior
@@ -267,7 +267,12 @@ def _fit_predict_once(
         value_min=bundle.geometry.value_min,
         lambda_mse=config.utility_lambda_mse,
     )
-    decoded = decode(mean, bundle.geometry, points)
+    if bundle.geometry.family == "select" and draws.shape[-2] == bundle.geometry.positions:
+        decoded = decode_select_distribution(
+            mean, bundle.geometry, objective=DecodeObjective.WITHIN_TAU
+        )
+    else:
+        decoded = decode(mean, bundle.geometry, points)
     diagnostics = _merge_native_diagnostics(
         posterior,
         mean=mean,

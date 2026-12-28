@@ -10,7 +10,7 @@
 | 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 0 | 1 | 4 |
 | 2 | #482 | P0 | 予測前のローカルLLMの退避と復帰 | なし | 0 | 0 | 0 | 4 |
 | 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 0 | 0 | 0 | 4 |
-| 2 | #495 | P0 | 番号の組のモデルを ±1 最適な選び方に変更 | #480 | 1 | 0 | 0 | 2 |
+| 2 | #495 | P0 | 番号の組のモデルを ±1 最適な選び方に変更 | #480 | 0 | 0 | 0 | 3 |
 | 2 | #496 | P0 | 複数ゲームの PostgreSQL 保存を修正 | なし | 0 | 2 | 1 | 0 |
 | 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 0 | 4 | 0 | 1 |
 | 3 | #483 | P0 | 分位点を確率分布と番号の選択へ接続 | #480, #481 | 0 | 3 | 1 | 0 |
@@ -81,7 +81,7 @@
 
 - [x] [T-5151](cards/T-5151.md) `done` Exact position probabilities for conditional Bernoulli
 - [x] [T-5152](cards/T-5152.md) `done` Decode subset models for Hit@±1 (after T-5151, T-5001)
-- [ ] [T-5153](cards/T-5153.md) `ready` Pass the decoding objective through the lifecycle (after T-5152)
+- [x] [T-5153](cards/T-5153.md) `done` Pass the decoding objective through the lifecycle (after T-5152)
 
 ## #496 複数ゲームの PostgreSQL 保存を修正
 

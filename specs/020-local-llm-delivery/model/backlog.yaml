@@ -1548,7 +1548,7 @@ tasks:
         select game, equal to `theoretical_bounds(GEOMETRY, tau=1).within_tau_ceiling`.
   - id: T-5153
     issue: 495
-    state: ready
+    state: done
     title: Pass the decoding objective through the lifecycle
     depends_on: [T-5152]
     edits: [src/loto/probabilistic/lifecycle.py]
