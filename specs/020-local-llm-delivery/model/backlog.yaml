@@ -159,7 +159,7 @@ tasks:
       - Variant raw with predictions 2.3 and 7.5 and actuals 1 and 9 has two True flags (today both are False while the rate is 1.0).
       - For every variant the mean of the flags equals the `hit_pm1` rate.
       - "`absolute_error` and `prediction` keep the raw values."
-    state: ready
+    state: done
     red_author: local-llm
     read: ["src/loto/auto_campaign/prospective_scoring_metrics.py::_score_candidates", "src/loto/auto_campaign/prospective_scoring_metrics.py::_matrix_variants", "src/loto/auto_campaign/metrics.py::score_draw_matrix", "src/loto/auto_campaign/metrics.py::score_vector", "src/loto/evaluation/hit_pm1.py::to_integer_forecast", "src/loto/evaluation/hit_pm1.py::hit_pm1_matrix"]
     regression: ["tests/auto_campaign/test_prospective_scoring_metrics.py"]

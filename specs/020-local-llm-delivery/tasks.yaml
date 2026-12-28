@@ -46,7 +46,7 @@ tasks:
 - id: T-5007
   title: Use the integer rule in the prospective prediction rows
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5003
   card: cards/T-5007.md

@@ -10,6 +10,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from loto.evaluation.hit_pm1 import to_integer_forecast
+
 from .metrics import nearest_unique_sorted, score_draw_matrix, score_vector, select_point_column
 from .persistence import sha256_file
 from .prospective_scoring_support import (
@@ -243,7 +245,7 @@ def _score_candidates(
                             ),
                             "hit_pm1": bool(
                                 abs(
-                                    values[row_index, position_index]
+                                    to_integer_forecast(values[row_index, position_index])
                                     - actual[row_index, position_index]
                                 )
                                 <= 1.0
