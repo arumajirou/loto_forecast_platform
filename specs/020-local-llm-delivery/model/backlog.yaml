@@ -2030,13 +2030,15 @@ tasks:
     issue: 497
     state: needs_red
     title: Continuity checks between draws
-    edits: [src/loto/data/canonical.py]
     test: tests/test_draw_continuity.py
     goal: Gaps, order mismatch, future dates and duplicate dates fail; unusual weekdays warn.
     cases:
       - Each of the first four table rows fails and lists the draw numbers.
       - Unusual weekdays only warn; correct data still passes for six games.
       - An exception needs a listed reason; there is no global off switch.
+    repairs: [{"stage": "pre", "reason": "The card lists only src/loto/data/canonical.py, but that file is Loto7-only (canonicalize_loto7 hardcodes n1-n7 and the LOTO7 plugin and is called only from orchestration entry points); the cross-draw check common to all six games must live in _quality_report in src/loto/data/integrated.py.", "edits": ["src/loto/data/integrated.py"], "note": "Verified facts: `_quality_report(frame, spec)` is defined at src/loto/data/integrated.py L38 and called from parse_stage (L239) for every game; it is the only quality gate on the six-game path, and it currently checks duplicate draw_no, invalid draw_date, result columns, number range/integer/section and within-row order only, with nothing between draws. `canonicalize_loto7` (src/loto/data/canonical.py) does not run for the other five games. Status is currently `\"PASS\" if not issues else \"FAIL\"` (L96), so the weekday warning and the same-numbers warning must not land in `issues` in a way that flips status to FAIL. `LotterySpec.draw_weekdays` exists (src/loto/data/lotteries.py L19, default empty tuple). When a file has no draw-number column, parser.py derives `draw_no` as 1..len(df) from the top row (src/loto/data/parser.py L182), so a newest-first file has draw_no increasing while dates descend; the order-vs-date mismatch must list the affected draw numbers. The canonical.py edit stays as listed; no other file changes."}]
+    edits: ["src/loto/data/canonical.py", "src/loto/data/integrated.py"]
+    notes: "Added by a card repair (pre): Verified facts: `_quality_report(frame, spec)` is defined at src/loto/data/integrated.py L38 and called from parse_stage (L239) for every game; it is the only quality gate on the six-game path, and it currently checks duplicate draw_no, invalid draw_date, result columns, number range/integer/section and within-row order only, with nothing between draws. `canonicalize_loto7` (src/loto/data/canonical.py) does not run for the other five games. Status is currently `\"PASS\" if not issues else \"FAIL\"` (L96), so the weekday warning and the same-numbers warning must not land in `issues` in a way that flips status to FAIL. `LotterySpec.draw_weekdays` exists (src/loto/data/lotteries.py L19, default empty tuple). When a file has no draw-number column, parser.py derives `draw_no` as 1..len(df) from the top row (src/loto/data/parser.py L182), so a newest-first file has draw_no increasing while dates descend; the order-vs-date mismatch must list the affected draw numbers. The canonical.py edit stays as listed; no other file changes."
   - id: T-5172
     issue: 497
     state: needs_red
