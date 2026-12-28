@@ -2465,7 +2465,7 @@ tasks:
   # ---------------------------------------------------------------- 500
   - id: T-5201
     issue: 500
-    state: needs_red
+    state: ready
     title: Synthetic draws with a planted rule
     creates: [src/loto/evaluation/planted_series.py]
     test: tests/evaluation/test_planted_series.py
@@ -2474,10 +2474,47 @@ tasks:
       - Every draw is legal for six games.
       - Strength 0 is a fair draw; the same seed gives the same data.
       - An oracle reaches the returned ceiling within sampling error.
-    read: ["src/loto/evaluation/null_series.py", "src/loto/evaluation/theory_general.py::theoretical_bounds", "src/loto/game/geometry.py::GameGeometry.validate_outcome", "src/loto/game/geometry.py::GameGeometry.column_names"]
-    regression: ["tests/evaluation/test_null_controls.py"]
     repairs: [{"stage": "green", "reason": "The frozen mini check divides per-position counts (mini_values.size = 2000 draws x 5 positions = 10000 integers) yet expects every one of the 31 bins within 0.02 of 5/31. The 31 bin proportions sum to exactly 1, and 31 * (5/31 - 0.02) = 4.38 > 1, so no legal mini output can satisfy the line; the test contradicts case 2 (strength 0 is a fair draw), the card does not.", "note": "Verified facts: mini has positions=5, value_min=1, value_max=31 (src/loto/game/geometry.py:195-204); column_names() returns only n1..n5 (no bonus column), so _values flattens 2000x5 = 10000 integers in [1, 31] and the 31 bin proportions sum to 1. A fair draw gives each value a per-position frequency of 1/31 ~ 0.0323, which is what the failure report shows (~0.031); 5/31 ~ 0.1613 is the per-draw inclusion probability, correct only if counts are divided by the number of draws (2000), or replaced by 1/31 when divided by positions, exactly as the numbers4 check in the same test does with 0.1. The line as written demands each bin be at least 5/31 - 0.02 = 0.1413, forcing the sum to at least 4.38 > 1: unsatisfiable for any legal output, so no correct code can pass. What the issue requires (case 2): strength 0 is a fair draw and the same seed gives the same data. Keep the seed-equality and numbers4 assertions and the rest of the test unchanged; only the mini expectation is wrong.", "frozen_line": "    assert np.all(np.abs(mini_counts - 5 / 31) < 0.02)"}]
     notes: "Added by a card repair (green): Verified facts: mini has positions=5, value_min=1, value_max=31 (src/loto/game/geometry.py:195-204); column_names() returns only n1..n5 (no bonus column), so _values flattens 2000x5 = 10000 integers in [1, 31] and the 31 bin proportions sum to 1. A fair draw gives each value a per-position frequency of 1/31 ~ 0.0323, which is what the failure report shows (~0.031); 5/31 ~ 0.1613 is the per-draw inclusion probability, correct only if counts are divided by the number of draws (2000), or replaced by 1/31 when divided by positions, exactly as the numbers4 check in the same test does with 0.1. The line as written demands each bin be at least 5/31 - 0.02 = 0.1413, forcing the sum to at least 4.38 > 1: unsatisfiable for any legal output, so no correct code can pass. What the issue requires (case 2): strength 0 is a fair draw and the same seed gives the same data. Keep the seed-equality and numbers4 assertions and the rest of the test unchanged; only the mini expectation is wrong."
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/evaluation/null_series.py", "src/loto/game/geometry.py::GameGeometry", "src/loto/game/geometry.py::geometry_for", "src/loto/game/geometry.py::known_games", "src/loto/evaluation/theory_general.py::theoretical_bounds", "src/loto/evaluation/theory_general.py::position_pmf", "src/loto/combinatorics/estimate.py::uniform_outcomes", "src/loto/evaluation/raw_baselines.py::geometry_for_logical_game"]
+    regression: ["tests/evaluation/test_null_controls.py"]
+    body: |
+      # Interface (do not change)
+
+      ```python
+      RULES: tuple[str, ...] = ("bias", "lag", "cycle", "shift")
+
+      @dataclass(frozen=True)
+      class PlantedSeries:
+          history: pd.DataFrame  # draw_no, draw_date + geometry.column_names()
+          ceiling: float         # expected per-slot Hit@±1 rate of the optimal predictor
+          optimal: np.ndarray    # shape (n_draws, positions): true-probability hit-optimal guess
+
+      def planted_series(game: str, rule: str, strength: float, n_draws: int, seed: int) -> PlantedSeries: ...
+      ```
+
+      # Rules
+      - `strength` in `[0, 1]`. `0` is a fair draw (uniform over that game's legal outcomes); `1` is the
+        strongest form of the rule. `rule` must be one of `RULES`; otherwise raise `ValueError`.
+      - Identical arguments and `seed` give byte-identical `history`; a different `seed` gives different data.
+      - Every row must satisfy `geometry.validate_outcome` for the game, for every rule.
+      - Select games (`mini`, `loto6`, `loto7`): vary the probability of choosing the number set and emit
+        ascending distinct values. Never offset, permute or otherwise move already-sorted values.
+      - `optimal[t, p]` is the guess for slot `p` of draw `t` that maximises `P(|pred - actual| <= 1)` under
+        the planted law. `ceiling` is that predictor's expected per-slot within-±1 rate (mean over slots and
+        draws), so an oracle using `optimal` reproduces `ceiling` within sampling error.
+      - Four rules: `bias` (some numbers likelier; may peak at both ends, not only the centre), `lag` (the
+        next value depends on the previous one), `cycle` (bias by draw index modulo a fixed period), `shift`
+        (bias begins partway through the series).
+      - No network, GPU, real draw results, holdout or prospective data.
+
+      # Assumptions
+      - `ceiling` is the per-slot within-±1 rate, matching the oracle test's realised `(np.abs(optimal - actual) <= 1).mean()`.
+      - `cycle` uses draw index modulo a period rather than weekday, so no real calendar dates are required;
+        `draw_date` is a synthetic sequential column and is not asserted by the test.
+      - The issue fixes the goal, the four rule shapes and the ceiling idea but not the signatures; the
+        names `planted_series`, `RULES`, `PlantedSeries`, `history`, `ceiling`, `optimal` are this card's choice.
   - id: T-5202
     issue: 500
     state: needs_red
