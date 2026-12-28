@@ -24,3 +24,5 @@ REQ-022,test_a_card_is_repaired_once_per_stage_and_twice_at_most,T-5000
 REQ-023,test_repair_opens_only_the_named_old_test,T-5000
 REQ-024,test_auto_script_ends_a_conversation_that_writes_nothing,T-5000
 REQ-025,test_auto_script_thinks_briefly_only_on_the_first_try,T-5000
+REQ-026,test_auto_script_stops_the_whole_conversation,T-5000
+REQ-027,test_auto_script_waits_for_an_old_conversation_but_not_for_a_manual_one,T-5000

@@ -281,7 +281,7 @@ def test_mutants_undo_each_change_so_a_replaced_call_is_checked(
 
 
 FAKE_OPENCODE = """#!{python}
-import os, pathlib, signal, sys, time
+import os, pathlib, signal, subprocess, sys, time
 if sys.argv[1] == "models":
     print("local/writer")
     print("local/coder")
@@ -297,6 +297,12 @@ if bad.exists() and any(card in title for card in bad.read_text().split()):
     pathlib.Path("src/limits.py").write_text("partial")
     print("! retrying (attempt 5): generation failed: invalid_logits", flush=True)
     time.sleep(60)
+if (files / "stubborn").exists() and "retry" not in sys.argv[sys.argv.index("--file") + 1]:
+    late = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(9); "
+    late += "open('src/limits.py', 'w').write('late')"
+    child = subprocess.Popen([sys.executable, "-c", late], start_new_session=True)
+    (files / "child").write_text(str(child.pid))
+    time.sleep(1)
 if (files / "interrupt").exists():
     pathlib.Path("src/limits.py").write_text("partial")
     timeout = pathlib.Path(f"/proc/{{os.getppid()}}/stat").read_text()
@@ -332,7 +338,7 @@ def run_auto(
         (repo / "scripts/sdd").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "scripts/sdd" / name, repo / "scripts/sdd" / name)
     git(repo, "add", "-A")
-    git(repo, "commit", "-qm", "tools")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "tools")
     write(tmp_path / "answers", answers)
     fake = {
         "opencode": FAKE_OPENCODE.format(python=sys.executable, answers=str(tmp_path / "answers")),
@@ -701,3 +707,42 @@ def test_auto_script_thinks_briefly_only_on_the_first_try(repo: Path, tmp_path: 
         ["local/coder", "T-5001-green-1"],
     ]
     assert "T-5001 実装 合格=yes 試行=1 " in output
+
+
+def running(pid: int) -> bool:
+    status = Path(f"/proc/{pid}/stat")
+    if not status.is_file():
+        return False
+    return status.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] != "Z"
+
+
+@pytest.mark.parametrize("ending", ["interrupt", "stall"])
+def test_auto_script_stops_the_whole_conversation(repo: Path, tmp_path: Path, ending: str) -> None:
+    run_auto(
+        repo,
+        tmp_path,
+        {ending: "", "stubborn": ""},
+        code=130 if ending == "interrupt" else 0,
+        QWEN4_STALL="2",
+    )
+    assert not running(int((tmp_path / "answers/child").read_text(encoding="utf-8")))
+    assert (repo / "src/limits.py").read_text(encoding="utf-8") == PRODUCT
+
+
+def test_auto_script_waits_for_an_old_conversation_but_not_for_a_manual_one(
+    repo: Path, tmp_path: Path
+) -> None:
+    sleeper = [sys.executable, "-c", "import time; time.sleep(120)", "opencode"]
+    manual = subprocess.Popen(sleeper, cwd=repo)
+    old = subprocess.Popen([*sleeper, "run", "--title", "T-5001-red-1"], cwd=repo)
+    try:
+        assert f"\n{old.pid} " in run_auto(repo, tmp_path, {}, code=1)
+        assert old.poll() is None
+        old.kill()
+        old.wait()
+        assert "== T-5001-red" in run_auto(repo, tmp_path, {"again": ""})
+        assert manual.poll() is None
+    finally:
+        for process in (manual, old):
+            process.kill()
+            process.wait()

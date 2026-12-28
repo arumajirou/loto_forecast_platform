@@ -36,6 +36,8 @@ test and only the code it needs. Scripts and independent reviewers make every de
 | REQ-023 | WHEN a repair opens an old test, THE tool SHALL refuse changes outside the functions that the repair names. | test_repair_opens_only_the_named_old_test |
 | REQ-024 | WHEN a conversation changes no file for a set time, THE automatic run SHALL end it and try once more in a new one. | test_auto_script_ends_a_conversation_that_writes_nothing |
 | REQ-025 | WHERE a short thinking level is set, THE automatic run SHALL use it only for the first try and keep every check. | test_auto_script_thinks_briefly_only_on_the_first_try |
+| REQ-026 | WHEN a conversation ends or is interrupted, THE automatic run SHALL stop all of its processes and confirm it before it undoes changes. | test_auto_script_stops_the_whole_conversation |
+| REQ-027 | WHEN a conversation of an earlier run still works in the folder, THE automatic run SHALL not start, and SHALL leave other OpenCode windows alone. | test_auto_script_waits_for_an_old_conversation_but_not_for_a_manual_one |
 
 ## Non-goals
 
