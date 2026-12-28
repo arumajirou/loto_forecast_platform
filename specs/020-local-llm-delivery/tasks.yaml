@@ -343,7 +343,7 @@ tasks:
 - id: T-5032
   title: Edge policy for probability outside the game range
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on: []
   card: cards/T-5032.md
 - id: T-5033

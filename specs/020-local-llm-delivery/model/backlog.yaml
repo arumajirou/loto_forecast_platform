@@ -1888,7 +1888,7 @@ tasks:
       - "Level mismatch" means `len(levels) != quantiles.shape[1]`.
   - id: T-5032
     issue: 483
-    state: ready
+    state: done
     title: Edge policy for probability outside the game range
     edits: [src/loto/probabilistic/integer_pmf.py]
     test: tests/probabilistic/test_integer_pmf_edge_policy.py

@@ -13,7 +13,7 @@
 | 2 | #495 | P0 | 番号の組のモデルを ±1 最適な選び方に変更 | #480 | 0 | 0 | 0 | 3 |
 | 2 | #496 | P0 | 複数ゲームの PostgreSQL 保存を修正 | なし | 0 | 2 | 1 | 0 |
 | 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 0 | 0 | 0 | 5 |
-| 3 | #483 | P0 | 分位点を確率分布と番号の選択へ接続 | #480, #481 | 1 | 1 | 1 | 1 |
+| 3 | #483 | P0 | 分位点を確率分布と番号の選択へ接続 | #480, #481 | 0 | 1 | 1 | 2 |
 | 3 | #497 | P1 | 抽せん回の欠けと日付の検査 | なし | 0 | 4 | 0 | 0 |
 | 3 | #503 | P1 | 再取得と訂正の記録 | なし | 0 | 3 | 1 | 0 |
 | 3 | #504 | P1 | 重みの照合と専用環境の検査 | なし | 0 | 2 | 1 | 0 |
@@ -100,7 +100,7 @@
 ## #483 分位点を確率分布と番号の選択へ接続
 
 - [x] [T-5031](cards/T-5031.md) `done` QuantileForecast contract (after T-5012)
-- [ ] [T-5032](cards/T-5032.md) `ready` Edge policy for probability outside the game range
+- [x] [T-5032](cards/T-5032.md) `done` Edge policy for probability outside the game range
 - [ ] [T-5033](cards/T-5033.md) `needs_red` Quantile adapter for the null controls (after T-5031, T-5032, T-5001)
 - [ ] [T-5034](cards/T-5034.md) `needs_owner` Measure out-of-range probability and choose the edge policy (after T-5033)
 
