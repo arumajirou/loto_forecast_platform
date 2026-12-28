@@ -63,6 +63,8 @@ QWEN4_RED_MODEL=提供元/テスト用 QWEN4_GREEN_MODEL=提供元/実装用 bas
 OpenCode 2 のプラグイン `.opencode/plugins/thinking-depth` が、モデル名に `#auto` が付いた会話だけで働きます。
 先に `opencode.json` のモデルに `auto` を加えます。`provider` で始まる旧形式では `"variants": {"auto": {}}`、
 `providers` で始まる新形式では `"variants": [{"id": "auto"}]` です。モデル名の指定も必要です。
+`variants` を書くと、OpenCode が自動で作る `low`、`medium`、`high` は使えなくなります。使い続けるものは一緒に書きます。
+旧形式の例: `"variants": {"auto": {}, "low": {"reasoningEffort": "low"}}`
 
 ```bash
 QWEN4_FAST=auto QWEN4_RED_MODEL=提供元/名前 QWEN4_GREEN_MODEL=提供元/名前 bash scripts/sdd/qwen4-auto.sh 5
