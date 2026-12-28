@@ -279,13 +279,10 @@ tasks:
 
   - id: T-5009
     issue: 480
-    state: needs_red
     title: Finish half-up rounding in the auto campaign candidate selection
     depends_on: [T-5008]
     edits: [src/loto/auto_campaign/accuracy.py]
-    read: ["src/loto/evaluation/hit_pm1.py", "src/loto/auto_campaign/accuracy.py::_candidate_position_metrics", "src/loto/auto_campaign/accuracy.py::_score_vector", "src/loto/auto_campaign/metrics.py::prediction_variants", "src/loto/auto_campaign/prospective_scoring_metrics.py::_matrix_variants"]
     test: tests/auto_campaign/test_half_up_candidate_metrics.py
-    regression: [tests/auto_campaign/test_accuracy.py, tests/auto_campaign/test_half_up_selection.py, tests/auto_campaign/test_prediction_variants.py]
     goal: No `np.rint` is left in `accuracy.py`; every forecast there is rounded with `to_integer_forecast`, and the clipping stays.
     cases:
       - "`_candidate_position_metrics` with prediction 2.5 and actual 4 in every origin gives `hit_pm1` 1.0 and `mae` 1.0 (today 0.0 and 2.0)."
@@ -294,6 +291,43 @@ tasks:
       - "`_score_vector` has `mae` exactly 0.0 for prediction 35 with actual 31, and for prediction -3 with actual 1."
       - "`_matrix_variants` on the one row [2.5, 40.0, -3.0] with `complete=False` has the `rounded` values exactly [[3, 31, 1]]."
     notes: Three `np.rint` calls are left, in `_candidate_position_metrics` and in the two unique-value counts. Cases 3 to 5 pass today; check exact values or `mae`, because Hit@±1 cannot see a clip bound that is wrong by 1. Do not rewrite old artifacts.
+    state: ready
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/auto_campaign/accuracy.py:1-22", "src/loto/auto_campaign/accuracy.py::_candidate_position_metrics", "src/loto/auto_campaign/accuracy.py::_calibrate_candidates", "src/loto/auto_campaign/accuracy.py::_choose_position_ensemble", "src/loto/evaluation/hit_pm1.py::to_integer_forecast", "src/loto/auto_campaign/metrics.py::prediction_variants", "src/loto/auto_campaign/prospective_scoring_metrics.py::_matrix_variants"]
+    regression: ["tests/auto_campaign/test_accuracy.py", "tests/auto_campaign/test_half_up_selection.py"]
+    body: |
+      # Change
+      `src/loto/auto_campaign/accuracy.py` — replace the three remaining `np.rint` calls with
+      `to_integer_forecast` (already imported from `loto.evaluation.hit_pm1`; it is
+      `floor(x + 0.5)`, so 2.5 -> 3 and 1.5 -> 2, unlike `np.rint` which rounds half to even):
+
+      1. `_candidate_position_metrics` (line 241):
+         `rounded = np.clip(np.rint(prediction), 1, 31)`
+         -> `rounded = np.clip(to_integer_forecast(prediction), 1, 31)`
+      2. `_calibrate_candidates` (line 529):
+         `pd.Series(np.rint(group["crossfit_prediction"])).nunique()`
+         -> `pd.Series(to_integer_forecast(group["crossfit_prediction"])).nunique()`
+      3. `_choose_position_ensemble` (line 607):
+         `pd.Series(np.rint(prediction)).nunique()`
+         -> `pd.Series(to_integer_forecast(prediction)).nunique()`
+
+      Keep every clip to the range [1, 31] and every surrounding formula unchanged.
+
+      # Rules
+      - Do not change any other function, any result key (`hit_pm1`, `hit_pm1_lcb`, `mae`, `mse`,
+        `rmse`, `rounded_unique`, `unique_ratio`, `prediction_std`, ...), or the raw-value
+        semantics of MAE/MSE/RMSE in other modules.
+      - `to_integer_forecast` raises `ValueError` on non-finite input; do not add extra guards.
+      - After the change, `grep -n "np.rint" src/loto/auto_campaign/accuracy.py` must be empty.
+      - Do not rewrite existing experiment artifacts or ledgers.
+
+      # Assumptions
+      - The notes' "two unique-value counts" are the `np.rint(...).nunique()` calls in
+        `_calibrate_candidates` (line 529) and `_choose_position_ensemble` (line 607); they get
+        the same replacement because the goal forbids any `np.rint` left in `accuracy.py`.
+      - In `_candidate_position_metrics`, `mae` keeps using the rounded, clipped prediction
+        (case 1 expects `mae` 1.0 for prediction 2.5 against actual 4), so only the rounding
+        rule changes, not which values feed the error.
   # ---------------------------------------------------------------- 490 (early: needed by every ranking)
   - id: T-5105
     issue: 490

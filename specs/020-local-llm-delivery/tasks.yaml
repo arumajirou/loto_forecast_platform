@@ -16,6 +16,7 @@ tasks:
     specs/020-local-llm-delivery/red/test_hit_rounding_identity.py: sha256:f306b14e84819b2d43d94ebf616c1c65c3cc7141d46fb9a94467fac725650eea
     specs/020-local-llm-delivery/red/test_protocol_v2_completeness.py: sha256:f30c1638a13a59bdd5336cd6f797567a66ee5d7f9b2c10020cacb02266f61a7f
     specs/020-local-llm-delivery/red/test_theoretical_bounds_doc.py: sha256:bd7566c341e5dddd44fdb34e152518cfb0ddf0f6b513a1974ddf85e584ba2d1a
+    specs/020-local-llm-delivery/red/test_half_up_candidate_metrics.py: sha256:0364c1dcca966acedff919a77bc25ef95c83ce10b81037e56736bcb05a1f115e
     specs/020-local-llm-delivery/red/test_causality_audit_missing_values.py: sha256:676f5c149b259434c8bf338ef2392cb9e4c2f2d13621691ae3449c071254809a
     specs/020-local-llm-delivery/red/test_prospective_theory_threshold.py: sha256:03eb7d04bfd113aa642c9b4f5abed7e6d4daccf37400474bb6e4a10b3f9fb7de
     tests/sdd/test_backlog.py: sha256:0c72ef29624267cbf14d71b8c846021e39d2bb63c7f0f01c1c5d5a9696e5fbf5
@@ -81,7 +82,7 @@ tasks:
 - id: T-5009
   title: Finish half-up rounding in the auto campaign candidate selection
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5008
   card: cards/T-5009.md
