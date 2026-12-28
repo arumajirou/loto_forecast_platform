@@ -9,7 +9,7 @@
 | 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 0 | 2 | 0 | 3 |
 | 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 0 | 1 | 5 |
 | 2 | #482 | P0 | 予測前のローカルLLMの退避と復帰 | なし | 0 | 2 | 0 | 4 |
-| 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 1 | 1 | 0 | 4 |
+| 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 0 | 1 | 0 | 5 |
 | 2 | #495 | P0 | 番号の組のモデルを ±1 最適な選び方に変更 | #480 | 0 | 1 | 0 | 3 |
 | 2 | #496 | P0 | 複数ゲームの PostgreSQL 保存を修正 | なし | 0 | 2 | 1 | 0 |
 | 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 0 | 2 | 0 | 5 |
@@ -78,7 +78,7 @@
 
 ## #484 kpi_lab の選択と採点を分離
 
-- [ ] [T-5045](cards/T-5045.md) `ready` Ignore the window for point methods that do not use it, and repair the old test (after T-5043, T-5044)
+- [x] [T-5045](cards/T-5045.md) `done` Ignore the window for point methods that do not use it, and repair the old test (after T-5043, T-5044)
 - [ ] [T-5046](cards/T-5046.md) `needs_red` Name the reference coverage after the draws it was measured on (after T-5042, T-5044, T-5045)
 - [x] [T-5041](cards/T-5041.md) `done` Split calibration into select and score
 - [x] [T-5042](cards/T-5042.md) `done` Keep sealed values away from the proposer (after T-5041)

@@ -218,16 +218,15 @@ def validate_proposal(
 _SYNONYMOUS_POINT_METHODS: dict[str, str] = {"seasonal_naive": "last"}
 
 #: The parameters each point method consumes. Parameters outside this set are
-#: noise for identity and are dropped before hashing: ``window`` is the
-#: look-back the point methods consume, ``ewm`` is parameterised by
-#: ``halflife`` instead of ``window``, and ``rolling_mean`` by ``window``.
+#: noise for identity and are dropped before hashing: ``window`` is consumed
+#: only by ``rolling_mean``, and ``ewm`` by ``halflife`` instead.
 _POINT_METHOD_PARAMS: dict[str, frozenset[str]] = {
-    "last": frozenset({"window"}),
-    "mean": frozenset({"window"}),
-    "median": frozenset({"window"}),
+    "last": frozenset(),
+    "mean": frozenset(),
+    "median": frozenset(),
     "ewm": frozenset({"halflife"}),
     "rolling_mean": frozenset({"window"}),
-    "drift": frozenset({"window"}),
+    "drift": frozenset(),
 }
 
 
@@ -285,15 +284,21 @@ class GridProposer:
         combos = self._combinations()
         proposals: list[Proposal] = []
         rejections: list[ProposalRejection] = []
+        seen: set[str] = getattr(self, "_seen_identities", set())
         while len(proposals) < count and self._cursor < len(combos):
             raw = combos[self._cursor]
             pid = f"grid-{self._cursor:06d}"
             self._cursor += 1
+            identity = canonical_parameters(raw)
+            if identity in seen:
+                continue
             proposal, rejection = validate_proposal(raw, source="grid", proposal_id=pid)
             if proposal:
+                seen.add(identity)
                 proposals.append(proposal)
             elif rejection:
                 rejections.append(rejection)
+        self._seen_identities = seen
         status: ProposalStatus = "ACCEPTED" if proposals else "REJECTED"
         return ProposerResult(
             status=status, proposals=tuple(proposals), rejections=tuple(rejections)

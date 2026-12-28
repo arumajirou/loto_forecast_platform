@@ -195,7 +195,7 @@ tasks:
         no-entry path (case 4): raise `MODEL_WEIGHTS_UNVERIFIED` and never call `subprocess.run`.
   - id: T-5045
     issue: 484
-    state: ready
+    state: done
     title: Ignore the window for point methods that do not use it, and repair the old test
     depends_on: [T-5043, T-5044]
     edits: [src/loto/kpi_lab/proposer.py]

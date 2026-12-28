@@ -105,7 +105,7 @@ tasks:
 - id: T-5045
   title: Ignore the window for point methods that do not use it, and repair the old test
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5043
   - T-5044
