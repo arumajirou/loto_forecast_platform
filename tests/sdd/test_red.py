@@ -226,6 +226,12 @@ def test_mutants_measure_how_strict_the_test_is(
 
 FAKE_OPENCODE = """#!{python}
 import pathlib, sys, time
+if sys.argv[1] == "models":
+    print("local/writer")
+    print("local/coder")
+    sys.exit()
+used = sys.argv[sys.argv.index("-m") + 1] if "-m" in sys.argv else "default"
+print("USED", used, sys.argv[sys.argv.index("--title") + 1], flush=True)
 order, files = sys.argv[-1], pathlib.Path({answers!r})
 if (files / "llm-error").exists():
     print("! retrying (attempt 5): generation failed: invalid_logits", flush=True)
@@ -241,7 +247,9 @@ for path in source.rglob("*"):
 """
 
 
-def run_auto(repo: Path, tmp_path: Path, answers: dict[str, str], code: int = 0) -> str:
+def run_auto(
+    repo: Path, tmp_path: Path, answers: dict[str, str], code: int = 0, **extra: str
+) -> str:
     for name in ("backlog.py", "red.py", "qwen4-auto.sh"):
         (repo / "scripts/sdd").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "scripts/sdd" / name, repo / "scripts/sdd" / name)
@@ -263,6 +271,7 @@ def run_auto(repo: Path, tmp_path: Path, answers: dict[str, str], code: int = 0)
         "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
         "QWEN4_LOGS": str(tmp_path / "logs"),
         "QWEN4_PAUSE": "0",
+        **extra,
     }
     done = subprocess.run(
         ["bash", "scripts/sdd/qwen4-auto.sh"],
@@ -312,3 +321,31 @@ def test_auto_script_stops_when_the_llm_server_fails(repo: Path, tmp_path: Path)
     assert output.count("== T-5001-red") == 2
     assert "LLM側のエラー" in output
     assert "合格=no" not in output
+
+
+def test_auto_script_uses_one_model_per_step_and_writes_tests_first(
+    repo: Path, tmp_path: Path
+) -> None:
+    path = repo / SPEC / "model/backlog.yaml"
+    first = path.read_text(encoding="utf-8")
+    block = first[first.index("  - id:") : first.index("  # ---- last")]
+    second = block.replace("T-5001", "T-5002").replace("test_limits", "test_more")
+    path.write_text(first.replace("  # ---- last", second + "  # ---- last"), encoding="utf-8")
+    tool.render(tool.Backlog(repo), check=False)
+    answers = {
+        "red-1/tests/test_limits.py": TEST,
+        f"red-1/{SPEC}/drafts/T-5001.md": DRAFT,
+        "green-1/src/limits.py": SOLUTION,
+    }
+    models = {"QWEN4_RED_MODEL": "local/writer", "QWEN4_GREEN_MODEL": "local/coder"}
+    output = run_auto(repo, tmp_path, answers, **models)
+    used = [line.split()[1:] for line in output.splitlines() if line.startswith("USED")]
+    assert used[0] == ["local/writer", "T-5001-red-1"]
+    assert used[1] == ["local/writer", "T-5002-red-1"]  # the fake answer does not fit this card
+    assert used[-1] == ["local/coder", "T-5001-green-1"]
+    assert tool.Backlog(repo).task("T-5001")["red_author"] == "local/writer"
+
+
+def test_auto_script_refuses_an_unknown_model(repo: Path, tmp_path: Path) -> None:
+    output = run_auto(repo, tmp_path, {}, code=1, QWEN4_GREEN_MODEL="local/typo")
+    assert "モデルが見つかりません: local/typo" in output

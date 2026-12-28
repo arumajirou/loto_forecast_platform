@@ -446,7 +446,7 @@ def accept(backlog: Backlog, task: Task) -> str:
     model = backlog.spec / "model/backlog.yaml"
     fields = {
         "state": "ready",
-        "red_author": "local-llm",
+        "red_author": json.dumps(os.environ.get("QWEN4_RED_MODEL") or "local-llm"),
         "read": as_list(front, "read"),
         "regression": as_list(front, "regression"),
         "body": body,
