@@ -19,6 +19,7 @@ SCRIPTS = (
     "run_meta_automodel_create.sh",
     "run_model_save_load_analyze.sh",
 )
+DUMMY = "dummy-value-for-test"
 LITERAL_DEFAULT = re.compile(r"\$\{(?:[A-Z_]*_)?(?:DB_PASSWORD|PGPASSWORD):?-(?!\}|\$)([^}]*)\}")
 
 
@@ -64,9 +65,9 @@ def test_scripts_stop_when_the_password_is_missing(name: str, password: str | No
 
 @pytest.mark.parametrize("name", SCRIPTS)
 def test_scripts_accept_a_password_without_printing_it(name: str) -> None:
-    result = _run_preamble(name, "dummy-value-for-test")
+    result = _run_preamble(name, DUMMY)
     assert result.returncode == 0, result.stderr
-    assert "dummy-value-for-test" not in result.stdout + result.stderr
+    assert DUMMY not in result.stdout + result.stderr
 
 
 def test_research_config_can_be_displayed_without_a_password() -> None:
@@ -87,9 +88,9 @@ def test_research_config_stops_when_the_password_is_missing(
 def test_research_config_reads_the_password_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("NF_LOTO_DB_PASSWORD", "dummy-value-for-test")
+    monkeypatch.setenv("NF_LOTO_DB_PASSWORD", DUMMY)
     config = _config()
-    assert config.connection_kwargs() == {**config.DB_CONFIG, "password": "dummy-value-for-test"}
+    assert config.connection_kwargs() == {**config.DB_CONFIG, "password": DUMMY}
 
 
 def test_research_code_connects_only_through_the_checked_helper() -> None:
