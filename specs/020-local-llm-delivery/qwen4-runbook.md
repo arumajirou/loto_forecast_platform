@@ -11,6 +11,13 @@
 bash scripts/sdd/qwen4-auto.sh 3
 ```
 
+テスト作成と実装に別のモデルを使うと、同じ思い込みが両方に入る危険を減らせます。名前は `opencode models` の表示どおりに書きます。
+モデルが違うときは、作れるテストをまとめて作ってから実装に移り、モデルの切り替えを減らします。省略すると今のモデルを使います。
+
+```bash
+QWEN4_RED_MODEL=提供元/テスト用 QWEN4_GREEN_MODEL=提供元/実装用 bash scripts/sdd/qwen4-auto.sh 3
+```
+
 | 結果の表示 | 意味 |
 |---|---|
 | `テスト 合格=yes` | 機械検査に合格し、テストを固定した。期待値の正しさは未確認 |
@@ -48,8 +55,11 @@ uv run --no-sync python scripts/sdd/backlog.py next
 カードを開始し、Qwen4 に渡す文章をファイルに保存します。
 
 ```bash
-uv run --no-sync python scripts/sdd/backlog.py start T-5001 > "${TMPDIR:-/tmp}/T-5001.md"
+uv run --no-sync python scripts/sdd/backlog.py start T-5001 --output "${TMPDIR:-/tmp}/T-5001.md"
 ```
+
+`> ファイル` では保存しないでください。エラーになったときに、前に保存した文章まで空になります。
+もう一度文章が必要なときは、`start` を `pack` に替えて実行します。
 
 OpenCode に渡します。すでに読み込まれているモデルを使い、`-m` で別のモデルを指定しないでください。
 別のモデルを指定すると、読み込み直しが起きることがあります。

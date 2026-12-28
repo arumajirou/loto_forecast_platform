@@ -369,8 +369,18 @@ class Backlog:
     def start(self, task: Task) -> str:
         if task not in self.startable():
             raise BacklogError(f"{task['id']} is not startable; see `next`")
-        if changed_files(self.root):
-            raise BacklogError("the working tree is not clean; use a fresh worktree")
+        frozen = self.frozen_tests(task)
+        for path in changed_files(self.root):  # a second `start` before any work is harmless
+            file = self.root / path
+            if (
+                path not in frozen
+                or not file.is_file()
+                or digest(file) != self.hashes[frozen[path]]
+            ):
+                raise BacklogError(
+                    f"the working tree is not clean ({path}); use a fresh worktree, "
+                    f"or `pack {task['id']}` to print the prompt again"
+                )
         text = self.pack(task)
         for path in self.frozen_tests(task):
             target = self.root / path
@@ -515,6 +525,10 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("start", "pack", "check", "freeze"):
         commands.add_parser(name).add_argument("task")
     commands.choices["freeze"].add_argument("test_file", type=Path)
+    for name in ("start", "pack"):
+        commands.choices[name].add_argument(
+            "--output", type=Path, help="write the prompt here; an error leaves the file as it was"
+        )
     args = parser.parse_args(argv)
     try:
         backlog = Backlog(args.repo_root.resolve())
@@ -541,7 +555,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if passed else 1
         else:
             task = backlog.task(args.task)
-            print(backlog.start(task) if args.command == "start" else backlog.pack(task))
+            text = backlog.start(task) if args.command == "start" else backlog.pack(task)
+            if args.output:
+                args.output.write_text(text + "\n", encoding="utf-8")
+                print(f"{args.task} -> {args.output}")
+            else:
+                print(text)
     except BacklogError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2

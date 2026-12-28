@@ -17,8 +17,8 @@ tasks:
     specs/020-local-llm-delivery/red/test_protocol_v2_completeness.py: sha256:f30c1638a13a59bdd5336cd6f797567a66ee5d7f9b2c10020cacb02266f61a7f
     specs/020-local-llm-delivery/red/test_theoretical_bounds_doc.py: sha256:bd7566c341e5dddd44fdb34e152518cfb0ddf0f6b513a1974ddf85e584ba2d1a
     specs/020-local-llm-delivery/red/test_causality_audit_missing_values.py: sha256:676f5c149b259434c8bf338ef2392cb9e4c2f2d13621691ae3449c071254809a
-    tests/sdd/test_backlog.py: sha256:0636a471c75e62c9b6c2123773107450843e05012a34183a1a88a90d2ac00796
-    tests/sdd/test_red.py: sha256:d45f7b26322df28b798afdc623b6205e0641340b8cccc64509a87c920a815333
+    tests/sdd/test_backlog.py: sha256:0c72ef29624267cbf14d71b8c846021e39d2bb63c7f0f01c1c5d5a9696e5fbf5
+    tests/sdd/test_red.py: sha256:8df96c696f93e8a575daf838ed714dee02e22dd6b7842a32a483ef1034ed6063
 - id: T-5001
   title: Shared integer rule for Hit@±1
   owner: local-llm
