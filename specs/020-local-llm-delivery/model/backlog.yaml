@@ -2243,7 +2243,7 @@ tasks:
       - `regression: []` because no existing test file calls `fetch_one` (checked `tests/`).
   - id: T-5232
     issue: 503
-    state: ready
+    state: done
     title: Append-only versions and correction detection
     depends_on: [T-5231]
     creates: [src/loto/data/versions.py]

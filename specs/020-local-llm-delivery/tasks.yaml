@@ -402,7 +402,7 @@ tasks:
 - id: T-5232
   title: Append-only versions and correction detection
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5231
   card: cards/T-5232.md
