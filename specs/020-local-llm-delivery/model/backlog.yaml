@@ -1832,7 +1832,7 @@ tasks:
   # ---------------------------------------------------------------- 483
   - id: T-5031
     issue: 483
-    state: ready
+    state: done
     title: QuantileForecast contract
     depends_on: [T-5012]
     creates: [src/loto/probabilistic/quantile_forecast.py]

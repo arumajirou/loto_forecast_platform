@@ -335,7 +335,7 @@ tasks:
 - id: T-5031
   title: QuantileForecast contract
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5012
   card: cards/T-5031.md
