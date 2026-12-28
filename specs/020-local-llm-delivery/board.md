@@ -15,7 +15,7 @@
 | 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 0 | 0 | 0 | 5 |
 | 3 | #483 | P0 | 分位点を確率分布と番号の選択へ接続 | #480, #481 | 0 | 0 | 1 | 3 |
 | 3 | #497 | P1 | 抽せん回の欠けと日付の検査 | なし | 0 | 1 | 0 | 3 |
-| 3 | #503 | P1 | 再取得と訂正の記録 | なし | 0 | 2 | 1 | 1 |
+| 3 | #503 | P1 | 再取得と訂正の記録 | なし | 1 | 1 | 1 | 1 |
 | 3 | #504 | P1 | 重みの照合と専用環境の検査 | なし | 0 | 2 | 1 | 0 |
 | 3 | #500 | P1 | 規則を仕込んだ合成データで検出力を測定 | #480 | 0 | 2 | 0 | 0 |
 | 4 | #491 | P1 | 配当倍率の基準を修正 | なし | 0 | 2 | 0 | 0 |
@@ -114,7 +114,7 @@
 ## #503 再取得と訂正の記録
 
 - [x] [T-5231](cards/T-5231.md) `done` Revalidate cached draw files
-- [ ] [T-5232](cards/T-5232.md) `needs_red` Append-only versions and correction detection (after T-5231)
+- [ ] [T-5232](cards/T-5232.md) `ready` Append-only versions and correction detection (after T-5231)
 - [ ] [T-5233](cards/T-5233.md) `needs_red` Obey robots.txt before every request
 - [ ] [T-5234](cards/T-5234.md) `needs_owner` Compare with the official results (after T-5232)
 
