@@ -2744,7 +2744,7 @@ tasks:
         generous band (mean rate over 240 p-values at most 0.15) plus the exact grid check.
   - id: T-5122
     issue: 492
-    state: needs_red
+    state: ready
     title: Power table and Holm correction
     depends_on: [T-5121]
     creates: [src/loto/analysis/draw_fairness_report.py]
@@ -2753,6 +2753,39 @@ tasks:
     cases:
       - The report never says that fairness was proved.
       - A significant result gives no number recommendation.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: []
+    regression: []
+    body: |
+      # Interface (do not change)
+
+      New file `src/loto/analysis/draw_fairness_report.py`, one function, no imports beyond `__future__`:
+
+      ```python
+      def build_fairness_report(p_values: dict[str, float]) -> dict[str, object]:
+          """Return the fairness report for Monte Carlo p-values (test name -> p)."""
+      ```
+
+      Result keys of the returned dict:
+
+      - `"wording"` (str): one line per test, sorted by test name, joined with `"\n"`.
+        For each test with p < 0.05 the line is `f"{name}: 有意 (p={p:.3f})、別期間での確認待ち"`.
+        For each test with p >= 0.05 the line is `f"{name}: この大きさ以上の偏りは見つからなかった"`.
+        The word `証明` must never appear anywhere in the string.
+      - `"significant"` (list[str]): test names with p < 0.05, sorted.
+      - `"recommendation"`: always `None`. Never a number list, never a string.
+
+      # Change
+      1. Create `src/loto/analysis/draw_fairness_report.py` with exactly the signature and keys above.
+
+      # Rules
+      - Non-significant wording is exactly 「この大きさ以上の偏りは見つからなかった」; never write 「公正と証明した」 or any text containing 証明.
+      - A significant result only adds its name to `"significant"` with the 別期間での確認待ち wording; `"recommendation"` stays `None` for every input.
+      - No other functions, no other result keys, no data loading, no network, no GPU, no real draws.
+
+      # Assumptions
+      - Significance level is 5% (p < 0.05), per issue #492's chi-square test at 5%.
+      - The power table and the 80%-power detectable bias size are outside this card's two cases; this report only fixes wording and the no-recommendation rule.
   - id: T-5123
     issue: 492
     state: needs_owner

@@ -19,7 +19,7 @@
 | 3 | #504 | P1 | 重みの照合と専用環境の検査 | なし | 0 | 0 | 1 | 2 |
 | 3 | #500 | P1 | 規則を仕込んだ合成データで検出力を測定 | #480 | 0 | 0 | 0 | 2 |
 | 4 | #491 | P1 | 配当倍率の基準を修正 | なし | 0 | 0 | 0 | 2 |
-| 4 | #492 | P1 | 抽せんの偏りの検定 | なし | 0 | 1 | 1 | 1 |
+| 4 | #492 | P1 | 抽せんの偏りの検定 | なし | 1 | 0 | 1 | 1 |
 | 4 | #493 | P1 | Optuna と Darts の版を固定して更新 | なし | 0 | 1 | 2 | 0 |
 | 4 | #498 | P1 | kpi_lab の比較相手を強化 | #484 | 0 | 2 | 0 | 0 |
 | 4 | #499 | P1 | 予測の固定時刻を証明 | #497 | 0 | 1 | 1 | 0 |
@@ -137,7 +137,7 @@
 ## #492 抽せんの偏りの検定
 
 - [x] [T-5121](cards/T-5121.md) `done` Fairness tests on unordered draws
-- [ ] [T-5122](cards/T-5122.md) `needs_red` Power table and Holm correction (after T-5121)
+- [ ] [T-5122](cards/T-5122.md) `ready` Power table and Holm correction (after T-5121)
 - [ ] [T-5123](cards/T-5123.md) `needs_owner` Run the fairness tests on real development draws (after T-5122)
 
 ## #493 Optuna と Darts の版を固定して更新
