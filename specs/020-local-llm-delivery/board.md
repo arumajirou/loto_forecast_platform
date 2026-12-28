@@ -6,7 +6,7 @@
 |---:|---|---|---|---|---:|---:|---:|---:|
 | 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 1 | 0 | 0 | 8 |
 | 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 0 | 0 | 0 | 4 |
-| 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 0 | 2 | 0 | 1 |
+| 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 1 | 1 | 0 | 1 |
 | 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 4 | 1 | 0 |
 | 2 | #482 | P0 | 予測前のローカルLLMの退避と復帰 | なし | 0 | 4 | 0 | 0 |
 | 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 0 | 4 | 0 | 0 |
@@ -52,7 +52,7 @@
 ## #505 0.90 の固定の合格線を理論上限との差に置換
 
 - [x] [T-5251](cards/T-5251.md) `done` Theory-aware threshold in sktime monitoring (after T-5003)
-- [ ] [T-5252](cards/T-5252.md) `needs_red` Theory-aware threshold in the sktime promotion gates (after T-5251)
+- [ ] [T-5252](cards/T-5252.md) `ready` Theory-aware threshold in the sktime promotion gates (after T-5251)
 - [ ] [T-5253](cards/T-5253.md) `needs_red` Paired drift monitoring for AutoGluon (after T-5251)
 
 ## #481 Chronos-3 の予測条件を修正
