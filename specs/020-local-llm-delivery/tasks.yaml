@@ -484,7 +484,7 @@ tasks:
 - id: T-5122
   title: Power table and Holm correction
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5121
   card: cards/T-5122.md

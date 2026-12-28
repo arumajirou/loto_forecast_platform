@@ -2744,7 +2744,7 @@ tasks:
         generous band (mean rate over 240 p-values at most 0.15) plus the exact grid check.
   - id: T-5122
     issue: 492
-    state: ready
+    state: done
     title: Power table and Holm correction
     depends_on: [T-5121]
     creates: [src/loto/analysis/draw_fairness_report.py]
