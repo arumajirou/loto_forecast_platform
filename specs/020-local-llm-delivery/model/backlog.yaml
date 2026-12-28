@@ -1373,7 +1373,7 @@ tasks:
         (case 3) can still pass today while the name does not exist yet.
   - id: T-5044
     issue: 484
-    state: ready
+    state: done
     title: Rename the search coverage records
     depends_on: [T-5042]
     edits: [src/loto/kpi_lab/ledger.py, src/loto/kpi_lab/state_machine.py]

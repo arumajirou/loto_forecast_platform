@@ -249,7 +249,7 @@ tasks:
 - id: T-5044
   title: Rename the search coverage records
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5042
   card: cards/T-5044.md

@@ -120,7 +120,7 @@ SUCCESSFUL_TERMINALS: tuple[TerminalState, ...] = (
     "BUDGET_EXHAUSTED",
 )
 
-_SCHEMA_VERSION = "1.0.0"
+_SCHEMA_VERSION = "2.0.0"
 
 
 @dataclass(frozen=True)
@@ -166,7 +166,7 @@ class ExperimentRecord:
     proposal_id: str
     proposal_source: str
     parameters: dict[str, Any]
-    sealed_coverage: float | None
+    search_coverage: float | None
     reference_coverage: float
     delta: float | None
     efficiency: float | None
@@ -691,7 +691,7 @@ class KpiLab:
                 proposal_id=proposal.proposal_id,
                 proposal_source=proposal.source,
                 parameters=dict(proposal.parameters),
-                sealed_coverage=None if model is None else model.sealed_coverage,
+                search_coverage=None if model is None else model.sealed_coverage,
                 reference_coverage=reference.sealed_coverage,
                 delta=delta,
                 efficiency=efficiency,
