@@ -57,6 +57,24 @@ QWEN4_RED_MODEL=提供元/テスト用 QWEN4_GREEN_MODEL=提供元/実装用 bas
 `low` 以外でも、OpenCode の設定でそのモデルに付けた variant の名前なら使えます。
 結果の `試行=1(low)` は、短い考えのまま合格したことを示します。独立レビューでは、このカードのテストを特に確認します。
 
+### 思考の上限を自動で変える（試験中）
+
+`QWEN4_FAST=auto` を付けると、各段階の1回目だけ、LLMを呼ぶたびに思考の上限を変えます。不合格なら今の深さでやり直します。
+OpenCode 2 のプラグイン `.opencode/plugins/thinking-depth` が、モデル名に `#auto` が付いた会話だけで働きます。
+先に `opencode.json` のモデルの `variants` に `{"id": "auto"}` を加えます。モデル名の指定も必要です。
+
+```bash
+QWEN4_FAST=auto QWEN4_RED_MODEL=提供元/名前 QWEN4_GREEN_MODEL=提供元/名前 bash scripts/sdd/qwen4-auto.sh 5
+```
+
+| 場面 | 上限（トークン） |
+|---|---|
+| カードの最初、コマンドや道具の失敗の直後 | 12,272 |
+| それ以外 | 4,096 |
+| 上限まで考えてもファイルを変えない返答が2回続いたとき | 2,048 |
+
+数値は仮の値で、速さと合格率への効果は測定していません。呼び出しごとの記録は `~/qwen4-logs/thinking-depth.jsonl` に残ります。
+
 特定のカードを飛ばすときは番号を並べます。そのカードに依存するカードも進みません。
 
 ```bash
