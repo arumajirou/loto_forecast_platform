@@ -3144,7 +3144,7 @@ tasks:
   # ---------------------------------------------------------------- 494
   - id: T-5141
     issue: 494
-    state: ready
+    state: needs_red
     title: Pool probability distributions
     depends_on: [T-5033, T-5103]
     creates: [src/loto/ensemble/pmf_pool.py]
@@ -3154,57 +3154,9 @@ tasks:
       - The result is non-negative and sums to 1; one member returns itself.
       - Without a signal the weights do not win falsely more than about 5 %.
       - The default is the equal mean unless the weights win on unused draws.
-    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
     read: ["src/loto/ensemble/stacking.py", "src/loto/evaluation/theory_general.py::position_pmf"]
-    regression: []
-    body: |
-      # Interface (do not change)
-
-      New file `src/loto/ensemble/pmf_pool.py`. All arrays `float`. A per-position PMF row sums to 1
-      over the last axis. `targets`/`eval_targets` are integer value indices in `[0, numbers)`.
-
-      ```python
-      def uniform_pmf(positions: int, numbers: int) -> np.ndarray: ...
-      def combine(pmfs: np.ndarray, weights: np.ndarray | None = None) -> np.ndarray: ...
-      def fit_weights(pmfs: np.ndarray, targets: np.ndarray, *, shrink: float = 0.5) -> np.ndarray: ...
-      def pool(pmfs: np.ndarray, targets: np.ndarray, eval_targets: np.ndarray, *, shrink: float = 0.5) -> np.ndarray: ...
-      ```
-
-      - `uniform_pmf`: fair (uniform-draw) distribution, shape `(positions, numbers)`, every entry
-        `1 / numbers`. Always available as a fixed candidate member.
-      - `combine`: weighted mean of member PMFs. `pmfs` is `(members, positions, numbers)`;
-        `weights` is `(members,)`, non-negative and summing to 1, or `None` for the equal mean.
-        Returns `(positions, numbers)`, non-negative, each row summing to 1. One member returns itself.
-      - `fit_weights`: member weights from out-of-sample log loss, shrunk toward the equal weights.
-        `pmfs` is `(samples, members, positions, numbers)`; `targets` is `(samples, positions)`.
-        Returns `(members,)`, non-negative, summing to 1. Log loss is the mean of
-        `-log(combined[s, p, targets[s, p]])` over samples and positions, where `combined` is the
-        weighted mean of `pmfs` over the member axis.
-      - `pool`: composes the members. Fit weights on `(pmfs, targets)`; use them only if the weighted
-        combination beats the equal mean (strictly lower log loss) on the unused draws
-        `(pmfs, eval_targets)`; otherwise return the equal mean. `pmfs` is
-        `(samples, members, positions, numbers)`; returns `(samples, positions, numbers)`.
-
-      # Change
-      1. Add `src/loto/ensemble/pmf_pool.py` with the four functions above. Reuse the member/weight
-         conventions of `stacking.NonNegativeEnsemble` (weights non-negative, sum to 1) and the exact
-         per-slot fair distribution idea of `theory_general.position_pmf`.
-
-      # Rules
-      - Do not change `stacking.py`, `theory_general.py`, or any other file.
-      - `combine` and `fit_weights` outputs must be non-negative and sum to 1.
-      - With no predictive signal the shrunk weights must not beat the equal mean on unused draws by
-        more than about 5 % (case 2 enforces the bound).
-      - `pool` defaults to the equal mean; switch to the fitted weights only when they win on
-        `eval_targets` (case 3 enforces both directions).
-
-      # Assumptions
-      - "Win on unused draws" means strictly lower log loss than the equal mean on `eval_targets`;
-        ties or worse keep the equal mean.
-      - Shrinkage blends the log-loss-optimal weights with the equal weights (the `shrink` factor is
-        the weight of the equal blend); the optimiser itself is free.
-      - The fair distribution is a fixed candidate available to the weighting; the tests do not pin its
-        exact weight, only that `uniform_pmf` is flat and sums to 1.
+    repairs: [{"stage": "green", "reason": "The frozen test helper _constructed_case uses 5 indices on a 4-dimensional array, causing an IndexError that prevents the test from running.", "note": "The helper `_constructed_case` creates a 4D array with shape (samples, members, positions, numbers). Line 39 uses 5 indices `[:, 0, :, :, 0]` which is invalid for a 4D array. The issue requires that pool correctly chooses between equal weights and fitted weights based on whether the weights win on unused draws. The test logic is sound; only the indexing needs correction to `pmfs[:, 0, :, 0] = 0.85`.", "frozen_line": "    pmfs[:, 0, :, :, 0] = 0.85"}]
+    notes: "Added by a card repair (green): The helper `_constructed_case` creates a 4D array with shape (samples, members, positions, numbers). Line 39 uses 5 indices `[:, 0, :, :, 0]` which is invalid for a 4D array. The issue requires that pool correctly chooses between equal weights and fitted weights based on whether the weights win on unused draws. The test logic is sound; only the indexing needs correction to `pmfs[:, 0, :, 0] = 0.85`."
   - id: T-5142
     issue: 494
     state: needs_red
