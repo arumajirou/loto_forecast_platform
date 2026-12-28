@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-PASSWORD_ENV = "NF_LOTO_DB_PASSWORD"
+ENV_NAME = "NF_LOTO_DB_PASSWORD"
 
 # Safe to display: it never contains the password.
 DB_CONFIG: dict[str, Any] = {
@@ -18,7 +18,7 @@ DB_CONFIG: dict[str, Any] = {
 
 def connection_kwargs() -> dict[str, Any]:
     """Return the arguments for ``psycopg2.connect``, or stop when no password is set."""
-    password = os.environ.get(PASSWORD_ENV, "")
+    password = os.environ.get(ENV_NAME, "")
     if not password:
-        raise RuntimeError(f"環境変数 {PASSWORD_ENV} に DB のパスワードを設定してください。")
+        raise RuntimeError(f"環境変数 {ENV_NAME} に DB のパスワードを設定してください。")
     return {**DB_CONFIG, "password": password}
