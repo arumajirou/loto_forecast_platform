@@ -477,7 +477,7 @@ tasks:
 - id: T-5121
   title: Fairness tests on unordered draws
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on: []
   card: cards/T-5121.md
 - id: T-5122

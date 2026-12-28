@@ -2654,7 +2654,7 @@ tasks:
   # ---------------------------------------------------------------- 492
   - id: T-5121
     issue: 492
-    state: ready
+    state: done
     title: Fairness tests on unordered draws
     creates: [src/loto/analysis/draw_fairness.py]
     test: tests/analysis/test_draw_fairness.py
