@@ -446,7 +446,7 @@ tasks:
 - id: T-5201
   title: Synthetic draws with a planted rule
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on: []
   card: cards/T-5201.md
 - id: T-5202

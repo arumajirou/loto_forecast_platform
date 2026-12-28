@@ -2465,7 +2465,7 @@ tasks:
   # ---------------------------------------------------------------- 500
   - id: T-5201
     issue: 500
-    state: ready
+    state: done
     title: Synthetic draws with a planted rule
     creates: [src/loto/evaluation/planted_series.py]
     test: tests/evaluation/test_planted_series.py
