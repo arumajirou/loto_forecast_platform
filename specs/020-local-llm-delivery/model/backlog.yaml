@@ -286,7 +286,7 @@ tasks:
     goal: No `np.rint` is left in `accuracy.py`; every forecast there is rounded with `to_integer_forecast`, and the clipping stays.
     cases:
       - "`_candidate_position_metrics` with prediction 2.5 and actual 4 in every origin gives `hit_pm1` 1.0 and `mae` 1.0 (today 0.0 and 2.0)."
-      - "`_candidate_position_metrics` with predictions 1.5 and 2.5 gives `rounded_unique` 2 (today 1)."
+      - "`_candidate_position_metrics` with predictions 1.5 and 2.5 at two origins of one and the same `unique_id` gives one row with `points` 2 and `rounded_unique` 2 (today 1). The function groups by `unique_id`, so different ids would give separate rows."
       - "`prediction_variants([2.5, 40.0, -3.0])` has the `rounded` values exactly [3, 31, 1]."
       - "`_score_vector` has `mae` exactly 0.0 for prediction 35 with actual 31, and for prediction -3 with actual 1."
       - "`_matrix_variants` on the one row [2.5, 40.0, -3.0] with `complete=False` has the `rounded` values exactly [[3, 31, 1]]."

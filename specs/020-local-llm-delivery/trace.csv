@@ -16,3 +16,9 @@ REQ-014,test_an_updated_old_test_must_not_become_weaker,T-5000
 REQ-015,test_mutants_measure_how_strict_the_test_is,T-5000
 REQ-016,test_auto_script_undoes_a_failed_card_and_stops,T-5000
 REQ-017,test_auto_script_postpones_a_card_with_llm_errors,T-5000
+REQ-018,test_reopen_makes_a_ready_card_need_a_new_test,T-5000
+REQ-019,test_equal_file_names_of_two_cards_keep_their_own_frozen_test,T-5000
+REQ-020,test_auto_script_repairs_a_card_and_tries_it_again,T-5000
+REQ-021,test_repair_cannot_loosen_a_card,T-5000
+REQ-022,test_a_card_is_repaired_once_per_stage_and_twice_at_most,T-5000
+REQ-023,test_repair_opens_only_the_named_old_test,T-5000

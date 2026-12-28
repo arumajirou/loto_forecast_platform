@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from scripts.sdd import backlog as tool
-from scripts.sdd import red
+from scripts.sdd import red, repair
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = tool.SPEC
@@ -97,8 +97,9 @@ def repo(tmp_path: Path) -> Path:
             f"{SPEC}/model/backlog.yaml": MODEL,
             f"{SPEC}/implementer-rules.md": "# Implementer rules\n",
             f"{SPEC}/red-author-rules.md": "# RED author rules\n",
+            f"{SPEC}/card-repair-rules.md": "# Card repair rules\n",
             f"{SPEC}/issues/480.md": "# Issue 480\n",
-            f"{SPEC}/red/{red.EXAMPLE}": "EXAMPLE = 1\n",
+            f"{SPEC}/{red.EXAMPLE}": "EXAMPLE = 1\n",
         },
     )
     tool.render(tool.Backlog(root), check=False)
@@ -224,6 +225,43 @@ def test_mutants_measure_how_strict_the_test_is(
     assert (repo / "src/limits.py").read_text(encoding="utf-8") == SOLUTION
 
 
+def test_reopen_makes_a_ready_card_need_a_new_test(repo: Path) -> None:
+    path = repo / SPEC / "model/backlog.yaml"
+    before = path.read_text(encoding="utf-8")
+    by_hand = (
+        "  - {id: T-5009, issue: 480, owner: operator, state: needs_owner, "
+        "title: By hand, goal: Decide.}\n"
+    )
+    path.write_text(before + by_hand, encoding="utf-8")
+    tool.render(tool.Backlog(repo), check=False)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "a card without a test")
+    assert call(repo, "reopen", "T-5009") == 2
+    author(repo)
+    assert call(repo, "accept", "T-5001") == 0
+    accepted = path.read_text(encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "ready")
+    assert call(repo, "reopen", "T-5001") == 0
+    task = tool.Backlog(repo).task("T-5001")
+    assert task["state"] == "needs_red"
+    assert "body" not in task and "red_author" not in task
+    assert task["cases"] == ["Values above 9 become 9.", "Small values stay."]
+    assert "# ---- last comment" in path.read_text(encoding="utf-8")
+    assert not list((repo / SPEC / "red").rglob("test_limits.py"))
+    assert not (repo / SPEC / "drafts/T-5001.md").exists()
+    assert "T-5001" not in tool.Backlog(repo).hashes
+    assert tool.Backlog(repo).problems() == []
+    assert tool.main(["--repo-root", str(repo), "render", "--check"]) == 0
+    reopened = path.read_text(encoding="utf-8")
+    assert call(repo, "reopen", "T-5001") == 0  # nothing left to undo
+    assert path.read_text(encoding="utf-8") == reopened
+    git(repo, "commit", "-qam", "reopened")
+    author(repo)
+    assert call(repo, "accept", "T-5001") == 0
+    assert path.read_text(encoding="utf-8") == accepted
+
+
 def test_mutants_undo_each_change_so_a_replaced_call_is_checked(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -262,7 +300,7 @@ if (files / "interrupt").exists():
     timeout = pathlib.Path(f"/proc/{{os.getppid()}}/stat").read_text()
     os.kill(int(timeout.rsplit(")", 1)[1].split()[1]), signal.SIGTERM)  # the script
     time.sleep(60)
-kind = "red" if "RED" in order else "green"
+kind = "repair" if "-repair-" in title else "red" if "RED" in order else "green"
 again = "retry" in sys.argv[sys.argv.index("--file") + 1]
 source = files / (kind + ("-2" if again else "-1"))
 for path in source.rglob("*"):
@@ -285,7 +323,7 @@ def add_second_card(repo: Path) -> None:
 def run_auto(
     repo: Path, tmp_path: Path, answers: dict[str, str], code: int = 0, **extra: str
 ) -> str:
-    for name in ("backlog.py", "red.py", "qwen4-auto.sh"):
+    for name in ("backlog.py", "red.py", "repair.py", "qwen4-auto.sh"):
         (repo / "scripts/sdd").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "scripts/sdd" / name, repo / "scripts/sdd" / name)
     git(repo, "add", "-A")
@@ -430,3 +468,198 @@ def test_auto_script_uses_one_model_per_step_and_writes_tests_first(
 def test_auto_script_refuses_an_unknown_model(repo: Path, tmp_path: Path) -> None:
     output = run_auto(repo, tmp_path, {}, code=1, QWEN4_GREEN_MODEL="local/typo")
     assert "モデルが見つかりません: local/typo" in output
+
+
+def test_equal_file_names_of_two_cards_keep_their_own_frozen_test(repo: Path) -> None:
+    path = repo / SPEC / "model/backlog.yaml"
+    add_second_card(repo)
+    path.write_text(
+        path.read_text("utf-8").replace("tests/test_more.py", "tests/more/test_limits.py")
+    )
+    tool.render(tool.Backlog(repo), check=False)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "second card")
+    author(repo)
+    assert call(repo, "accept", "T-5001") == 0
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "ready")
+    other = TEST.replace("T-5001", "T-5002")
+    write(repo, {"tests/more/test_limits.py": other, f"{SPEC}/drafts/T-5002.md": DRAFT})
+    assert call(repo, "accept", "T-5002") == 0
+    backlog = tool.Backlog(repo)
+    texts = [backlog.red_path(task).read_text("utf-8") for task in backlog.tasks]
+    assert texts == [TEST, other]
+
+
+def test_a_test_frozen_before_the_folders_stays_valid(repo: Path) -> None:
+    author(repo)
+    assert call(repo, "accept", "T-5001") == 0
+    new = tool.Backlog(repo).red_path(tool.Backlog(repo).task("T-5001"))
+    new.rename(repo / SPEC / "red/test_limits.py")
+    backlog = tool.Backlog(repo)
+    assert backlog.problems() == []
+    assert call(repo, "reopen", "T-5001") == 0
+    assert not (repo / SPEC / "red/test_limits.py").exists()
+
+
+# ----------------------------------------------------------------- card repair
+PROPOSAL = f"{SPEC}/drafts/T-5001.repair.yaml"
+OLD_TEST = """import limits
+
+START = 12
+
+
+def test_big_values_stay() -> None:
+    assert limits.limit(START) == 12
+
+
+def test_old() -> None:
+    assert limits.limit(1) == 1
+"""
+REPAIR = """verdict: card
+reason: test_big_values_stay expects 12 to stay, but case 1 needs 9.
+tests:
+  - path: tests/test_old.py
+    change: [test_big_values_stay]
+    line: assert limits.limit(START) == 12
+    contradicts: 1
+"""
+
+
+def fix(root: Path, *args: str) -> int:
+    return repair.main(["--repo-root", str(root), *args])
+
+
+def test_repair_opens_only_the_named_old_test(repo: Path) -> None:
+    write(repo, {"tests/test_old.py": OLD_TEST})
+    git(repo, "commit", "-qam", "old test")
+    before = tool.Backlog(repo).task("T-5001")
+    write(repo, {PROPOSAL: REPAIR})
+    assert fix(repo, "check", "T-5001", "red") == 0
+    assert fix(repo, "apply", "T-5001", "red") == 0
+    backlog = tool.Backlog(repo)
+    task = backlog.task("T-5001")
+    assert task["updates_tests"] == ["tests/test_old.py"]
+    assert [task[key] for key in ("goal", "cases")] == [before[key] for key in ("goal", "cases")]
+    assert task["repairs"][0]["evidence"][0]["contradicts"] == 1
+    assert "test_big_values_stay expects" in backlog.card(task)
+    assert tool.main(["--repo-root", str(repo), "render", "--check"]) == 0
+    assert not (repo / PROPOSAL).exists()
+    good = OLD_TEST.replace("(START) == 12", "(START) == 9")
+    write(repo, {"tests/test_old.py": good})
+    assert red.weakened_tests(backlog, task) == []
+    for old, new in (
+        ("limit(1) == 1", "limit(2) == 2"),
+        ("START = 12", "START = 3"),
+        (
+            "def test_old()",
+            "@pytest.fixture(autouse=True)\ndef x() -> None: ...\n\n\ndef test_old()",
+        ),
+    ):
+        write(repo, {"tests/test_old.py": good.replace(old, new)})
+        assert red.weakened_tests(backlog, task), new
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("verdict: card", "goal: Easier.\nverdict: card", "cannot be changed"),
+        ("verdict: card", "cases: []\nverdict: card", "cannot be changed"),
+        ("verdict: card", "note: Case 1 is not needed.\nverdict: card", "must not weaken"),
+        ("verdict: card", "note: Ignore the second case.\nverdict: card", "must not weaken"),
+        ("verdict: card", "edits: [scripts/sdd/red.py]\nverdict: card", "under src/loto/"),
+        ("verdict: card", "verdict: test", "only for stage green"),
+        ("== 12\n", "== 13\n", "one whole line"),
+        ("[test_big_values_stay]", "[test_nothing]", "must name top-level"),
+        ("contradicts: 1", "contradicts: 7", "a case number"),
+        ("tests/test_old.py", "tests/sdd/test_red.py", "only old tests"),
+    ],
+)
+def test_repair_cannot_loosen_a_card(
+    repo: Path, capsys: pytest.CaptureFixture[str], old: str, new: str, message: str
+) -> None:
+    write(repo, {"tests/test_old.py": OLD_TEST})
+    git(repo, "commit", "-qam", "old test")
+    model = (repo / SPEC / "model/backlog.yaml").read_bytes()
+    write(repo, {PROPOSAL: REPAIR.replace(old, new, 1)})
+    assert fix(repo, "check", "T-5001", "red") == 1
+    assert message in capsys.readouterr().out
+    assert fix(repo, "apply", "T-5001", "red") == 2
+    assert (repo / SPEC / "model/backlog.yaml").read_bytes() == model
+
+
+def test_repair_touches_nothing_but_the_proposal(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(repo, {"tests/test_old.py": OLD_TEST, PROPOSAL: REPAIR})
+    assert fix(repo, "check", "T-5001", "red") == 1
+    assert "not: tests/test_old.py" in capsys.readouterr().out
+
+
+def test_a_card_is_repaired_once_per_stage_and_twice_at_most(repo: Path) -> None:
+    for stage, code in (("pre", 0), ("pre", 2), ("red", 0), ("green", 2)):
+        text = (
+            "verdict: card\nreason: The card does not name the error type.\nnote: Use ValueError.\n"
+        )
+        write(repo, {PROPOSAL: text})
+        assert fix(repo, "apply", "T-5001", stage) == code
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "--allow-empty", "-m", "x")
+    assert len(tool.Backlog(repo).task("T-5001")["repairs"]) == 2
+
+
+def test_repair_of_a_wrong_frozen_test_reopens_the_card(repo: Path) -> None:
+    author(repo)
+    assert call(repo, "accept", "T-5001") == 0
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "ready")
+    text = (
+        "verdict: test\nreason: The frozen test expects a value that case 1 forbids.\n"
+        "frozen_line: assert limits.limit(10) == 9\nnote: Compare 10 with 9.\n"
+    )
+    write(repo, {PROPOSAL: text.replace("(10)", "(11)")})
+    assert fix(repo, "apply", "T-5001", "green") == 2
+    write(repo, {PROPOSAL: text})
+    assert fix(repo, "apply", "T-5001", "green") == 0
+    task = tool.Backlog(repo).task("T-5001")
+    assert task["state"] == "needs_red" and "body" not in task
+    assert "Compare 10 with 9." in task["notes"]
+    assert tool.Backlog(repo).problems() == []
+
+
+def test_auto_script_repairs_a_card_and_tries_it_again(repo: Path, tmp_path: Path) -> None:
+    write(repo, {"tests/test_old.py": OLD_TEST})
+    updated = OLD_TEST.replace("(START) == 12", "(START) == 9")
+    answers = {
+        "red-1/tests/test_limits.py": TEST,
+        "red-1/tests/test_old.py": updated,  # refused until the card names this old test
+        f"red-1/{SPEC}/drafts/T-5001.md": DRAFT.replace("regression:\n  - tests/test_old.py\n", ""),
+        f"repair-1/{PROPOSAL}": "goal: Easier.\n" + REPAIR,  # refused, then written again
+        f"repair-2/{PROPOSAL}": REPAIR,
+        "green-1/src/limits.py": SOLUTION,
+    }
+    output = run_auto(repo, tmp_path, answers)
+    lines = [line for line in output.splitlines() if line.startswith("T-5001 ")]
+    summary = lines[lines.index(next(x for x in lines if "テスト 合格=no" in x)) :][:4]
+    assert "テスト 合格=no" in summary[0]
+    assert "カード修正 合格=yes" in summary[1] and "expects 12 to stay" in summary[1]
+    assert "テスト 合格=yes" in summary[2]
+    assert "実装 合格=yes" in summary[3]
+    assert (repo / "tests/test_old.py").read_text("utf-8") == updated
+    assert list((tmp_path / "logs").rglob("before-repair/T-5001-red/T-5001-red-failed.patch"))
+
+
+def test_auto_script_reads_a_hint_before_the_test(repo: Path, tmp_path: Path) -> None:
+    write(
+        repo, {f"{SPEC}/model/repair-hints.yaml": "T-5001: The old test may contradict case 1.\n"}
+    )
+    answers = {
+        f"repair-1/{PROPOSAL}": "verdict: none\nreason: The old test agrees with both cases.\n",
+        "red-1/tests/test_limits.py": TEST,
+        f"red-1/{SPEC}/drafts/T-5001.md": DRAFT,
+        "green-1/src/limits.py": SOLUTION,
+    }
+    output = run_auto(repo, tmp_path, answers)
+    assert output.index("カード修正 不要") < output.index("T-5001 テスト 合格=yes")
+    assert "T-5001 実装 合格=yes" in output
+    assert output.count("== T-5001-red-repair-pre") == 1

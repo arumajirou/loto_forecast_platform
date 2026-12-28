@@ -5,6 +5,7 @@ next          list cards that need a test and whose dependencies are done
 pack TASK     print the prompt for the RED author
 check TASK    judge the test and the draft on the current code
 accept TASK   check, freeze the test and make the card ready
+reopen TASK   drop the wrong test and the draft of a ready card, so that both are written again
 mutants TASK  after the card was implemented: count the small code errors that the test finds
 """
 
@@ -32,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.sdd import backlog as tool  # noqa: E402
 from scripts.sdd.backlog import SPEC, Backlog, BacklogError, Task, as_list  # noqa: E402
 
-EXAMPLE = "test_hit_pm1_evaluation_scores.py"
+EXAMPLE = "red/test_hit_pm1_evaluation_scores.py"
 FULL_FILE_CHARS = 24_000
 MODEL_TEST_CHARS = 9_000
 MAX_BODY_CHARS = 6_000
@@ -136,7 +137,7 @@ def pack(backlog: Backlog, task: Task) -> str:
         "goal": task["goal"],
         "cases": dict(enumerate(map(str, task["cases"]), start=1)),
     }
-    for key in ("creates", "edits", "updates_tests", "notes"):
+    for key in ("creates", "edits", "updates_tests", "notes", "repairs"):
         if task.get(key):
             card[key] = task[key]
     parts = [
@@ -146,7 +147,7 @@ def pack(backlog: Backlog, task: Task) -> str:
         + "```\n`creates` and `edits` are the only files that the implementer may change later.\n",
         "# Issue text (background; this card covers only its goal and cases)\n"
         + (backlog.spec / f"issues/{task['issue']}.md").read_text(encoding="utf-8"),
-        f"# Example of a good test\n```python\n{backlog.red_file(EXAMPLE).read_text('utf-8')}```\n",
+        f"# Example of a good test\n```python\n{(backlog.spec / EXAMPLE).read_text('utf-8')}```\n",
     ]
     nearby = related_tests(root, tool.allowed_paths(task))
     if nearby:
@@ -205,6 +206,17 @@ def assertions(node: ast.AST) -> int:
     return count
 
 
+def forbidden_words(source: str) -> set[str]:
+    return {
+        word
+        for node in ast.walk(ast.parse(source))
+        for word in [getattr(node, "attr", None), getattr(node, "id", None)]
+        + [getattr(node, "module", None)]
+        + [alias.name for alias in getattr(node, "names", []) if isinstance(alias, ast.alias)]
+        if isinstance(word, str) and FORBIDDEN_WORDS.search(word)
+    }
+
+
 def test_text_problems(source: str) -> list[str]:
     try:
         functions = test_functions(source)
@@ -213,14 +225,7 @@ def test_text_problems(source: str) -> list[str]:
     found = [f"{name} asserts nothing" for name, node in functions.items() if not assertions(node)]
     if len(source.splitlines()) > MAX_TEST_LINES:
         found.append(f"the test file has more than {MAX_TEST_LINES} lines")
-    words = {
-        word
-        for node in ast.walk(ast.parse(source))
-        for word in [getattr(node, "attr", None), getattr(node, "id", None)]
-        + [getattr(node, "module", None)]
-        + [alias.name for alias in getattr(node, "names", []) if isinstance(alias, ast.alias)]
-        if isinstance(word, str) and FORBIDDEN_WORDS.search(word)
-    }
+    words = forbidden_words(source)
     if words:
         found.append("forbidden in a test: " + ", ".join(sorted(words)))
     return found
@@ -274,8 +279,39 @@ def draft_problems(backlog: Backlog, task: Task, front: dict[str, Any], body: st
     return found
 
 
+def units(source: str) -> dict[str, str]:
+    """Every top-level statement of a test file, keyed by its name (or text) -> content."""
+    found = {}
+    for node in ast.parse(source).body:
+        name = getattr(node, "name", None)
+        if isinstance(node, ast.Assign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            name = ", ".join(ast.unparse(target) for target in targets)
+        if not isinstance(node, ast.Import | ast.ImportFrom):
+            found[name or ast.unparse(node)] = ast.dump(node)
+    return found
+
+
+def beyond_repair(path: str, old: str, new: str, names: list[str]) -> list[str]:
+    """A test file that a card repair opened may change only in the functions that it named."""
+    before, after = units(old), units(new)
+    touched = [n for n in before if n not in names and before[n] != after.get(n)]
+    found = []
+    if touched:
+        found.append(f"{path}: only {', '.join(names)} may change, not: {', '.join(touched)}")
+    words = forbidden_words(new) - forbidden_words(old)
+    if words or new.count("autouse") > old.count("autouse"):
+        found.append(f"{path}: no new skip, autouse fixture, network or database call")
+    return found
+
+
 def weakened_tests(backlog: Backlog, task: Task) -> list[str]:
     found = []
+    repaired = {
+        path: names
+        for repair in task.get("repairs") or []
+        for path, names in (repair.get("tests") or {}).items()
+    }
     for path in as_list(task, "updates_tests"):
         old = subprocess.run(
             ["git", "show", f"HEAD:{path}"],
@@ -291,6 +327,8 @@ def weakened_tests(backlog: Backlog, task: Task) -> list[str]:
         lost = [n for n in before if n not in after or assertions(after[n]) < assertions(before[n])]
         if lost:
             found.append(f"{path}: tests removed or weakened: {', '.join(lost)}")
+        if path in repaired:
+            found += beyond_repair(path, old, new, repaired[path])
     return found
 
 
@@ -411,24 +449,38 @@ def report(backlog: Backlog, task: Task) -> tuple[bool, str]:
 
 
 # ----------------------------------------------------------------- accept
-def updated_model(text: str, task_id: str, fields: dict[str, Any]) -> str:
-    """Set `fields` in one task block and leave every other line of the model as it is."""
+ACCEPTED = ("read", "regression", "red_author", "body")  # what `accept` adds to a card
+
+
+def updated_model(
+    text: str, task_id: str, fields: dict[str, Any], drop: tuple[str, ...] = ACCEPTED
+) -> str:
+    """Set `fields` in one task block, remove `drop`, and leave every other line as it is."""
+    gone = {"state", *drop, *fields}
     lines = text.splitlines()
     start = lines.index(f"  - id: {task_id}")
     end = start + 1
-    while end < len(lines) and lines[end].startswith("    "):
+    while end < len(lines) and (lines[end].startswith("    ") or not lines[end]):
         end += 1
-    kept = [
-        line
-        for line in lines[start:end]
-        if not re.match(r"    (state|read|regression|red_author):", line)
-    ]
+    while not lines[end - 1]:
+        end -= 1
+    kept, dropping = [], False
+    for line in lines[start:end]:
+        if re.match(r"    \w+:", line):  # a key; the lines of its value are deeper
+            dropping = line.strip().split(":")[0] in gone
+        if not dropping:
+            kept.append(line)
     added = [
         f"    {key}: {value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)}"
         for key, value in fields.items()
-        if key != "body"
+        if key not in ("state", "body")
     ]
-    body = ["    body: |", *(f"      {line}".rstrip() for line in fields["body"].splitlines())]
+    # a fixed place for `state` keeps merges of an accepted or reopened card simple
+    place = next(i for i, line in enumerate(kept) if line.startswith("    issue:")) + 1
+    kept.insert(place, f"    state: {fields['state']}")
+    body = []
+    if "body" in fields:
+        body = ["    body: |", *(f"      {line}".rstrip() for line in fields["body"].splitlines())]
     return "\n".join([*lines[:start], *kept, *added, *body, *lines[end:]]) + "\n"
 
 
@@ -461,6 +513,36 @@ def accept(backlog: Backlog, task: Task) -> str:
         raise BacklogError("\n".join(problems))
     tool.render(fresh, check=False)
     return f"{task['id']} ready"
+
+
+def reopen(backlog: Backlog, task: Task) -> str:
+    """Undo `accept`: a frozen test turned out to be wrong and must be written again."""
+    task_id = str(task["id"])
+    if task["state"] == "needs_red":
+        return f"{task_id} already needs a RED test"
+    if task["state"] != "ready":
+        raise BacklogError(f"{task_id} is {task['state']}; only a ready card can be reopened")
+    frozen = backlog.frozen_tests(task)
+    in_use = {
+        backlog.red_file(key, path)
+        for other in backlog.tasks
+        if other["id"] != task_id and other.get("test")
+        for path, key in backlog.frozen_tests(other).items()
+        if key in backlog.hashes
+    }
+    for path, key in frozen.items():
+        copy_of_test = backlog.red_file(key, path)
+        backlog.hashes.pop(key, None)
+        if copy_of_test not in in_use:
+            copy_of_test.unlink(missing_ok=True)
+    tool.write_hashes(backlog)
+    (backlog.root / draft_path(task)).unlink(missing_ok=True)
+    model = backlog.spec / "model/backlog.yaml"
+    fields: dict[str, Any] = {"state": "needs_red"}
+    fields |= {key: as_list(task, key) for key in ("read", "regression") if task.get(key)}
+    model.write_text(updated_model(model.read_text("utf-8"), task_id, fields), encoding="utf-8")
+    tool.render(Backlog(backlog.root), check=False)
+    return f"{task_id} needs a new RED test"
 
 
 # ---------------------------------------------------------------- mutants
@@ -589,7 +671,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[2])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("next")
-    for name in ("pack", "check", "accept", "mutants"):
+    for name in ("pack", "check", "accept", "reopen", "mutants"):
         commands.add_parser(name).add_argument("task")
     args = parser.parse_args(argv)
     try:
@@ -603,7 +685,8 @@ def main(argv: list[str] | None = None) -> int:
             passed, text = report(backlog, task)
             print(text)
             return 0 if passed else 1
-        print({"pack": pack, "accept": accept, "mutants": mutants}[args.command](backlog, task))
+        actions = {"pack": pack, "accept": accept, "reopen": reopen, "mutants": mutants}
+        print(actions[args.command](backlog, task))
     except BacklogError as error:
         print(error, file=sys.stderr)
         return 2
