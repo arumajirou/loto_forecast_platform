@@ -43,6 +43,11 @@ leftovers() { # このフォルダーで動いている、前の一括実行の�
 found=$(leftovers)
 [[ -z $found ]] || {
   printf '前の一括実行がまだ動いています。次のプロセスが終わってから始めてください（先頭の数字がプロセス番号）\n%s\n' "$found"
+  while read -r pid _; do
+    [[ $(ps -o stat= -p "$pid") == T* ]] || continue
+    group=$(ps -o pgid= -p "$pid" | tr -d ' ')
+    echo "$pid は一時停止中です。再開させてから止めてください: kill -CONT -- -$group; kill $pid"
+  done <<< "$found"
   exit 1
 }
 command -v opencode > /dev/null || { echo "opencode が見つかりません"; exit 1; }
@@ -55,13 +60,17 @@ done
 phase=green; [[ $QWEN4_RED_MODEL == "$QWEN4_GREEN_MODEL" ]] || phase=red
 logs="${QWEN4_LOGS:-$HOME/qwen4-logs}/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$logs"
 model=specs/020-local-llm-delivery/model/backlog.yaml
-thought=0; tried=" "; written=0; job=""; job_number=0; server_errors=0
+thought=0; checked=""; tried=" "; written=0; job=""; job_number=0; server_errors=0
 for name in ${QWEN4_SKIP//,/ }; do
   grep -qxF "  - id: $name" "$model" || { echo "QWEN4_SKIP のカードがありません: $name"; exit 1; }
   tried+="green:$name red:$name "
 done
 first=$(git rev-parse HEAD)
 trap interrupted INT TERM HUP
+# Ctrl+Z で一時停止すると、停止の合図も後片付けも届かなくなるので効かないようにする。会話や検査にも引き継がれる
+trap '' TSTP
+# モデルが書いたコマンドや検査が画面を撮れないようにする（python の import 文をシェルで動かすと ImageMagick が撮る）
+unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
 py() { uv run --no-sync python "scripts/sdd/$1.py" "${@:2}"; }
 check_code() { # カードの検査に通ったら、前のカードのテストを壊していないかも調べる
   py backlog check "$1" && py earlier card "$1"
@@ -80,6 +89,29 @@ undo() { # 失敗した変更をパッチに残してから戻す
   git diff --cached --quiet && return
   git diff --cached --binary > "$logs/$1.patch"
   git apply -R --index "$logs/$1.patch" || { echo "変更を戻せませんでした: $logs/$1.patch"; exit 1; }
+}
+
+changes() { git -c core.quotepath=off status --porcelain --untracked-files=all --no-renames | cut -c4-; }
+
+strange() { # 検査が始まった後に増えたファイル、1MBを超えるファイル、画像などのバイナリ
+  local file
+  while IFS= read -r -d '' file; do
+    if [[ $file != specs/020-local-llm-delivery/* ]] && ! grep -qxF -- "$file" <<< "$checked" ||
+      (($(git cat-file -s ":$file") > 1000000)) ||
+      [[ $(git diff --cached --numstat -- ":(literal)$file") == -* ]]; then echo "$file"; fi
+  done < <(git diff --cached --name-only --no-renames --diff-filter=AM -z)
+}
+
+save() { # save コミットの文... : おかしなファイルが混ざっていたらコミットせず、変更を戻して 1
+  local odd
+  git add -A
+  odd=$(strange)
+  if [[ -n $odd ]]; then
+    note "$card コミットしない（余分か大きすぎるファイル: ${odd//$'\n'/, }）"
+    undo "$card-$phase-refused"
+    return 1
+  fi
+  git commit -qm "$@" || { echo "$card をコミットできませんでした"; exit 1; }
 }
 
 family() { # 会話のプロセスと、その子や孫。親が先に終わったものは、引き継がれた印（QWEN4_LLM）で見つける
@@ -174,6 +206,7 @@ ask() { # ask 名前 制限時間 指示 検査コマンド... : 最大2回（1�
     [[ $(git rev-parse HEAD) == "$head" && $(git branch --show-current) == "$branch" ]] ||
       { echo "モデルが git の履歴を変えたので止めました"; exit 1; }
     tries="$try${level:+($level)}"
+    checked=$(changes) # この一覧は次の検査が調べる。検査の途中で増えたファイルは save が見つける
     "$@" > "$logs/$name-check.txt" 2>&1 && return 0
     tail -n 40 "$logs/$name-check.txt"
     if [[ $healthy == no ]]; then # カードの失敗には数えない
@@ -232,8 +265,7 @@ repair() { # repair カード 段階 失敗の報告... : 新しい会話でカ�
     note "$card カード修正 不要 $((SECONDS - began))秒 理由: $reason"
     return 1
   fi
-  git add -A && git commit -qm "fix(sdd): repair card $card with local LLM ($stage)" -m "$reason" ||
-    { echo "$card のカード修正をコミットできませんでした"; exit 1; }
+  save "fix(sdd): repair card $card with local LLM ($stage)" -m "$reason" || return 1
   note "$card カード修正 合格=yes 試行=$tries $((SECONDS - began))秒 理由: $reason"
   [[ $stage == pre ]] && return 0
   # もう一度同じカードを試す。前の試行のログは残す
@@ -263,9 +295,8 @@ while :; do
     if ((result == 0)); then
       found=$(py red mutants "$card" 2>&1 | tee "$logs/$card-mutants.txt" | sed -n 's/^MUTANTS: //p')
       sed -i "/^  - id: $card\$/,/^    state:/ s/^    state: ready\$/    state: done/" "$model"
-      py backlog render > /dev/null && git add -A &&
-        git commit -qm "feat: implement $card with local LLM" -m "Model: ${QWEN4_GREEN_MODEL:-default}, attempt $tries" ||
-        { echo "$card は合格しましたが、コミットできませんでした"; exit 1; }
+      py backlog render > /dev/null || { echo "$card は合格しましたが、カードの一覧を更新できませんでした"; exit 1; }
+      save "feat: implement $card with local LLM" -m "Model: ${QWEN4_GREEN_MODEL:-default}, attempt $tries" || continue
       note "$card 実装 合格=yes 試行=$tries 誤り検出=${found:-測定できず} $((SECONDS - began))秒（うちLLM $thought秒）"
     else
       undo "$card-green-failed"
@@ -285,8 +316,7 @@ while :; do
     ((result == 2)) && { written=$((written - 1)); postpone "$card-red"; continue; }
     server_errors=0
     if ((result == 0)) && py red accept "$card" > "$logs/$card-accept.txt" 2>&1; then
-      git add -A && git commit -qm "test: add RED test for $card with local LLM" -m "Attempt $tries" ||
-        { echo "$card のテストをコミットできませんでした"; exit 1; }
+      save "test: add RED test for $card with local LLM" -m "Attempt $tries" || continue
       note "$card テスト 合格=yes 試行=$tries $((SECONDS - began))秒（うちLLM $thought秒）"
     else
       undo "$card-red-failed"

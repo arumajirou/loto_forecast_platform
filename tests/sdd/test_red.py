@@ -297,6 +297,9 @@ if bad.exists() and any(card in title for card in bad.read_text().split()):
     pathlib.Path("src/limits.py").write_text("partial")
     print("! retrying (attempt 5): generation failed: invalid_logits", flush=True)
     time.sleep(60)
+if (files / "pause").exists():
+    print("SCREEN", os.environ.get("DISPLAY"), os.environ.get("WAYLAND_DISPLAY"), flush=True)
+    os.killpg(os.getpgrp(), signal.SIGTSTP)  # Ctrl+Z
 if (files / "stubborn").exists() and "retry" not in sys.argv[sys.argv.index("--file") + 1]:
     late = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(9); "
     late += "open('src/limits.py', 'w').write('late')"
@@ -332,7 +335,12 @@ def add_second_card(repo: Path) -> None:
 
 
 def run_auto(
-    repo: Path, tmp_path: Path, answers: dict[str, str], code: int = 0, **extra: str
+    repo: Path,
+    tmp_path: Path,
+    answers: dict[str, str],
+    code: int = 0,
+    new_session: bool = False,
+    **extra: str,
 ) -> str:
     for name in ("backlog.py", "red.py", "repair.py", "earlier.py", "qwen4-auto.sh"):
         (repo / "scripts/sdd").mkdir(parents=True, exist_ok=True)
@@ -364,6 +372,8 @@ def run_auto(
         check=False,
         capture_output=True,
         text=True,
+        start_new_session=new_session,
+        timeout=100 if new_session else None,
     )
     assert done.returncode == code, done.stdout + done.stderr
     assert tool.changed_files(repo) == []
@@ -474,6 +484,35 @@ def test_auto_script_undoes_partial_changes_when_interrupted(repo: Path, tmp_pat
     output = run_auto(repo, tmp_path, {"interrupt": ""}, code=130)
     assert "中断しました" in output
     assert list((tmp_path / "logs").rglob("interrupted.patch"))
+
+
+def test_auto_script_cannot_be_paused_and_hides_the_screen(repo: Path, tmp_path: Path) -> None:
+    screen = {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"}
+    output = run_auto(repo, tmp_path, {"pause": ""}, new_session=True, **screen)
+    assert "SCREEN None None" in output
+    assert "T-5001 テスト 合格=no" in output
+
+
+@pytest.mark.parametrize("odd", ["stray", "src/limits.py"])
+def test_auto_script_does_not_commit_stray_or_huge_files(
+    repo: Path, tmp_path: Path, odd: str
+) -> None:
+    last = "    assert limits.limit(10) == 9\n"  # reached only when the code is correct
+    late = TEST.replace(last, last + "    pathlib.Path('stray').write_text('x')\n")
+    answers = {
+        "red-1/tests/test_limits.py": late.replace(
+            "import limits", "import pathlib\n\nimport limits"
+        )
+        if odd == "stray"
+        else TEST,
+        f"red-1/{SPEC}/drafts/T-5001.md": DRAFT,
+        "green-1/src/limits.py": SOLUTION + (f"# {'x' * 95}\n" * 11_000 if odd != "stray" else ""),
+    }
+    output = run_auto(repo, tmp_path, answers)
+    assert f"T-5001 コミットしない（余分か大きすぎるファイル: {odd}）" in output
+    assert "T-5001 実装 合格=yes" not in output
+    assert not (repo / "stray").exists()
+    assert list((tmp_path / "logs").rglob("T-5001-green-refused.patch"))
 
 
 def test_auto_script_uses_one_model_per_step_and_writes_tests_first(

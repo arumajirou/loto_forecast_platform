@@ -30,3 +30,6 @@ REQ-028,test_auto_script_refuses_code_that_breaks_an_older_card,T-5000
 REQ-029,test_auto_script_reports_what_the_batch_broke_elsewhere,T-5000
 REQ-030,test_failures_from_before_the_card_do_not_count,T-5000
 REQ-031,test_older_tests_get_no_database_address,T-5000
+REQ-032,test_auto_script_does_not_commit_stray_or_huge_files,T-5000
+REQ-033,test_auto_script_cannot_be_paused_and_hides_the_screen,T-5000
+REQ-034,test_names_that_the_card_asks_for_must_exist,T-5000

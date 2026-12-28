@@ -42,6 +42,9 @@ test and only the code it needs. Scripts and independent reviewers make every de
 | REQ-029 | WHEN a run ends with new commits, THE automatic run SHALL run every test once and report the failures that its first commit did not have. | test_auto_script_reports_what_the_batch_broke_elsewhere |
 | REQ-030 | THE comparison with older code SHALL not count failures that the older code has too. | test_failures_from_before_the_card_do_not_count |
 | REQ-031 | THE comparison with older code SHALL give the tests no database address and no GPU. | test_older_tests_get_no_database_address |
+| REQ-032 | WHEN a file appears after the check has started, is larger than 1 MB or is binary, THE batch script SHALL undo the card instead of committing it. | test_auto_script_does_not_commit_stray_or_huge_files |
+| REQ-033 | THE batch script SHALL run conversations and checks without a display and SHALL ignore the suspend signal of Ctrl+Z. | test_auto_script_cannot_be_paused_and_hides_the_screen |
+| REQ-034 | WHEN a card lists `test_names`, THE RED check SHALL refuse a test file without these functions. | test_names_that_the_card_asks_for_must_exist |
 
 ## Non-goals
 
