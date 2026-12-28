@@ -13,6 +13,8 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from loto.evaluation.hit_pm1 import to_integer_forecast
+
 from .metrics import nearest_unique_sorted, score_draw_matrix, select_point_column
 from .persistence import sha256_file, write_json, write_sha256s
 from .tasks import CampaignTask
@@ -461,7 +463,7 @@ def _robust_bias(
 
 
 def _score_vector(actual: np.ndarray, predicted: np.ndarray) -> dict[str, float]:
-    rounded = np.clip(np.rint(predicted), 1, 31)
+    rounded = np.clip(to_integer_forecast(predicted), 1, 31)
     error = rounded - actual
     absolute = np.abs(error)
     hits = int(np.sum(absolute <= 1.0))

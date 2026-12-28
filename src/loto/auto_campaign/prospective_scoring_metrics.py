@@ -145,7 +145,7 @@ def _matrix_variants(
     complete: bool,
 ) -> dict[str, np.ndarray]:
     raw = np.asarray(matrix, dtype=float)
-    rounded = np.clip(np.rint(raw), LOWER_BOUND, UPPER_BOUND)
+    rounded = np.clip(to_integer_forecast(raw), LOWER_BOUND, UPPER_BOUND)
     variants = {"raw": raw, "rounded": rounded}
     if complete:
         variants["reconciled"] = np.vstack(

@@ -192,7 +192,7 @@ tasks:
       - Prediction 2.5 and actual 4 is a hit in `accuracy._score_vector`, `score_vector` and the rounded variant (today only `score_vector` counts it).
       - Predictions outside the game range are still clipped.
     notes: Changes stored selection results for x.5 forecasts; do not rewrite old artifacts.
-    state: ready
+    state: done
     red_author: local-llm
     read: ["src/loto/auto_campaign/accuracy.py::_score_vector", "src/loto/auto_campaign/metrics.py::score_vector", "src/loto/auto_campaign/metrics.py::prediction_variants", "src/loto/auto_campaign/prospective_scoring_metrics.py::_matrix_variants", "src/loto/auto_campaign/prospective_scoring_metrics.py::_score_candidates", "src/loto/evaluation/hit_pm1.py::to_integer_forecast"]
     regression: ["tests/auto_campaign/test_accuracy.py", "tests/auto_campaign/test_metrics.py", "tests/auto_campaign/test_prospective_scoring_metrics.py", "tests/auto_campaign/test_prospective_hit_rounding.py"]

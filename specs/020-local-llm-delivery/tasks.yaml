@@ -54,7 +54,7 @@ tasks:
 - id: T-5008
   title: Round half up in the auto campaign selection
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5003
   - T-5007
