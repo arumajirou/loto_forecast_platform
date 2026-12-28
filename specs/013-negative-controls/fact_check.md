@@ -16,7 +16,26 @@ no search for retractions or failed replications was completed (UNVERIFIED).
   returns 0.6000; the median forecast also reaches 0.6000. The document is stale. This spec uses the code and does not edit the document.
 - `evaluation/multiplicity.py::paired_bootstrap_p` can return 0 (observed in simulation). This spec does not use it.
 
-## Simulations (synthetic data only, exploratory; REQ-018 will reproduce them as tests)
+## Simulations after independent review (synthetic data only)
+No-skill forecasts that differ from the baseline in every position; 10% leak; 200 draws, 3 seeds, Holm over 36 tests.
+`test_null_controls_rates.py`, 100 runs, 2,000 resamples: flagged without skill 0%; leak found for both control kinds in at least one game 90%.
+The reviewer's own implementation gave 2.4% and 92.5% over 4,000 runs. The 90% result sits exactly on the REQ-018 threshold.
+
+Share of runs in which the leak was found for both control kinds in the named game (second part: separate script, 200 runs per row):
+
+| Evaluation draws | bingo5 | loto6 | loto7 | mini | numbers3 | numbers4 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 200 (test) | 20% | 47% | 11% | 8% | 11% | 11% |
+| 200 (script) | 22% | 72% | 21% | 16% | 16% | 26% |
+| 300 (script) | 62% | 100% | 84% | 72% | 52% | 72% |
+| 400 (script) | 93% | 100% | 98% | 99% | 85% | 90% |
+| 600 (script) | 100% | 100% | 100% | 100% | 97% | 100% |
+
+The two 200-draw rows differ in the bootstrap (exact tail in the script, 2,000 resamples in the test), the history length and the constants
+chosen for the forecasts. The size of each effect was not separated.
+
+## Simulations before review (favourable case)
+The forecast equalled the baseline in mini, loto6, loto7 and bingo5, which makes a leak easy to find and a false flag impossible in those games.
 Six games × 6 tests, Holm alpha 0.05, 10,000 resamples, 120 runs per cell. Share of runs with at least one flag:
 
 | Evaluation draws | No skill | 5% leak | 10% leak | 20% leak |

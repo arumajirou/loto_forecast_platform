@@ -188,6 +188,25 @@ def test_batch_leak_detected() -> None:
     with pytest.raises(ValueError, match="batch"):
         run_controls({"numbers3": make_history("numbers3")}, lambda _: leaky, "m", SMALL)
 
+    def leaky_pmf(histories: Sequence[pd.DataFrame]) -> Forecast:
+        last = int(histories[-1]["d1"].iloc[-1])
+        pmf = np.zeros((len(histories), 3, 10))
+        pmf[:, :, last] = 1.0
+        return Forecast(points=np.full((len(histories), 3), 4.0), pmf=pmf)
+
+    with pytest.raises(ValueError, match="batch"):
+        run_controls({"numbers3": make_history("numbers3")}, lambda _: leaky_pmf, "m", SMALL)
+
+
+def test_random_forecaster_error_names_both_causes() -> None:
+    rng = np.random.default_rng(0)
+
+    def noisy(histories: Sequence[pd.DataFrame]) -> np.ndarray:
+        return rng.normal(5.0, 1.0, size=(len(histories), 3))
+
+    with pytest.raises(ValueError, match="batch.*not deterministic"):
+        run_controls({"numbers3": make_history("numbers3")}, lambda _: noisy, "m", SMALL)
+
 
 @pytest.mark.parametrize("bad", ["shape", "nan"])
 def test_invalid_forecast_is_an_error(bad: str) -> None:
@@ -269,15 +288,39 @@ def test_control_family_is_per_model() -> None:
 def test_known_leak_is_detected() -> None:
     history = make_history("numbers3", rows=450)
     report = run_controls({"numbers3": history}, constant_for, "m")
-    assert report.known_leak_detected == {"time_shuffled": True, "uniform_random": True}
-    assert report.status == "CLEAN"
+    both = {"time_shuffled": True, "uniform_random": True}
+    assert report.known_leak_detected == {"numbers3": both}
+    assert report.status == {"numbers3": "CLEAN"}
 
 
 def test_undetected_leak_is_inconclusive() -> None:
     config = dataclasses.replace(SMALL, known_leak_fraction=0.025)  # one draw of 40
     report = run(config=config)
-    assert not any(report.known_leak_detected.values())
-    assert report.status == "INCONCLUSIVE"
+    assert not any(report.known_leak_detected["numbers3"].values())
+    assert report.status == {"numbers3": "INCONCLUSIVE"}
+
+
+def test_known_leak_is_judged_per_game() -> None:
+    """A leak found in one game must not hide that the check failed in another game."""
+
+    def forecaster_for(game: str) -> Recorder:
+        return Recorder([31, 31, 1, 1, 1]) if game == "mini" else constant_for(game)
+
+    histories = {g: make_history(g, rows=450) for g in ("mini", "numbers3")}
+    report = run_controls(histories, forecaster_for, "m")
+    assert report.known_leak_detected == {
+        "mini": {"time_shuffled": False, "uniform_random": False},
+        "numbers3": {"time_shuffled": True, "uniform_random": True},
+    }
+    assert report.status == {"mini": "INCONCLUSIVE", "numbers3": "CLEAN"}
+    real = {game: dataclasses.replace(r, p_value=0.001) for game, r in report.real.items()}
+    report = dataclasses.replace(report, real=real)
+    decisions = decide(report, report.real_p_values())
+    assert (decisions["mini"].outcome, decisions["mini"].reason) == (
+        "INCONCLUSIVE",
+        "KNOWN_LEAK_MISSED",
+    )
+    assert decisions["numbers3"].outcome == "ELIGIBLE_FOR_JUDGE"
 
 
 # --- decision -----------------------------------------------------------------------
@@ -285,7 +328,8 @@ def test_undetected_leak_is_inconclusive() -> None:
 
 def _edit(report: ControlReport, *, status: str, tripped: tuple[str, ...], p: float):
     real = {game: dataclasses.replace(r, p_value=p) for game, r in report.real.items()}
-    return dataclasses.replace(report, status=status, tripped=tripped, real=real)
+    statuses = dict.fromkeys(report.real, status)
+    return dataclasses.replace(report, status=statuses, tripped=tripped, real=real)
 
 
 def _decision(status: str, tripped: tuple[str, ...], p: float):
@@ -363,6 +407,14 @@ def test_report_fields() -> None:
     scored = run_controls({"numbers3": make_history("numbers3")}, lambda _: with_pmf, "m", SMALL)
     assert scored.real["numbers3"].probabilistic["log_loss"] == pytest.approx(np.log(10))
     assert scored.real["numbers3"].probabilistic["ece"] == pytest.approx(0.0, abs=1e-12)
+
+    def other_pmf(histories: Sequence[pd.DataFrame]) -> Forecast:
+        pmf = np.full((len(histories), 3, 10), 0.05)
+        pmf[:, :, 0] = 0.55
+        return Forecast(points=np.full((len(histories), 3), 4.0), pmf=pmf)
+
+    other = run_controls({"numbers3": make_history("numbers3")}, lambda _: other_pmf, "m", SMALL)
+    assert other.real["numbers3"].forecast_sha256 != scored.real["numbers3"].forecast_sha256
 
     def bad_pmf(histories: Sequence[pd.DataFrame]) -> Forecast:
         n = len(histories)

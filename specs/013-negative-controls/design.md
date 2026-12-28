@@ -49,11 +49,11 @@ A batch interface is used because the current providers start one process per ca
 4. Per draw: model score − constant score, from `draw_clustered_hit_at_1_scores`.
 5. One-sided bootstrap over draws, p = (k+1)/(B+1). `paired_bootstrap_p` is not used because it can return 0.
 6. Repeat step 4–5 with 10% of the forecasts replaced by the truth (known leak).
-7. Holm per model over all control tests; Holm over the program family for real data; decide.
+7. Holm per model over all control tests; the known leak is then judged per game and control kind; Holm over the program family for real data; decide.
 
 ## Decision table (first match wins)
 
-| Control significant | Real gain significant | Known leak detected | Outcome | Reason |
+| Control significant (any game) | Real gain significant (this game) | Known leak detected (this game) | Outcome | Reason |
 |---|---|---|---|---|
 | uniform | any | any | REJECTED | UNIFORM_GAIN: pipeline defect or leak |
 | shuffled only | any | any | REJECTED | SHUFFLE_GAIN: leak, or a fixed bias of the numbers; not time dependence |
@@ -64,13 +64,19 @@ A batch interface is used because the current providers start one process per ca
 A control in any game rejects the model in every game, because the pipeline is shared.
 
 ## Decisions and alternatives
-- **200 control draws, not 50.** In simulation (6 games, 6 tests each), a 5% leak was flagged in 13% of runs with 50 draws
-  and 100% with 200; a no-skill forecaster was flagged in 3.3% and 2.5% of runs.
+- **200 control draws, not 50.** 50 draws miss most small leaks even in the easiest case (`fact_check.md`). 200 draws detect a 10% leak in at
+  least one game in 90% of runs, but in a given game only in 8–47% of runs, so most games with a real gain would end as `INCONCLUSIVE`.
+  In a separate simulation 400 draws found it in 85–100% of runs, depending on the game. The default stays 200 until the owner decides.
 - **Separate Holm family for controls.** Merging them with the program family would make leaks harder to detect as more models are added.
 - **±1-optimal baseline.** On random mini data a constant ±1-optimal forecast "beats" the median forecast in 96% of 300-draw runs.
 - **SHUFFLE_GAIN stays REJECTED** as in §6. A fixed number bias survives shuffling, so the reason code keeps it visible for a separate study.
 
 ## Known limits
+- The default window rarely detects a 10% leak in a single game (see above). A miss gives `INCONCLUSIVE`, never a wrong pass.
+- `decide` does not check that the configuration is as strict as the defaults. The Judge must read `config` in the report.
+- A leak that exists only in the PMF does not trip a control, because the decision uses point forecasts. An implausible log loss in a control shows it.
+- The minimum detectable effect of the real series counts only this model's games, not the whole program family, so it is optimistic when many models are compared.
+- Only the first target is re-run alone. A batch leak at other targets is caught by the controls if it raises Hit@±1, not by this check.
 - CLEAN does not prove the absence of a leak; it covers only leaks that also act on these series.
 - A leak in feature or data preparation before `history` is built is not visible to this harness.
 - The bootstrap p-value is approximate; REQ-018 measures its error rate.

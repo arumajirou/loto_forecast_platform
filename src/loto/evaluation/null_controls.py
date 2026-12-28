@@ -96,9 +96,11 @@ class ControlReport:
     real: dict[str, SeriesResult]
     controls: tuple[SeriesResult, ...]
     control_adjusted_p: tuple[float, ...]
-    known_leak_detected: dict[str, bool]
+    known_leak_detected: dict[str, dict[str, bool]]
+    """Per game and control kind: was the artificial leak found in at least one seed?"""
     tripped: tuple[str, ...]
-    status: ControlStatus
+    status: dict[str, ControlStatus]
+    """Per game. A significant control in any game trips every game: the pipeline is shared."""
 
     def real_p_values(self) -> dict[tuple[str, str, str], float]:
         """This model's part of the program family, keyed (model, game, metric)."""
@@ -150,8 +152,14 @@ def _walk_forward(
     start = len(rows) - eval_draws
     batch = _forecast(forecaster, [rows.iloc[:t].copy() for t in range(start, len(rows))], geometry)
     alone = _forecast(forecaster, [rows.iloc[:start].copy()], geometry)
-    if not np.allclose(batch.points[0], alone.points[0], rtol=0.0, atol=BATCH_ATOL):
-        raise ValueError("the first forecast depends on later histories in the batch (leak)")
+    pairs = [(batch.points[0], alone.points[0])]
+    if batch.pmf is not None and alone.pmf is not None:
+        pairs.append((batch.pmf[0], alone.pmf[0]))
+    if any(not np.allclose(a, b, rtol=0.0, atol=BATCH_ATOL) for a, b in pairs):
+        raise ValueError(
+            "the first forecast changes when later histories leave the batch: either it uses them "
+            "(leak) or the forecaster is not deterministic (fix its seed per target)"
+        )
     return batch
 
 
@@ -245,7 +253,7 @@ def _evaluate_series(
         input_sha256=_sha256(
             rows["draw_no"].to_numpy(dtype=np.int64), np.frombuffer(dates, dtype=np.uint8), values
         ),
-        forecast_sha256=_sha256(forecast.points),
+        forecast_sha256=_sha256(forecast.points, *([] if forecast.pmf is None else [forecast.pmf])),
     )
 
 
@@ -258,9 +266,10 @@ def _development_rows(history: pd.DataFrame, game: str, config: ControlConfig) -
     return history.iloc[development].reset_index(drop=True)
 
 
-def _flagged_kinds(controls: Sequence[SeriesResult], rejected: Sequence[bool]) -> tuple[str, ...]:
-    hit = {item.series for item, flag in zip(controls, rejected, strict=True) if flag}
-    return tuple(kind for kind in CONTROL_KINDS if kind in hit)
+def _status(tripped: Sequence[str], leak_found: Mapping[str, bool]) -> ControlStatus:
+    if tripped:
+        return "TRIPPED"
+    return "CLEAN" if all(leak_found.values()) else "INCONCLUSIVE"
 
 
 def run_controls(
@@ -297,22 +306,21 @@ def run_controls(
 
     correction = holm([item.p_value for item in controls], settings.alpha)
     leak = holm([item.known_leak_p_value for item in controls], settings.alpha)
-    tripped = _flagged_kinds(controls, correction.rejected)
-    found = _flagged_kinds(controls, leak.rejected)
-    status: ControlStatus = "CLEAN"
-    if tripped:
-        status = "TRIPPED"
-    elif len(found) < len(CONTROL_KINDS):
-        status = "INCONCLUSIVE"
+    significant = {c.series for c, flag in zip(controls, correction.rejected, strict=True) if flag}
+    tripped = tuple(kind for kind in CONTROL_KINDS if kind in significant)
+    found = {(c.game, c.series) for c, flag in zip(controls, leak.rejected, strict=True) if flag}
+    detected: dict[str, dict[str, bool]] = {
+        g: {kind: (g, kind) in found for kind in CONTROL_KINDS} for g in histories
+    }
     return ControlReport(
         model_id=model_id,
         config=settings,
         real=real,
         controls=tuple(controls),
         control_adjusted_p=correction.adjusted_p,
-        known_leak_detected={kind: kind in found for kind in CONTROL_KINDS},
+        known_leak_detected=detected,
         tripped=tripped,
-        status=status,
+        status={game: _status(tripped, detected[game]) for game in histories},
     )
 
 
@@ -352,7 +360,7 @@ def decide(
             reason = "SHUFFLE_GAIN"
         elif p_value > level:
             reason = "NO_REAL_GAIN"
-        elif report.status != "CLEAN":
+        elif report.status[game] != "CLEAN":
             outcome, reason = "INCONCLUSIVE", "KNOWN_LEAK_MISSED"
         else:
             outcome, reason = "ELIGIBLE_FOR_JUDGE", None
