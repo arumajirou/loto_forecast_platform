@@ -1632,7 +1632,7 @@ tasks:
   # ---------------------------------------------------------------- 490
   - id: T-5101
     issue: 490
-    state: ready
+    state: needs_red
     title: Rank research models by Hit@±1 loss
     depends_on: [T-5002, T-5004, T-5094]
     edits: [src/loto/orchestration/research_v3.py]
@@ -1642,40 +1642,10 @@ tasks:
       - The model with the best Hit@±1 but a worse MAE is first.
       - Results with different loss names cannot be ranked together.
       - The best theoretical constant is the comparison model.
-    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
     read: ["src/loto/orchestration/research_v3.py:1-64", "src/loto/orchestration/research_v3.py:66-119", "src/loto/orchestration/research_v3.py:410-430", "src/loto/orchestration/research_v3.py:455-463", "src/loto/evaluation/leaderboard.py:38-60", "src/loto/evaluation/leaderboard.py:170-205", "src/loto/evaluation/hit_pm1.py:10-40"]
     regression: ["tests/test_research_v3.py", "tests/test_research_v3_model_audit.py", "tests/evaluation/test_campaign_half_up_legalise.py"]
-    body: |
-      # Change
-      1. `research_v3.run_research` per-draw loss: replace `np.abs(actual - pred).mean(axis=1)`
-         with `1 - mean(hit_pm1_matrix(actual, pred, tau=1))` per draw (`hit_pm1_matrix` from
-         `loto.evaluation.hit_pm1`, half-up integer rule). Pass the loss name
-         `per_draw_hit_pm1_loss` as `loss_name` to `build_leaderboard`. Keep position MAE in
-         `metrics` as a secondary metric.
-      2. `ResearchConfig.objective_primary` default: `position_mae` -> `per_draw_hit_pm1_loss`
-         (hashed field, so the loss name enters `protocol_hash`).
-      3. `ResearchConfig.baseline_model_id` default: `position-median` -> `position-modal`
-         (best theoretical constant, `theory_modal_predictor`).
-
-      # Rules
-      - Only edit `src/loto/orchestration/research_v3.py`. Do not touch `leaderboard.py`,
-        `protocol.py`, other stages, `MANDATORY_PREDICTORS`, or `_legalise`.
-      - `build_leaderboard` keeps raising `ProtocolMismatch` when results carry different
-        protocol hashes; the loss-name guard rides on the hashed `objective_primary`.
-      - Per-draw Hit@±1 = fraction of positions with |pred - actual| <= 1 after half-up
-        rounding (the shared `hit_pm1_matrix` rule).
-      - The board payload key `loss_name` must equal `per_draw_hit_pm1_loss`; the baseline
-        row keeps `notes == "baseline"`.
-      - Regression files keep passing: `tests/test_research_v3.py` only requires that
-        `position-median`, `position-modal` and `frequency` stay present as models.
-
-      # Assumptions
-      - The loss name string is fixed to `per_draw_hit_pm1_loss` (the test asserts it
-        exactly); a run with the old loss uses `objective_primary="position_mae"`.
-      - Per-draw Hit@±1 is the position fraction; the issue table's Hit@±1 values are
-        fractions in [0, 1].
-      - Case 1's ordering is asserted via `rank` and `point_estimate` (loss means 0.4 and
-        0.6) on a fixed 5-row cycle, hand-computed in the test file.
+    repairs: [{"stage": "green", "reason": "The frozen test expects the position-modal baseline point_estimate to be 0.76, but on the fixed cycle data the loss for the position-modal constant is 0.8, so no correct code can pass the frozen assertion.", "note": "The test's hand calculation is wrong, not the implementation. Checked in the real files: theory_modal_predictor (src/loto/orchestration/research_v3.py) uses theoretical_bounds(geometry, tau=1).tau_prediction, which for mini is (2, 8, 16, 24, 30) (src/loto/evaluation/theory_general.py). hit_pm1_matrix (src/loto/evaluation/hit_pm1.py) counts positions with |pred - actual| <= tau per draw. Over the five CYCLE rows this constant hits exactly one position per row: the last row (11, 20, 21, 30, 31) hits only position 4 (|30-31| = 1), not two, so every row's per-draw hit fraction is 0.2, the mean is 0.2, and the loss 1 - mean Hit@pm1 is 0.8. The comment's \".4\" for the last row is an arithmetic slip: the claimed fractions sum to 1.2/5 = 0.24, the actual sum is 1.0/5 = 0.2. Issue #490 requires the default loss to be 1 - mean Hit@pm1 per draw and the comparison model to be the pm1-optimal constant (position-modal); the expected value must be 0.8. The other two cases' expected values (0.4 and 0.6) are correct as written.", "frozen_line": "    assert float(baselines[0][\"point_estimate\"]) == pytest.approx(0.76)"}]
+    notes: "Added by a card repair (green): The test's hand calculation is wrong, not the implementation. Checked in the real files: theory_modal_predictor (src/loto/orchestration/research_v3.py) uses theoretical_bounds(geometry, tau=1).tau_prediction, which for mini is (2, 8, 16, 24, 30) (src/loto/evaluation/theory_general.py). hit_pm1_matrix (src/loto/evaluation/hit_pm1.py) counts positions with |pred - actual| <= tau per draw. Over the five CYCLE rows this constant hits exactly one position per row: the last row (11, 20, 21, 30, 31) hits only position 4 (|30-31| = 1), not two, so every row's per-draw hit fraction is 0.2, the mean is 0.2, and the loss 1 - mean Hit@pm1 is 0.8. The comment's \".4\" for the last row is an arithmetic slip: the claimed fractions sum to 1.2/5 = 0.24, the actual sum is 1.0/5 = 0.2. Issue #490 requires the default loss to be 1 - mean Hit@pm1 per draw and the comparison model to be the pm1-optimal constant (position-modal); the expected value must be 0.8. The other two cases' expected values (0.4 and 0.6) are correct as written."
   - id: T-5102
     issue: 490
     state: needs_red
