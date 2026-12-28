@@ -34,13 +34,37 @@ tasks:
   depends_on:
   - T-5001
   card: cards/T-5003.md
+- id: T-5006
+  title: Use the integer rule in the paired OOF summary
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5003
+  card: cards/T-5006.md
+- id: T-5007
+  title: Use the integer rule in the prospective prediction rows
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5003
+  card: cards/T-5007.md
+- id: T-5008
+  title: Round half up in the auto campaign selection
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5003
+  - T-5007
+  card: cards/T-5008.md
 - id: T-5004
   title: Refuse to rank results that used different rounding rules
   owner: local-llm
   status: PROPOSED
   depends_on:
   - T-5002
-  - T-5003
+  - T-5006
+  - T-5007
+  - T-5008
   card: cards/T-5004.md
 - id: T-5005
   title: Generate the theoretical bounds document from code

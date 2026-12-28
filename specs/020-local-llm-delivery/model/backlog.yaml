@@ -105,11 +105,53 @@ tasks:
       # Rules
       - The hit is `hit_pm1_matrix(actual, to_integer_forecast(predicted))`.
       - Do not change `mae`, `mse`, `rmse`, `exact_hit`, result keys, seal checks or the order of reads.
+  - id: T-5006
+    issue: 480
+    state: needs_red
+    title: Use the integer rule in the paired OOF summary
+    depends_on: [T-5003]
+    edits: [src/loto/evaluation/runtime_oof.py]
+    read: ["src/loto/evaluation/hit_pm1.py", "src/loto/evaluation/runtime_oof.py:146-196"]
+    test: tests/evaluation/test_runtime_oof_hit_rounding.py
+    regression: [tests/evaluation/test_runtime_oof.py]
+    goal: The summary `hit_at_1` of the model and of every baseline uses rounded forecasts, like the row metrics.
+    cases:
+      - Prediction 2.3 and actual 1 give row `hit_at_1` 1.0 and summary `hit_at_1` 1.0 (today the summary is 0.0).
+      - The summary `hit_at_1` of the model equals the mean of the row `hit_at_1` values.
+      - A baseline with a fractional value (the mean baseline) is rounded with the same rule before `hit_at_1` and `hit_at_1_delta`.
+      - MAE, MSE, RMSE and `baseline_errors` keep the raw values.
+    notes: The hit cannot be computed from the absolute error; round the prediction first.
+  - id: T-5007
+    issue: 480
+    state: needs_red
+    title: Use the integer rule in the prospective prediction rows
+    depends_on: [T-5003]
+    edits: [src/loto/auto_campaign/prospective_scoring_metrics.py]
+    read: ["src/loto/evaluation/hit_pm1.py", "src/loto/auto_campaign/prospective_scoring_metrics.py:206-256"]
+    test: tests/auto_campaign/test_prospective_hit_rounding.py
+    goal: The per-row `hit_pm1` flag agrees with the `hit_pm1` rate of the same variant.
+    cases:
+      - Variant raw with predictions 2.3 and 7.5 and actuals 1 and 9 has two True flags (today both are False while the rate is 1.0).
+      - For every variant the mean of the flags equals the `hit_pm1` rate.
+      - "`absolute_error` and `prediction` keep the raw values."
+  - id: T-5008
+    issue: 480
+    state: needs_red
+    title: Round half up in the auto campaign selection
+    depends_on: [T-5003, T-5007]
+    edits: [src/loto/auto_campaign/accuracy.py, src/loto/auto_campaign/metrics.py, src/loto/auto_campaign/prospective_scoring_metrics.py]
+    read: ["src/loto/evaluation/hit_pm1.py", "src/loto/auto_campaign/accuracy.py:236-262", "src/loto/auto_campaign/accuracy.py:462-481", "src/loto/auto_campaign/metrics.py:138-147"]
+    test: tests/auto_campaign/test_half_up_selection.py
+    goal: Every `np.rint` that turns a forecast into a number becomes `to_integer_forecast`; the clipping stays.
+    cases:
+      - Prediction 2.5 and actual 4 is a hit in `accuracy._score_vector`, `score_vector` and the rounded variant (today only `score_vector` counts it).
+      - Predictions outside the game range are still clipped.
+    notes: Changes stored selection results for x.5 forecasts; do not rewrite old artifacts.
   - id: T-5004
     issue: 480
     state: needs_red
     title: Refuse to rank results that used different rounding rules
-    depends_on: [T-5002, T-5003]
+    depends_on: [T-5002, T-5006, T-5007, T-5008]
     edits: [src/loto/evaluation/protocol_v2.py]
     test: tests/evaluation/test_hit_rounding_identity.py
     goal: The protocol identity contains `hit_rounding`; comparing two different values is an error.
