@@ -224,6 +224,43 @@ def test_mutants_measure_how_strict_the_test_is(
     assert (repo / "src/limits.py").read_text(encoding="utf-8") == SOLUTION
 
 
+def test_reopen_makes_a_ready_card_need_a_new_test(repo: Path) -> None:
+    path = repo / SPEC / "model/backlog.yaml"
+    before = path.read_text(encoding="utf-8")
+    by_hand = (
+        "  - {id: T-5009, issue: 480, owner: operator, state: needs_owner, "
+        "title: By hand, goal: Decide.}\n"
+    )
+    path.write_text(before + by_hand, encoding="utf-8")
+    tool.render(tool.Backlog(repo), check=False)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "a card without a test")
+    assert call(repo, "reopen", "T-5009") == 2
+    author(repo)
+    assert call(repo, "accept", "T-5001") == 0
+    accepted = path.read_text(encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "ready")
+    assert call(repo, "reopen", "T-5001") == 0
+    task = tool.Backlog(repo).task("T-5001")
+    assert task["state"] == "needs_red"
+    assert "body" not in task and "red_author" not in task
+    assert task["cases"] == ["Values above 9 become 9.", "Small values stay."]
+    assert "# ---- last comment" in path.read_text(encoding="utf-8")
+    assert not (repo / SPEC / "red/test_limits.py").exists()
+    assert not (repo / SPEC / "drafts/T-5001.md").exists()
+    assert "T-5001" not in tool.Backlog(repo).hashes
+    assert tool.Backlog(repo).problems() == []
+    assert tool.main(["--repo-root", str(repo), "render", "--check"]) == 0
+    reopened = path.read_text(encoding="utf-8")
+    assert call(repo, "reopen", "T-5001") == 0  # nothing left to undo
+    assert path.read_text(encoding="utf-8") == reopened
+    git(repo, "commit", "-qam", "reopened")
+    author(repo)
+    assert call(repo, "accept", "T-5001") == 0
+    assert path.read_text(encoding="utf-8") == accepted
+
+
 def test_mutants_undo_each_change_so_a_replaced_call_is_checked(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -5,6 +5,7 @@ next          list cards that need a test and whose dependencies are done
 pack TASK     print the prompt for the RED author
 check TASK    judge the test and the draft on the current code
 accept TASK   check, freeze the test and make the card ready
+reopen TASK   drop the wrong test and the draft of a ready card, so that both are written again
 mutants TASK  after the card was implemented: count the small code errors that the test finds
 """
 
@@ -416,19 +417,27 @@ def updated_model(text: str, task_id: str, fields: dict[str, Any]) -> str:
     lines = text.splitlines()
     start = lines.index(f"  - id: {task_id}")
     end = start + 1
-    while end < len(lines) and lines[end].startswith("    "):
+    while end < len(lines) and (lines[end].startswith("    ") or not lines[end]):
         end += 1
-    kept = [
-        line
-        for line in lines[start:end]
-        if not re.match(r"    (state|read|regression|red_author):", line)
-    ]
+    while not lines[end - 1]:
+        end -= 1
+    kept, dropping = [], False
+    for line in lines[start:end]:
+        if re.match(r"    \w+:", line):  # a key; the lines of its value are deeper
+            dropping = bool(re.match(r"    (state|read|regression|red_author|body):", line))
+        if not dropping:
+            kept.append(line)
     added = [
         f"    {key}: {value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)}"
         for key, value in fields.items()
-        if key != "body"
+        if key not in ("state", "body")
     ]
-    body = ["    body: |", *(f"      {line}".rstrip() for line in fields["body"].splitlines())]
+    # a fixed place for `state` keeps merges of an accepted or reopened card simple
+    place = next(i for i, line in enumerate(kept) if line.startswith("    issue:")) + 1
+    kept.insert(place, f"    state: {fields['state']}")
+    body = []
+    if "body" in fields:
+        body = ["    body: |", *(f"      {line}".rstrip() for line in fields["body"].splitlines())]
     return "\n".join([*lines[:start], *kept, *added, *body, *lines[end:]]) + "\n"
 
 
@@ -461,6 +470,35 @@ def accept(backlog: Backlog, task: Task) -> str:
         raise BacklogError("\n".join(problems))
     tool.render(fresh, check=False)
     return f"{task['id']} ready"
+
+
+def reopen(backlog: Backlog, task: Task) -> str:
+    """Undo `accept`: a frozen test turned out to be wrong and must be written again."""
+    task_id = str(task["id"])
+    if task["state"] == "needs_red":
+        return f"{task_id} already needs a RED test"
+    if task["state"] != "ready":
+        raise BacklogError(f"{task_id} is {task['state']}; only a ready card can be reopened")
+    frozen = backlog.frozen_tests(task)
+    in_use = {
+        backlog.red_file(Path(path).name)
+        for other in backlog.tasks
+        if other["id"] != task_id and other.get("test")
+        for path, key in backlog.frozen_tests(other).items()
+        if key in backlog.hashes
+    }
+    for path, key in frozen.items():
+        backlog.hashes.pop(key, None)
+        if backlog.red_file(Path(path).name) not in in_use:
+            backlog.red_file(Path(path).name).unlink(missing_ok=True)
+    tool.write_hashes(backlog)
+    (backlog.root / draft_path(task)).unlink(missing_ok=True)
+    model = backlog.spec / "model/backlog.yaml"
+    fields: dict[str, Any] = {"state": "needs_red"}
+    fields |= {key: as_list(task, key) for key in ("read", "regression") if task.get(key)}
+    model.write_text(updated_model(model.read_text("utf-8"), task_id, fields), encoding="utf-8")
+    tool.render(Backlog(backlog.root), check=False)
+    return f"{task_id} needs a new RED test"
 
 
 # ---------------------------------------------------------------- mutants
@@ -589,7 +627,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[2])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("next")
-    for name in ("pack", "check", "accept", "mutants"):
+    for name in ("pack", "check", "accept", "reopen", "mutants"):
         commands.add_parser(name).add_argument("task")
     args = parser.parse_args(argv)
     try:
@@ -603,7 +641,8 @@ def main(argv: list[str] | None = None) -> int:
             passed, text = report(backlog, task)
             print(text)
             return 0 if passed else 1
-        print({"pack": pack, "accept": accept, "mutants": mutants}[args.command](backlog, task))
+        actions = {"pack": pack, "accept": accept, "reopen": reopen, "mutants": mutants}
+        print(actions[args.command](backlog, task))
     except BacklogError as error:
         print(error, file=sys.stderr)
         return 2

@@ -35,6 +35,13 @@ QWEN4_RED_MODEL=提供元/テスト用 QWEN4_GREEN_MODEL=提供元/実装用 bas
 QWEN4_SKIP="T-5092 T-5161" bash scripts/sdd/qwen4-auto.sh
 ```
 
+実装が合格せず、原因が固定したテストの誤りだったときは、テスト待ちに戻してコミットします。次の実行で、テストから作り直します。
+カードの確認項目もあいまいなら、先に `backlog.yaml` の `cases` を直します。
+
+```bash
+uv run --no-sync python scripts/sdd/red.py reopen T-5009
+```
+
 独立レビューに合格したカードは、次のコマンドで記録してからコミットします。
 
 ```bash
@@ -113,7 +120,7 @@ uv run --no-sync python scripts/sdd/backlog.py check T-5001
 | BLOCKED: outside allowed_paths | 余分な変更を人が確認して戻す。必要な変更ならカードを直す |
 | BLOCKED: frozen test was changed | 変更を捨て、新しい作業フォルダーでやり直す |
 | FAILED が続く | 失敗の末尾だけを新しい会話に1回渡す。それでも失敗したらカードを分割する |
-| 規則とテストが矛盾 | テスト作成者がカードかテストを直し、もう一度固定する |
+| 規則とテストが矛盾 | カードを直し、`red.py reopen` でテストから作り直す |
 
 ## Qwen4 に渡さない作業
 

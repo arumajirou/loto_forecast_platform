@@ -28,6 +28,7 @@ test and only the code it needs. Scripts and independent reviewers make every de
 | REQ-015 | THE tool SHALL measure after each implementation how many small code errors the RED test finds. | test_mutants_measure_how_strict_the_test_is |
 | REQ-016 | THE automatic run SHALL save a failed change as a patch, undo it and continue. | test_auto_script_undoes_a_failed_card_and_stops |
 | REQ-017 | WHEN the LLM server keeps failing on one card, THE automatic run SHALL undo and postpone it, and stop only when the next card fails the same way. | test_auto_script_postpones_a_card_with_llm_errors |
+| REQ-018 | WHEN a frozen test turns out to be wrong, THE tool SHALL return the card to needs_red and keep its goal and cases. | test_reopen_makes_a_ready_card_need_a_new_test |
 
 ## Non-goals
 

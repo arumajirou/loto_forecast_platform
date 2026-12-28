@@ -16,3 +16,4 @@ REQ-014,test_an_updated_old_test_must_not_become_weaker,T-5000
 REQ-015,test_mutants_measure_how_strict_the_test_is,T-5000
 REQ-016,test_auto_script_undoes_a_failed_card_and_stops,T-5000
 REQ-017,test_auto_script_postpones_a_card_with_llm_errors,T-5000
+REQ-018,test_reopen_makes_a_ready_card_need_a_new_test,T-5000

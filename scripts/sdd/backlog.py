@@ -490,6 +490,10 @@ def freeze(backlog: Backlog, task: Task, source: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
     backlog.hashes[keys[source.name]] = digest(target)
+    write_hashes(backlog)
+
+
+def write_hashes(backlog: Backlog) -> None:
     (backlog.spec / "model/red_hashes.yaml").write_text(
         "# Written by `backlog.py freeze`. Never edit by hand.\n"
         + yaml.safe_dump(dict(sorted(backlog.hashes.items()))),
