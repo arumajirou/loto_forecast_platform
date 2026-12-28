@@ -17,3 +17,5 @@ REQ-011,test_exact_quantiles_reach_ceiling,T-1104
 REQ-012,test_gain_over_rounded_median,T-1104
 REQ-013,test_works_with_negative_controls,T-1104
 REQ-014,test_pure_and_deterministic,T-1103
+REQ-006,test_outside_mass_moves_to_the_edge_number,T-1106
+REQ-008,test_integer_type_of_support_does_not_matter,T-1106

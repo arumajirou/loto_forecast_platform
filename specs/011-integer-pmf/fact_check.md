@@ -50,6 +50,9 @@ standard deviation 1. The largest standard error is 0.0009. "Illegal" is the sha
 - One artificially frequent number (10% of the probability moved, 1,000 draws): design 0.3308 / 0.2802 / 0.3286 for mini / loto6 / loto7,
   0.3700 for numbers3 and 0.6400 for bingo5; the rounded median 0.2154 / 0.1723 / 0.2411 / 0.2703 / 0.6400. When a model does carry a signal, reading the
   median can lose it. With smoothing: 0.3316 / 0.2796 / 0.3274 / 0.3700 / 0.6399.
+- The simulated draws got uniform noise of ±0.5 before the quantiles were taken, which is the shape linear interpolation assumes. The reviewer
+  repeated it without noise: gain over the rounded median +0.042 / +0.037 / +0.035 for mini / loto6 / loto7 with 200 draws, and
+  +0.033 / +0.027 / +0.026 with 50 draws. Quantiles outside the possible numbers did not occur here; see the known limits in `design.md`.
 - numbers4 was run only in Simulation 1 and in an earlier version of Simulation 2 (0.3000 everywhere).
 
 Scripts and logs: `evidence/` in the project files of this spec (not in the repository).

@@ -7,7 +7,7 @@ tasks:
     depends_on: []
     paths: [tests/probabilistic/test_integer_pmf.py]
     test_hash:
-      tests/probabilistic/test_integer_pmf.py: sha256:c5aec2d5aab38852df3742711a53e66d1cb8d607cdf80827d26aad343ef09811
+      tests/probabilistic/test_integer_pmf.py: sha256:f3f1d3af53f069187173501530c870563bc5669463aa52a6839d7a943403a5e9
     evidence: "RED 2026-12-28: the file fails at collection, ModuleNotFoundError loto.probabilistic.integer_pmf"
   - id: T-1102
     title: Conversion of quantiles and class probabilities to an integer PMF
@@ -30,8 +30,15 @@ tasks:
     depends_on: [T-1103]
     paths: [.github/mypy-scope.txt]
     evidence: "EXECUTED 2026-12-28: simulated gain over the rounded median mini +0.046, loto6 +0.036, loto7 +0.037, other games 0; tests/probabilistic, tests/harness, tests/sdd, decoder, Bingo5 and null-control tests exit 0; Ruff on changed files and scoped mypy exit 0; full repository suite not run; no real model or real data evaluated"
+  - id: T-1106
+    title: Fix the findings of the independent review of 483db2d
+    owner: claude
+    status: EXECUTED
+    depends_on: [T-1104]
+    paths: [src/loto/probabilistic/integer_pmf.py, tests/probabilistic/test_integer_pmf.py]
+    evidence: "2026-12-28: 2 tests added, existing tests unchanged. RED 2 failed (unsigned support), then GREEN; the edge test documents existing behaviour and passed before the fix"
   - id: T-1105
     title: Independent review and ledger entry
     owner: claude-reviewer
     status: PROPOSED
-    depends_on: [T-1104]
+    depends_on: [T-1106]

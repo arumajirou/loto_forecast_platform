@@ -27,9 +27,9 @@ def _checked_support(support: np.ndarray) -> np.ndarray:
     values = np.asarray(support)
     if values.ndim != 1 or values.size < 2 or values.dtype.kind not in "iu":
         raise InvalidProbability("support must be a one-dimensional array of at least two integers")
-    if np.any(np.diff(values) != 1):
+    if np.any(values[1:] <= values[:-1]) or np.any(np.diff(values) != 1):
         raise InvalidProbability("support must be consecutive increasing integers")
-    return values
+    return values.astype(np.int64)  # unsigned input would wrap around in differences
 
 
 def _checked_quantiles(
@@ -95,6 +95,7 @@ def probs_to_pmf(probs: np.ndarray, classes: np.ndarray, support: np.ndarray) ->
     labels = np.asarray(classes)
     if labels.ndim != 1 or labels.dtype.kind not in "iu" or np.unique(labels).size != labels.size:
         raise InvalidProbability("classes must be unique integers")
+    labels = labels.astype(np.int64)
     mass = validate_mass(probs, classes=labels.size)
     known = (labels >= numbers[0]) & (labels <= numbers[-1])
     pmf = np.zeros((mass.shape[0], numbers.size))

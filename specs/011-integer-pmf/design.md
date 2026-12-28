@@ -53,6 +53,13 @@ Numbers are from simulations on fair draws (`fact_check.md`), not from real draw
 - If a model returns quantiles that jump between whole numbers (the textbook quantile of a discrete law), linear interpolation shifts the
   probability down by up to half a number. Mini then reached 0.2786 instead of 0.2941, still above the median (0.2474).
   The output form of each real model must be checked when it is first evaluated.
+- Quantiles outside the possible numbers are clipped (REQ-006), so all probability out there is counted for the edge number. A wide forecast can
+  then move the chosen number from the centre to the edge. In the reviewer's exact calculation with normal-shaped forecasts that were right,
+  mini reached 0.234, against 0.269 for the rounded median and for dropping the outside probability; on fair draws clipping was better
+  (0.287 against 0.225). Before a real model is connected, the share of quantiles outside the range must be measured, and the owner
+  decides whether REQ-006 stays.
+- When the fallback decoder is used, ties go to the smaller numbers, not to the smallest expected error as in REQ-008, and positions that did
+  not collide can move. The expected Hit@±1 is not lower.
 - With 9 levels the shape of the outer 10% on each side is unknown. Log loss there reflects the even spread, not the model.
 - Positions are treated separately; the PMF is not a joint distribution of a draw.
 - Improvement over a median must be reported as "reading" gain, never as predictability. Only a gain over the ±1-optimal constant counts.

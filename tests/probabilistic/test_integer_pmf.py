@@ -144,6 +144,16 @@ def test_clip_and_reject_out_of_support() -> None:
             quantiles_to_pmf(np.array([[4.0, 5.0], row]), [0.1, 0.9], DIGITS)
 
 
+def test_outside_mass_moves_to_the_edge_number() -> None:
+    """Known limit (design.md): a wide forecast centred on 4.5 gives an edge number, not 4."""
+    wide = np.array([[-3.0, 0.0, 2.5, 4.5, 6.5, 9.0, 12.0]])
+    levels = [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95]
+    pmf = quantiles_to_pmf(wide, levels, DIGITS)
+    assert pmf[0, 0] > pmf[0, 1:9].max()  # all probability below -0.5 is counted for 0
+    assert pmf[0, 9] > pmf[0, 1:9].max()
+    assert hit_pm1_point(pmf, DIGITS).tolist() == [1]
+
+
 def test_probs_to_pmf() -> None:
     pmf = probs_to_pmf(np.array([[0.2, 0.3, 0.5]]), np.array([3, 1, 99]), np.arange(1, 5))
     np.testing.assert_allclose(pmf, [[0.6, 0.0, 0.4, 0.0]], atol=1e-12)
@@ -179,6 +189,15 @@ def test_tie_rule() -> None:
     row = np.zeros((1, 10))
     row[0, [1, 4, 7]] = 0.4, 0.2, 0.4  # 2 and 6 also tie on expected absolute error
     assert hit_pm1_point(row, DIGITS).tolist() == [2]
+
+
+@pytest.mark.parametrize("dtype", [np.int32, np.uint8, np.uint64])
+def test_integer_type_of_support_does_not_matter(dtype: type) -> None:
+    row = np.zeros((1, 10))
+    row[0, [2, 4, 7, 8]] = 0.3, 0.25, 0.23, 0.22
+    assert hit_pm1_point(row, DIGITS).tolist() == [3]
+    assert hit_pm1_point(row, DIGITS.astype(dtype)).tolist() == [3]
+    np.testing.assert_array_equal(probs_to_pmf(row, DIGITS.astype(dtype), DIGITS), row)
 
 
 @settings(max_examples=60, deadline=None)
