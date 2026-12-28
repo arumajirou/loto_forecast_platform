@@ -12,7 +12,7 @@
 | 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 0 | 1 | 0 | 5 |
 | 2 | #495 | P0 | 番号の組のモデルを ±1 最適な選び方に変更 | #480 | 0 | 1 | 0 | 3 |
 | 2 | #496 | P0 | 複数ゲームの PostgreSQL 保存を修正 | なし | 0 | 2 | 1 | 0 |
-| 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 0 | 2 | 0 | 5 |
+| 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 1 | 1 | 0 | 5 |
 | 3 | #483 | P0 | 分位点を確率分布と番号の選択へ接続 | #480, #481 | 0 | 1 | 1 | 3 |
 | 3 | #497 | P1 | 抽せん回の欠けと日付の検査 | なし | 0 | 1 | 0 | 3 |
 | 3 | #503 | P1 | 再取得と訂正の記録 | なし | 0 | 1 | 1 | 3 |
@@ -100,7 +100,7 @@
 
 ## #490 順位と採用判定を Hit@±1 に統一
 
-- [ ] [T-5106](cards/T-5106.md) `needs_red` Confirm on the real second half in run_research (after T-5103)
+- [ ] [T-5106](cards/T-5106.md) `ready` Confirm on the real second half in run_research (after T-5103)
 - [ ] [T-5107](cards/T-5107.md) `needs_red` Put the ranking loss in the protocol hash (after T-5101, T-5105)
 - [x] [T-5105](cards/T-5105.md) `done` Round half up before the campaign scorers and put the rule in the ranking hash (after T-5004)
 - [x] [T-5101](cards/T-5101.md) `done` Rank research models by Hit@±1 loss (after T-5002, T-5004, T-5094)

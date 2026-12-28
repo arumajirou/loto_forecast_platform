@@ -246,13 +246,11 @@ tasks:
         the new key.
   - id: T-5106
     issue: 490
-    state: needs_red
+    state: ready
     title: Confirm on the real second half in run_research
     depends_on: [T-5103]
     edits: [src/loto/orchestration/research_v3.py]
-    read: ["src/loto/orchestration/research_v3.py::confirm_frozen_candidate", "src/loto/orchestration/research_v3.py:431-460", "src/loto/orchestration/research_v3.py:603-638", "src/loto/evaluation/pace_gate.py"]
     test: tests/test_research_v3_confirmation_draws.py
-    regression: [tests/test_research_v3.py, tests/test_selection_confirmation_split.py, tests/test_research_v3_hit_loss.py, tests/test_research_v3_model_audit.py]
     goal: The candidate is chosen on the first half of the test draws only, and PACE gets one update for each draw of the second half.
     cases:
       - "`confirm_frozen_candidate` with 2-D hits (40 draws, 5 positions), candidate all hits in draws 0-19 and none in 20-39, champion the reverse, selection ids 0-19, confirmation ids 20-39: `n` is 20 and `e_value` is below 1, also with the default `chunk_size`. (Today `run_research` flattens the matrix; the same data gives n 2 and e-value 1.56, because cells 20-39 belong to draws 4-7.)"
@@ -266,6 +264,42 @@ tasks:
       by model id. The full leaderboard may still report all draws, but it must not choose the frozen
       candidate. `candidate_sha256` is the hash of the candidate id plus its predictions on the selection
       half, computed before the confirmation half is read.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/orchestration/research_v3.py::confirm_frozen_candidate", "src/loto/orchestration/research_v3.py::run_research", "src/loto/evaluation/pace_gate.py::PaceGate.update", "src/loto/evaluation/hit_pm1.py::hit_pm1_matrix", "src/loto/evaluation/selection.py::select_by_primary_metric"]
+    regression: ["tests/test_selection_confirmation_split.py", "tests/test_research_v3.py", "tests/test_research_v3_hit_loss.py", "tests/test_research_v3_model_audit.py"]
+    body: |
+      # Change
+
+      Only `src/loto/orchestration/research_v3.py`.
+
+      1. `confirm_frozen_candidate`: when `candidate_hits` and `champion_hits` are 2-D (one row per
+         draw), call `PaceGate.update` once per confirmation draw with that draw's row
+         (`candidate[draw_id]`, `champion[draw_id]`) and ignore `chunk_size`. A 1-D input keeps the
+         current chunked behaviour (one value per draw), so the existing chunk test stays valid. The
+         returned state still carries `n` and `e_value` from `PaceGate.state()`.
+      2. `run_research` stage 8: hand `confirm_frozen_candidate` the hits as the 2-D matrix
+         `(n_draws, positions)`; do not `.ravel()` `candidate_hits` or `champion_hits`.
+      3. Frozen-candidate choice: among the models that did not fail, excluding `baseline_model_id`,
+         take the one with the highest mean Hit@±1 on the selection half (the first `n_rows // 2`
+         draws); break ties by model id. The full leaderboard may still report all draws, but it must
+         not choose the frozen candidate.
+      4. Before the confirmation half is read, compute `candidate_sha256` as the sha256 hex digest
+         (64 characters) of the candidate id together with its predictions on the selection half.
+      5. The `pace` result entry must contain `candidate`, `selection_draws`, `confirmation_draws`,
+         `candidate_sha256` and `protocol_hash`. `selection_draws` are the first-half draw ids and
+         `confirmation_draws` the second-half draw ids.
+
+      # Rules
+      - Do not change `PaceGate`, the hit rule, or any existing result key; only add `selection_draws`,
+        `confirmation_draws` and `candidate_sha256` to the `pace` entry.
+      - `chunk_size` keeps applying to 1-D input only.
+      - Keep the disjoint-ids guard in `confirm_frozen_candidate` unchanged.
+
+      # Assumptions
+      - Draw ids are 0-based positions inside the test set, so for 2-D hits the row index equals the
+        draw id.
+      - `candidate_sha256` is a sha256 hex digest (64 characters); the test only fixes its length.
+      - "ties by model id" means the smallest model id wins.
   - id: T-5107
     issue: 490
     state: needs_red

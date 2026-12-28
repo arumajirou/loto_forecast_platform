@@ -13,6 +13,7 @@ tasks:
     specs/020-local-llm-delivery/red/T-5245/tests/provider_sandbox/test_weight_ledger.py: sha256:f522387d3dcc3eb3206e8571239aeda3ec339f9996acc620df2add835dd65425
     specs/020-local-llm-delivery/red/T-5045/tests/test_kpi_lab_window_identity.py: sha256:86d87576bb9726a514a6a7912c5b0d56c52ebfda56b43e57571655b58fcbff78
     specs/020-local-llm-delivery/red/T-5045/tests/test_kpi_lab_select_score_split.py: sha256:a024e6371c26f93eff9132db11b2170c3a0ce3fdf7c1bd0e38dc42401dca939a
+    specs/020-local-llm-delivery/red/T-5106/tests/test_research_v3_confirmation_draws.py: sha256:b58b0856c95483d9b23111ed3aba33862420665a1142a7153242ab81f1045695
     specs/020-local-llm-delivery/red/test_hit_pm1.py: sha256:2ceddb1597db9a342d3a88ccb8820ce46b813d5d2f3746eafd4eff7e0f71a585
     specs/020-local-llm-delivery/red/test_hit_pm1_evaluation_scores.py: sha256:aad82ee0192f06cd654180a5bc7afe7f20161505d3a8080a8f24c5050c620e01
     specs/020-local-llm-delivery/red/test_hit_pm1_campaign_scores.py: sha256:56129afbf95305ecdf6a8aa11b8973aaf931e48a1246935f603cd8f533900fd9
@@ -113,7 +114,7 @@ tasks:
 - id: T-5106
   title: Confirm on the real second half in run_research
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5103
   card: cards/T-5106.md
