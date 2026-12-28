@@ -22,7 +22,7 @@ from loto.sktime_campaign.prospective import (
 from loto.sktime_campaign.protocol import SmokeModelId
 
 GAME = "numbers3"
-DRAW_NO: list[int] = list(range(1031, 1041))
+DRAW_NO: list[int] = list(range(1031, 1051))
 POSITIONS: list[str] = ["N1", "N2", "N3"]
 REFERENCE: dict[str, Any] = {
     "hit_at_1": {"mean": 0.3, "variance": 0.0, "worst": 0.3},
@@ -31,7 +31,7 @@ REFERENCE: dict[str, Any] = {
 # 30 cells: 9 inside {3, 4, 5} (hit for constant 4), 21 outside -> hit_at_1 = 9/30 = 0.3.
 FAIR_ACTUALS: list[list[float]] = (
     [[3.0, 4.0, 5.0]] * 3 + [[0.0, 1.0, 6.0], [7.0, 8.0, 9.0]] * 3 + [[0.0, 1.0, 6.0]]
-)
+) * 2
 
 
 def make_request() -> ProspectiveRequest:

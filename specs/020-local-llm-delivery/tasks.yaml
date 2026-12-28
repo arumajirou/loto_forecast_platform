@@ -141,7 +141,7 @@ tasks:
 - id: T-5254
   title: Allow for chance in the v2 drift thresholds
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5251
   card: cards/T-5254.md

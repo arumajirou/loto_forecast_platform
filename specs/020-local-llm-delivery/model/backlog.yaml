@@ -381,7 +381,7 @@ tasks:
       - `detail` is only asserted by the test when the verdict is `SENTINEL_TRIPPED`.
   - id: T-5254
     issue: 505
-    state: ready
+    state: done
     title: Allow for chance in the v2 drift thresholds
     depends_on: [T-5251]
     edits: [src/loto/sktime_campaign/prospective.py]
