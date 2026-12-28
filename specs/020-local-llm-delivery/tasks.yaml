@@ -122,7 +122,7 @@ tasks:
 - id: T-5107
   title: Put the ranking loss in the protocol hash
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5101
   - T-5105

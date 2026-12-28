@@ -51,6 +51,7 @@ HASHED_FIELDS: tuple[str, ...] = (
     "feature_windows",
     "exponential_halflives",
     "hit_rounding",
+    "loss_name",
 )
 
 
@@ -93,6 +94,7 @@ class ProtocolSpec:
     feature_windows: tuple[int, ...] = ()
     exponential_halflives: tuple[float, ...] = ()
     hit_rounding: str = "half_up_v1"
+    loss_name: str = ""
 
     def canonical(self) -> dict[str, Any]:
         """Deterministic, JSON-serialisable projection onto :data:`HASHED_FIELDS`."""

@@ -111,7 +111,7 @@ class ResearchConfig:
     min_train_size: int = 60  # hashed
     holdout_size: int = 20  # hashed
     seeds: tuple[int, ...] = (42,)  # hashed
-    objective_primary: str = "position_mae"  # hashed
+    objective_primary: str = "hit_pm1"  # hashed
     objective_weights: dict[str, float] = field(default_factory=dict)  # hashed
     feature_windows: tuple[int, ...] = (5, 10, 20)  # hashed
     exponential_halflives: tuple[float, ...] = (5.0, 10.0)  # hashed
@@ -405,6 +405,7 @@ def run_research(
         objective_weights=dict(config.objective_weights),
         feature_windows=tuple(config.feature_windows),
         exponential_halflives=tuple(config.exponential_halflives),
+        loss_name="per_draw_hit_pm1_loss",
     )
     protocol_hash = spec.hash
     stage["protocol_fingerprint"] = "SUCCEEDED"

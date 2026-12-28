@@ -302,7 +302,7 @@ tasks:
       - "ties by model id" means the smallest model id wins.
   - id: T-5107
     issue: 490
-    state: ready
+    state: done
     title: Put the ranking loss in the protocol hash
     depends_on: [T-5101, T-5105]
     edits: [src/loto/orchestration/research_v3.py, src/loto/evaluation/protocol.py]
