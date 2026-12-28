@@ -3144,7 +3144,7 @@ tasks:
   # ---------------------------------------------------------------- 494
   - id: T-5141
     issue: 494
-    state: ready
+    state: done
     title: Pool probability distributions
     depends_on: [T-5033, T-5103]
     creates: [src/loto/ensemble/pmf_pool.py]

@@ -624,7 +624,7 @@ tasks:
 - id: T-5141
   title: Pool probability distributions
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5033
   - T-5103
