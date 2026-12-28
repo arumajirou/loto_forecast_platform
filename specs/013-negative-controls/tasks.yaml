@@ -1,0 +1,60 @@
+spec: 013-negative-controls
+tasks:
+  - id: T-1301
+    title: Failing tests, test plan and trace (RED)
+    owner: claude
+    status: EXECUTED
+    depends_on: []
+    paths: [tests/evaluation/test_null_controls.py, tests/evaluation/test_null_controls_rates.py]
+    test_hash:
+      tests/evaluation/test_null_controls.py: sha256:fb6a56bfc0e8226b3933c5c30a1002687d7de276c7528c85a1eb67c307ad08f6
+      tests/evaluation/test_null_controls_rates.py: sha256:5a0c217b06da5bf739ea5e70714bba2ca2855e4aaa7ab49ff4d49c8619c73736
+    evidence: "RED 2026-12-28: both files fail at collection, ModuleNotFoundError loto.evaluation.null_controls. Changed 2026-12-28 after the first GREEN run, assertions unchanged: import order (Ruff); the simulation now uses 4 spawned processes (130 s to about 35 s) and prints its rates"
+  - id: T-1302
+    title: Generators and history validation (null_series.py)
+    owner: claude
+    status: EXECUTED
+    depends_on: [T-1301]
+    paths: [src/loto/evaluation/null_series.py]
+    evidence: "GREEN 2026-12-28: generator and validation tests pass; independent review not yet run"
+  - id: T-1303
+    title: Comparison and harness (null_controls.py)
+    owner: claude
+    status: EXECUTED
+    depends_on: [T-1302]
+    paths: [src/loto/evaluation/null_controls.py]
+    evidence: "GREEN 2026-12-28: harness tests pass; independent review not yet run"
+  - id: T-1304
+    title: Decision and report (null_controls.py)
+    owner: claude
+    status: EXECUTED
+    depends_on: [T-1303]
+    paths: [src/loto/evaluation/null_controls.py]
+    evidence: "GREEN 2026-12-28: tests/evaluation/test_null_controls.py 36 passed, 0 repairs; independent review not yet run"
+  - id: T-1305
+    title: Error-rate simulation, regression, lint and type checks
+    owner: claude
+    status: EXECUTED
+    depends_on: [T-1304]
+    paths: [.github/mypy-scope.txt]
+    evidence: "EXECUTED 2026-12-28: simulation 60 runs, tripped 1.67%, known leak detected 100%; tests/evaluation, tests/harness, tests/sdd, test_sentinel, test_kpi_lab_minimal, test_research_v3 exit 0; Ruff and scoped mypy exit 0; full repository suite not run; no real model or real data evaluated"
+  - id: T-1307
+    title: Fix the findings of the independent review of 9e4e74d
+    owner: claude
+    status: EXECUTED
+    depends_on: [T-1305]
+    paths: [src/loto/evaluation/null_controls.py, tests/evaluation/test_null_controls.py, tests/evaluation/test_null_controls_rates.py]
+    evidence: "2026-12-28: tests changed first because REQ-013 changed (owner decision) and the no-skill forecast equalled the baseline in 4 games. RED 7 failed, then GREEN 38 passed. Simulation 100 runs: tripped 0%, leak found in any game 90%, per game 8-47%"
+  - id: T-1308
+    title: Raise the default window to 400 draws, Bingo5 200 (REQ-011)
+    owner: claude
+    status: EXECUTED
+    depends_on: [T-1307]
+    paths: [src/loto/evaluation/null_controls.py, tests/evaluation/test_null_controls.py, tests/evaluation/test_null_controls_rates.py]
+    evidence: "2026-12-28: tests changed first because REQ-011 changed (owner decision). RED 1 failed, then GREEN 38 passed. Simulation 100 runs: tripped 3%, leak found in any game 100%, per game 44-100%"
+  - id: T-1306
+    title: Independent review and ledger entry
+    owner: claude-reviewer
+    status: VERIFIED
+    depends_on: [T-1308]
+    evidence: "2026-12-28: separate Claude session, VERIFIED for c294d75 (ledger 20261228T034522Z-T1306-e25d2d); synthetic data only"
