@@ -8,6 +8,18 @@
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 limit=${1:-999}; QWEN4_SKIP=${QWEN4_SKIP:-}
+# 考える深さ: 1回目だけこの指定を使い、不合格なら指定なし（今の深さ）で最大2回やり直す。段階ごとの指定が優先
+fast_red=${QWEN4_FAST_RED-${QWEN4_FAST:-}}; fast_green=${QWEN4_FAST_GREEN-${QWEN4_FAST:-}}
+fast_repair=${QWEN4_FAST_REPAIR-${QWEN4_FAST:-}}; variant_flag=""
+if [[ -n $fast_red$fast_green$fast_repair ]]; then
+  # 版によって指定の書き方が違う: --variant low または モデル名#low
+  if opencode run --help 2>&1 | grep -q -- '--variant'; then variant_flag=yes
+  elif [[ -z $QWEN4_RED_MODEL || -z $QWEN4_GREEN_MODEL ]]; then
+    echo "考える深さを変えるときは QWEN4_RED_MODEL と QWEN4_GREEN_MODEL も指定してください"; exit 1
+  fi
+fi
+stall=${QWEN4_STALL:-360} # この秒数だけファイルに変更がない会話は打ち切り、新しい会話でやり直す
+[[ $stall =~ ^[1-9][0-9]*$ ]] || { echo "QWEN4_STALL は秒数で指定してください"; exit 1; }
 [[ $limit =~ ^[0-9]+$ ]] || { echo "枚数は数字で指定してください"; exit 1; }
 branch=$(git branch --show-current)
 [[ $branch == qwen4/batch-* ]] || { echo "qwen4/batch-* ブランチで実行してください"; exit 1; }
@@ -16,13 +28,13 @@ command -v opencode > /dev/null || { echo "opencode が見つかりません"; e
 export QWEN4_RED_MODEL=${QWEN4_RED_MODEL:-} QWEN4_GREEN_MODEL=${QWEN4_GREEN_MODEL:-}
 known=$([[ -n $QWEN4_RED_MODEL$QWEN4_GREEN_MODEL ]] && opencode models 2> /dev/null)
 for name in $QWEN4_RED_MODEL $QWEN4_GREEN_MODEL; do
-  [[ -z $known ]] || grep -qFx "$name" <<< "$known" ||
+  [[ -z $known ]] || grep -qFx "${name%%#*}" <<< "$known" ||
     { echo "モデルが見つかりません: $name（opencode models で確認してください）"; exit 1; }
 done
 phase=green; [[ $QWEN4_RED_MODEL == "$QWEN4_GREEN_MODEL" ]] || phase=red
 logs="${QWEN4_LOGS:-$HOME/qwen4-logs}/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$logs"
 model=specs/020-local-llm-delivery/model/backlog.yaml
-tried=" "; written=0; job=""; server_errors=0
+thought=0; tried=" "; written=0; job=""; server_errors=0
 for name in ${QWEN4_SKIP//,/ }; do
   grep -qxF "  - id: $name" "$model" || { echo "QWEN4_SKIP のカードがありません: $name"; exit 1; }
   tried+="green:$name red:$name "
@@ -53,34 +65,56 @@ interrupted() { # 途中の変更を残すと次の実行が始められない�
   exit 130
 }
 
-llm() { # llm ログ 制限時間 表題 プロンプト 指示 : LLM側のエラーで終わったら 1
-  local log=$1 seconds=$2 shown model=$QWEN4_GREEN_MODEL
+files_now() { # 作業中のファイルの状態。書き込みがあったかを見るために使う
+  { git status --porcelain; git ls-files -mo --exclude-standard -z | xargs -0r stat -c '%n %y %s' 2> /dev/null; } | cksum
+}
+
+llm() { # llm ログ 制限時間 表題 プロンプト 指示 考える深さ : LLM側のエラーで終わったら 1
+  local log=$1 seconds=$2 shown model=$QWEN4_GREEN_MODEL files changed=$SECONDS now begin=$SECONDS level=$6 extra=()
   [[ $3 == *-red-* ]] && model=$QWEN4_RED_MODEL
+  if [[ -n $level && -n $variant_flag ]]; then extra=(--variant "$level")
+  elif [[ -n $level ]]; then model="${model%%#*}#$level"; fi
   : > "$log"
-  timeout "$seconds" opencode run ${model:+-m "$model"} --title "$3" --file "$4" "$5" < /dev/null > "$log" 2>&1 &
+  timeout -k 10 "$seconds" opencode run ${model:+-m "$model"} "${extra[@]}" --title "$3" --file "$4" "$5" < /dev/null > "$log" 2>&1 &
   job=$!
   tail -n +1 -f --pid="$job" "$log" & shown=$!
+  files=$(files_now); now=$files; look=$((SECONDS + 1))
   while kill -0 "$job" 2> /dev/null; do
     # 同じ会話の中で生成エラーが続くと回復しにくいので、5回目の再試行で打ち切る
     grep -q 'retrying (attempt 5): generation failed' "$log" && kill "$job" 2> /dev/null
+    # 同じ検討を繰り返す会話は、制限時間を待たずに打ち切る
+    ((SECONDS >= look)) && { now=$(files_now); look=$((SECONDS + 5)); }
+    [[ $now != "$files" ]] && { files=$now; changed=$SECONDS; }
+    if ((SECONDS - changed >= stall)); then
+      kill "$job" 2> /dev/null
+      wait "$job" 2> /dev/null
+      echo "STALLED: no file changed for $stall seconds, so this conversation was ended" | tee "$log.stalled"
+      break
+    fi
     sleep 1
   done
   wait "$job" 2> /dev/null; job=""
   wait "$shown" 2> /dev/null
+  thought=$((thought + SECONDS - begin))
   ! grep -qE 'retrying \(attempt 5\): generation failed|^Error: generation failed' <(tail -n 5 "$log")
 }
 
-ask() { # ask 名前 制限時間 指示 検査コマンド... : 最大2回。合格なら 0、不合格なら 1、LLM側のエラーが続いたら 2
-  local name=$1 seconds=$2 order=$3 try=1 run=0 broken=0 healthy head; shift 3
+ask() { # ask 名前 制限時間 指示 検査コマンド... : 最大2回（1回目を短く考えるときは3回）。合格なら 0、不合格なら 1、LLM側のエラーが続いたら 2
+  local name=$1 seconds=$2 order=$3 try=1 run=0 broken=0 healthy head fast=$fast_green level most=2; shift 3
+  [[ $name == *-red ]] && fast=$fast_red
+  [[ $name == *-repair-* ]] && fast=$fast_repair
+  [[ -n $fast ]] && most=3
+  thought=0
   local prompt="$logs/$name.md"
   head=$(git rev-parse HEAD)
-  while ((try <= 2)); do
-    run=$((run + 1)); healthy=yes
-    echo "== $name ($try 回目)"
-    llm "$logs/$name-$run.log" "$seconds" "$name-$run" "$prompt" "$order" || healthy=no
+  while ((try <= most)); do
+    run=$((run + 1)); healthy=yes; level=""
+    ((try == 1)) && level=$fast
+    echo "== $name ($try 回目${level:+、考える深さ $level})"
+    llm "$logs/$name-$run.log" "$seconds" "$name-$run" "$prompt" "$order" "$level" || healthy=no
     [[ $(git rev-parse HEAD) == "$head" && $(git branch --show-current) == "$branch" ]] ||
       { echo "モデルが git の履歴を変えたので止めました"; exit 1; }
-    tries=$try
+    tries="$try${level:+($level)}"
     "$@" > "$logs/$name-check.txt" 2>&1 && return 0
     tail -n 40 "$logs/$name-check.txt"
     if [[ $healthy == no ]]; then # カードの失敗には数えない
@@ -91,10 +125,14 @@ ask() { # ask 名前 制限時間 指示 検査コマンド... : 最大2回。�
     else
       try=$((try + 1))
     fi
+    [[ -f $logs/$name-$run.log.stalled ]] && note "$name $run 回目の会話を打ち切り（${stall}秒間ファイルの変更なし）"
     prompt="$logs/$name-retry.md"
     { cat "$logs/$name.md"
       printf '\n# Previous attempt failed\nThe files may be partly written. Read them first, then make the smallest fix.\n```\n'
-      tail -n 40 "$logs/$name-check.txt"; printf '```\n'; } > "$prompt"
+      tail -n 40 "$logs/$name-check.txt"; printf '```\n'
+      [[ -f $logs/$name-$run.log.stalled ]] &&
+        printf 'That conversation was ended because it kept thinking and changed no file. Write the files first, now. Settle every open question with the smallest reading.\n'
+    } > "$prompt"
   done
   return 1
 }
@@ -167,9 +205,9 @@ while :; do
       found=$(py red mutants "$card" 2>&1 | tee "$logs/$card-mutants.txt" | sed -n 's/^MUTANTS: //p')
       sed -i "/^  - id: $card\$/,/^    state:/ s/^    state: ready\$/    state: done/" "$model"
       py backlog render > /dev/null && git add -A &&
-        git commit -qm "feat: implement $card with local LLM" -m "Model: ${QWEN4_GREEN_MODEL:-default}" ||
+        git commit -qm "feat: implement $card with local LLM" -m "Model: ${QWEN4_GREEN_MODEL:-default}, attempt $tries" ||
         { echo "$card は合格しましたが、コミットできませんでした"; exit 1; }
-      note "$card 実装 合格=yes 試行=$tries 誤り検出=${found:-測定できず} $((SECONDS - began))秒"
+      note "$card 実装 合格=yes 試行=$tries 誤り検出=${found:-測定できず} $((SECONDS - began))秒（うちLLM $thought秒）"
     else
       undo "$card-green-failed"
       note "$card 実装 合格=no 試行=$tries $((SECONDS - began))秒（テストの誤りの可能性もあり、要確認）" \
@@ -187,9 +225,9 @@ while :; do
     ((result == 2)) && { written=$((written - 1)); postpone "$card-red"; continue; }
     server_errors=0
     if ((result == 0)) && py red accept "$card" > "$logs/$card-accept.txt" 2>&1; then
-      git add -A && git commit -qm "test: add RED test for $card with local LLM" ||
+      git add -A && git commit -qm "test: add RED test for $card with local LLM" -m "Attempt $tries" ||
         { echo "$card のテストをコミットできませんでした"; exit 1; }
-      note "$card テスト 合格=yes 試行=$tries $((SECONDS - began))秒"
+      note "$card テスト 合格=yes 試行=$tries $((SECONDS - began))秒（うちLLM $thought秒）"
     else
       undo "$card-red-failed"
       note "$card テスト 合格=no 試行=$tries $((SECONDS - began))秒"

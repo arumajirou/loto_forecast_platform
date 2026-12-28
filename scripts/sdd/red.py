@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,7 @@ MAX_BODY_CHARS = 6_000
 MAX_TEST_LINES = 200
 MAX_REGRESSION = 4
 MAX_MUTANTS = 12
+MAX_WORKERS = 4
 TEST_SECONDS = 180
 FORBIDDEN_WORDS = re.compile(
     r"\b(importorskip|xfail|skipif|skip|psycopg\w*|create_engine|requests|urlopen)\b"
@@ -644,9 +646,10 @@ def mutants(backlog: Backlog, task: Task) -> str:
     listed = subprocess.run(
         ["git", "ls-files", "-coz", "--exclude-standard"], cwd=root, check=True, capture_output=True
     ).stdout.decode()
-    survived = []
+    workers = max(1, min(MAX_WORKERS, (os.cpu_count() or 1) // 2, len(chosen)))
     with tempfile.TemporaryDirectory() as folder:
-        copy_root = Path(folder)
+        copies = [Path(folder) / str(index) for index in range(workers)]
+        copy_root = copies[0]
         for name in filter(None, listed.split("\0")):
             if (root / name).is_file():
                 (copy_root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -655,11 +658,22 @@ def mutants(backlog: Backlog, task: Task) -> str:
         code, tail, _ = run_tests(copy_root, [test], "-x")
         if code:
             raise BacklogError(f"the test fails without any mutation:\n{tail}")
-        for path, line, text in chosen:
-            (copy_root / path).write_text(text, encoding="utf-8")
-            if run_tests(copy_root, [test], "-x")[0] == 0:
-                survived.append(f"{path}:{line}")
-            shutil.copyfile(root / path, copy_root / path)
+        for other in copies[1:]:
+            shutil.copytree(copy_root, other)
+
+        def survivors(index: int) -> list[tuple[int, str]]:
+            found = []  # every worker has its own copy, so that no change meets another one
+            for number in range(index, len(chosen), workers):
+                path, line, text = chosen[number]
+                (copies[index] / path).write_text(text, encoding="utf-8")
+                if run_tests(copies[index], [test], "-x")[0] == 0:
+                    found.append((number, f"{path}:{line}"))
+                shutil.copyfile(root / path, copies[index] / path)
+            return found
+
+        with ThreadPoolExecutor(workers) as pool_of_workers:
+            parts = list(pool_of_workers.map(survivors, range(workers)))
+    survived = [place for _, place in sorted(item for part in parts for item in part)]
     lines = [f"MUTANTS: {len(chosen) - len(survived)}/{len(chosen)}"]
     return "\n".join(lines + [f"SURVIVED: {place}" for place in survived])
 

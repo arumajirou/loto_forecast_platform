@@ -34,6 +34,8 @@ test and only the code it needs. Scripts and independent reviewers make every de
 | REQ-021 | WHEN a repair touches the goal, a case or another locked field, THE tool SHALL refuse it. | test_repair_cannot_loosen_a_card |
 | REQ-022 | THE tool SHALL accept at most one repair per stage and two per card, and record each in the model. | test_a_card_is_repaired_once_per_stage_and_twice_at_most |
 | REQ-023 | WHEN a repair opens an old test, THE tool SHALL refuse changes outside the functions that the repair names. | test_repair_opens_only_the_named_old_test |
+| REQ-024 | WHEN a conversation changes no file for a set time, THE automatic run SHALL end it and try once more in a new one. | test_auto_script_ends_a_conversation_that_writes_nothing |
+| REQ-025 | WHERE a short thinking level is set, THE automatic run SHALL use it only for the first try and keep every check. | test_auto_script_thinks_briefly_only_on_the_first_try |
 
 ## Non-goals
 

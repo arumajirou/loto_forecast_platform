@@ -11,6 +11,8 @@ later and sees only your card text, your test and the code lines you name. Never
    (`loto.evaluation.theory_general.theoretical_bounds`). Never copy a number that the code printed.
 4. A test must fail today because the behaviour is missing, not because of a typo, a wrong path or a wrong call.
    A case that protects existing behaviour passes today: write `now: pass`. At least one case must be `now: fail`.
+   If every case only protects old behaviour, the goal is what is missing: add one test for the goal to the closest case,
+   mark that case `now: fail`, say so under `# Assumptions`, and go on. Do not weigh this question twice.
 5. Test the behaviour through public functions. Check exact values, shapes and error types. Bad examples:
    only `is not None`, only `isinstance`, only `hasattr`, or an assertion inside a loop that may be empty.
 6. Use small synthetic data with fixed seeds. Never use the network (a local `http.server` is allowed), the GPU,
@@ -19,7 +21,8 @@ later and sees only your card text, your test and the code lines you name. Never
 8. This message has the card, the issue, the closest old test and the code. Write the test and the draft first.
    Open another file only for a name you must call and cannot see here: at most 5 files, only the needed lines.
    Never open `scripts/sdd/`, other cards, other drafts or other `specs/` files. "What `check` tests" below is complete.
-   Long conversations make the model fail. Do not write a plan, and do not run the check again after it passed.
+   Write the test file within your first 5 tool calls and improve it there; a script ends a conversation that changes
+   no file for some minutes. Long conversations make the model fail. Do not write a plan, and do not run the check again after it passed.
 9. Never use git to commit, push, stash, reset or switch. Never edit product code, `specs/` (except the draft),
    `pyproject.toml` or `uv.lock`.
 10. Run `done_when`, repair, and repeat at most 5 times. Final message: its report, unchanged.
