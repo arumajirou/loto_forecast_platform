@@ -149,7 +149,7 @@ tasks:
 - id: T-5255
   title: Use the paired drift check in the AutoGluon scoring
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5253
   card: cards/T-5255.md

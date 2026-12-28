@@ -12,6 +12,7 @@ from loto.autogluon_campaign.holdout_prospective import (
     REQUIRED_BASELINES,
     SCORE_SCHEMA,
     DriftPolicy,
+    DriftPolicyV2,
     GeometryContract,
     HoldoutProspectiveError,
     ScoreResult,
@@ -137,6 +138,32 @@ def verify_scoring_output(root: Path) -> dict[str, Any]:
     return {"report": report, "tree_sha256": _tree_hash(root)}
 
 
+def _paired_drift_report(
+    metric_rows: Sequence[dict[str, Any]],
+    lock: Mapping[str, Any],
+    baseline_id: str,
+) -> dict[str, Any]:
+    candidate_id = lock["selected_candidate_id"]
+    hits_candidate: list[float] = []
+    hits_champion: list[float] = []
+    for draw_id in lock["future_draw_ids"]:
+        joined: list[float] = []
+        for row in metric_rows:
+            if row["candidate_id"] == candidate_id and row["draw_id"] == draw_id:
+                joined.extend(float(hit) for hit in row["position_hit_at_1"])
+        baseline = next(
+            row
+            for row in metric_rows
+            if row["candidate_id"] == baseline_id and row["draw_id"] == draw_id
+        )
+        hits = [float(hit) for hit in baseline["position_hit_at_1"]]
+        hits_champion.extend((hits * (-(-len(joined) // len(hits))))[: len(joined)])
+        hits_candidate.extend(joined)
+    state = paired_drift_state(hits_candidate, hits_champion)
+    action = "CONTINUE_SHADOW" if state != "CRITICAL" else "BLOCK_PROMOTION_RETRAIN_REVIEW_REQUIRED"
+    return {"state": state, "action": action, "automatic_retraining": False}
+
+
 def score_prediction_lock(
     *,
     lock_dir: Path,
@@ -144,13 +171,17 @@ def score_prediction_lock(
     actual_rows: Sequence[Mapping[str, Any]],
     actual_source_label: str,
     actual_observed_at: datetime | None = None,
-    drift_policy: DriftPolicy = _DEFAULT_DRIFT_POLICY,
+    drift_policy: DriftPolicy | DriftPolicyV2 = _DEFAULT_DRIFT_POLICY,
 ) -> ScoreResult:
     if not actual_source_label.strip():
         raise HoldoutProspectiveError(
             "ACTUAL_SOURCE_LABEL_REQUIRED",
             "actual_source_label must not be empty",
         )
+    if isinstance(drift_policy, DriftPolicyV2) and (
+        drift_policy.baseline_id not in REQUIRED_BASELINES
+    ):
+        raise HoldoutProspectiveError("DRIFT_BASELINE_ID_INVALID", drift_policy.baseline_id)
     source = lock_dir.resolve()
     lock = verify_prediction_lock(source)
     before = _tree_hash(source)
@@ -211,7 +242,10 @@ def score_prediction_lock(
     drift_state = "NOT_APPLICABLE"
     if lock["stage"] == "prospective":
         selection = json.loads((source / "SELECTION_EVIDENCE.json").read_text())
-        drift = _drift(selected, selection["holdout_reference_metrics"], drift_policy)
+        if isinstance(drift_policy, DriftPolicyV2):
+            drift = _paired_drift_report(metric_rows, lock, drift_policy.baseline_id)
+        else:
+            drift = _drift(selected, selection["holdout_reference_metrics"], drift_policy)
         payloads["DRIFT_REPORT.json"] = drift
         operational, drift_state = drift["action"], drift["state"]
     for name, payload in payloads.items():

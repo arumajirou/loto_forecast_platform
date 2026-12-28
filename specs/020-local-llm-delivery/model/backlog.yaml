@@ -473,7 +473,7 @@ tasks:
         boundary assertion), since the case says "fewer than 20".
   - id: T-5255
     issue: 505
-    state: ready
+    state: done
     title: Use the paired drift check in the AutoGluon scoring
     depends_on: [T-5253]
     edits: [src/loto/autogluon_campaign/holdout_prospective.py, src/loto/autogluon_campaign/holdout_prospective_score.py]
