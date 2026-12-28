@@ -7,7 +7,7 @@
 | 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 0 | 0 | 0 | 9 |
 | 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 0 | 1 | 0 | 4 |
 | 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 0 | 2 | 0 | 3 |
-| 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 1 | 0 | 1 | 4 |
+| 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 0 | 1 | 5 |
 | 2 | #482 | P0 | 予測前のローカルLLMの退避と復帰 | なし | 0 | 2 | 0 | 4 |
 | 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 0 | 2 | 0 | 4 |
 | 2 | #495 | P0 | 番号の組のモデルを ±1 最適な選び方に変更 | #480 | 0 | 1 | 0 | 3 |
@@ -60,7 +60,7 @@
 
 ## #481 Chronos-3 の予測条件を修正
 
-- [ ] [T-5016](cards/T-5016.md) `ready` Start the provider runners without loto installed, and repair the old Chronos-3 tests (after T-5014, T-5242)
+- [x] [T-5016](cards/T-5016.md) `done` Start the provider runners without loto installed, and repair the old Chronos-3 tests (after T-5014, T-5242)
 - [x] [T-5011](cards/T-5011.md) `done` Pass every Chronos-3 inference argument explicitly
 - [x] [T-5012](cards/T-5012.md) `done` Six-game support in the Chronos-3 runner (after T-5011)
 - [x] [T-5013](cards/T-5013.md) `done` Six-game support in the Chronos-3 provider class (after T-5012)

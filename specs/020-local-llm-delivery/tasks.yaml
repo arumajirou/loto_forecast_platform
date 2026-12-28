@@ -78,7 +78,7 @@ tasks:
 - id: T-5016
   title: Start the provider runners without loto installed, and repair the old Chronos-3 tests
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5014
   - T-5242

@@ -42,7 +42,7 @@ tasks:
   # wrong judgements, then gaps. Each target was checked against the old tests.
   - id: T-5016
     issue: 481
-    state: ready
+    state: done
     title: Start the provider runners without loto installed, and repair the old Chronos-3 tests
     depends_on: [T-5014, T-5242]
     edits: [scripts/run_chronos_3_provider.py, scripts/run_granite_ttm_provider.py, scripts/run_tirex_provider.py]
