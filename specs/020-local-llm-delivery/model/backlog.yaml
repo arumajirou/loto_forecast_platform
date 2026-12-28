@@ -246,7 +246,7 @@ tasks:
         the new key.
   - id: T-5106
     issue: 490
-    state: ready
+    state: done
     title: Confirm on the real second half in run_research
     depends_on: [T-5103]
     edits: [src/loto/orchestration/research_v3.py]

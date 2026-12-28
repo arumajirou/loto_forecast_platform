@@ -114,7 +114,7 @@ tasks:
 - id: T-5106
   title: Confirm on the real second half in run_research
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5103
   card: cards/T-5106.md
