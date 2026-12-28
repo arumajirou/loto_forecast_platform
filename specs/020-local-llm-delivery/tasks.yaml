@@ -185,7 +185,7 @@ tasks:
 - id: T-5184
   title: Fill a short lattice with useful tickets and offer the full cover
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5181
   - T-5183

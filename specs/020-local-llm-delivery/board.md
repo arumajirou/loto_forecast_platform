@@ -21,7 +21,7 @@
 | 4 | #491 | P1 | 配当倍率の基準を修正 | なし | 0 | 1 | 0 | 2 |
 | 4 | #492 | P1 | 抽せんの偏りの検定 | なし | 0 | 2 | 0 | 3 |
 | 4 | #493 | P1 | Optuna と Darts の版を固定して更新 | なし | 0 | 1 | 1 | 1 |
-| 4 | #498 | P1 | kpi_lab の比較相手を強化 | #484 | 1 | 0 | 0 | 3 |
+| 4 | #498 | P1 | kpi_lab の比較相手を強化 | #484 | 0 | 0 | 0 | 4 |
 | 4 | #499 | P1 | 予測の固定時刻を証明 | #497 | 0 | 1 | 1 | 0 |
 | 5 | #486 | P1 | TimesFM-3.0 を追加 | #481, #483 | 0 | 2 | 0 | 1 |
 | 5 | #487 | P1 | Timestral-209M を追加 | #481, #483 | 0 | 2 | 0 | 1 |
@@ -168,7 +168,7 @@
 ## #498 kpi_lab の比較相手を強化
 
 - [x] [T-5183](cards/T-5183.md) `done` Choose the reference on legal draws (after T-5182)
-- [ ] [T-5184](cards/T-5184.md) `ready` Fill a short lattice with useful tickets and offer the full cover (after T-5181, T-5183)
+- [x] [T-5184](cards/T-5184.md) `done` Fill a short lattice with useful tickets and offer the full cover (after T-5181, T-5183)
 - [x] [T-5181](cards/T-5181.md) `done` Exact ticket count and full-cover designs
 - [x] [T-5182](cards/T-5182.md) `done` Use the best design as the reference (after T-5181, T-5041)
 

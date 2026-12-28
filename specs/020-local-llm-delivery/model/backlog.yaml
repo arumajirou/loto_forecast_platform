@@ -689,7 +689,7 @@ tasks:
         deterministic sha256 hex digest of the frozen ticket rows.
   - id: T-5184
     issue: 498
-    state: ready
+    state: done
     title: Fill a short lattice with useful tickets and offer the full cover
     depends_on: [T-5181, T-5183]
     edits: [src/loto/combinatorics/designs.py, src/loto/kpi_lab/arms.py]

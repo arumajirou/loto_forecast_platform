@@ -29,7 +29,7 @@ import numpy as np
 
 from loto.combinatorics.designs import (
     DEFAULT_CONSTRUCTION,
-    REFERENCE_CONSTRUCTIONS,
+    reference_constructions,
     reference_pool,
 )
 from loto.combinatorics.estimate import (
@@ -281,7 +281,7 @@ def build_reference_arm(
 
     candidate_coverage: dict[str, float] = {}
     scored: list[tuple[float, str, list[tuple[int, ...]], Any]] = []
-    for name in sorted(REFERENCE_CONSTRUCTIONS):
+    for name in reference_constructions(game, n_tickets):
         cand, cand_spec = reference_pool(
             game,
             n_tickets=n_tickets,
