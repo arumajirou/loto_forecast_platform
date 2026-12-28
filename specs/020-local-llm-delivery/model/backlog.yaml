@@ -924,7 +924,7 @@ tasks:
     notes: "Added by a card repair (green): Checked in the real files. src/loto/models/providers/chronos.py defines ChronosProvider (line 30) and has no CHRONOS_3_*, game, or runner references. src/loto/models/providers/chronos3.py defines Chronos3Provider (line 48), CHRONOS_3_ENV/CHRONOS_3_PYTHON/CHRONOS_3_RUNNER (lines 19-21), POSITIONS and SERIES_COUNT (lines 29-30). The frozen test sets MODULE_NAME = \"loto.models.providers.chronos3\", imports geometry_for and ModelSpec, monkeypatches chronos3.CHRONOS_3_ENV/CHRONOS_3_PYTHON/CHRONOS_3_RUNNER, and builds chronos3.Chronos3Provider directly; it does not import src/loto/models/workers.py, so workers.py is not required by the two cases (workers.py already passes self.params through at line 992). The failure report's blocker is \"changed files outside allowed_paths: src/loto/models/providers/chronos3.py\". The edits list must name chronos3.py."
   - id: T-5014
     issue: 481
-    state: needs_red
+    state: ready
     title: Verify the pinned Chronos-3 weight hashes
     depends_on: [T-5012]
     edits: [scripts/run_chronos_3_provider.py]
@@ -933,10 +933,47 @@ tasks:
     cases:
       - One changed byte gives MODEL_WEIGHTS_MISSING and the factory is never called.
       - There is no production option that skips the check.
-    read: ["specs/006-chronos3-provider/tasks.yaml", "scripts/run_chronos_3_provider.py:24-40", "scripts/run_chronos_3_provider.py::run_provider", "scripts/run_chronos_3_provider.py::_validate_snapshot"]
-    regression: ["tests/scripts/test_chronos3_six_games.py"]
     repairs: [{"stage": "pre", "reason": "The card lacks the exact T-0606 hash values, and does not say that the fixtures of the two old runner tests using fake snapshots must monkeypatch EXPECTED_WEIGHT_SHA256/EXPECTED_CONFIG_SHA256; once the constants are filled those tests fail with MODEL_WEIGHTS_MISSING.", "note": "Fill the two empty constants in scripts/run_chronos_3_provider.py (lines 33-34) with the values T-0606 recorded in specs/006-chronos3-provider/tasks.yaml: EXPECTED_WEIGHT_SHA256 = \"ff8ec0605f8fa6114fa8b9a379a016babb547c7dada91c007ac9bea7643a8ccc\" (model.safetensors) and EXPECTED_CONFIG_SHA256 = \"1ddbfda3e4cdd21e7c00868d15e23a2d4ae7ec2c6afef832cd487518b246322b\" (config.json). The checks at lines 84-87 only run when the constant is non-empty, so filling both makes the check unconditional; there is no CLI flag or environment option that skips it (case 2). On mismatch _validate_snapshot raises RuntimeError and the request handler converts it to a MODEL_WEIGHTS_MISSING result (lines 217-220) before the factory is called at line 258, so the model is never loaded (case 1). The existing tests tests/scripts/test_chronos3_six_games.py and tests/scripts/test_run_chronos_3_provider.py use a fake snapshot whose bytes cannot match these hashes; issue #481 task 3 allows adapting them: their fixtures must monkeypatch both constants to the sha256 of the fake files. Everything else in those tests stays as it is. Do not add a production path that skips the check."}]
     notes: "Added by a card repair (pre): Fill the two empty constants in scripts/run_chronos_3_provider.py (lines 33-34) with the values T-0606 recorded in specs/006-chronos3-provider/tasks.yaml: EXPECTED_WEIGHT_SHA256 = \"ff8ec0605f8fa6114fa8b9a379a016babb547c7dada91c007ac9bea7643a8ccc\" (model.safetensors) and EXPECTED_CONFIG_SHA256 = \"1ddbfda3e4cdd21e7c00868d15e23a2d4ae7ec2c6afef832cd487518b246322b\" (config.json). The checks at lines 84-87 only run when the constant is non-empty, so filling both makes the check unconditional; there is no CLI flag or environment option that skips it (case 2). On mismatch _validate_snapshot raises RuntimeError and the request handler converts it to a MODEL_WEIGHTS_MISSING result (lines 217-220) before the factory is called at line 258, so the model is never loaded (case 1). The existing tests tests/scripts/test_chronos3_six_games.py and tests/scripts/test_run_chronos_3_provider.py use a fake snapshot whose bytes cannot match these hashes; issue #481 task 3 allows adapting them: their fixtures must monkeypatch both constants to the sha256 of the fake files. Everything else in those tests stays as it is. Do not add a production path that skips the check."
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["scripts/run_chronos_3_provider.py:24-40", "scripts/run_chronos_3_provider.py::_validate_snapshot", "scripts/run_chronos_3_provider.py::run_provider", "tests/scripts/test_chronos3_six_games.py:50-56", "tests/scripts/test_run_chronos_3_provider.py:54-60", "tests/scripts/test_run_chronos_3_provider.py:194-202"]
+    regression: ["tests/scripts/test_run_chronos_3_provider.py", "tests/scripts/test_chronos3_six_games.py"]
+    body: |
+      # Change
+      1. Fill the two empty constants in `scripts/run_chronos_3_provider.py` (lines 33-34)
+         with the values T-0606 recorded in `specs/006-chronos3-provider/tasks.yaml`
+         (entry T-0606):
+         - `EXPECTED_WEIGHT_SHA256 = "ff8ec0605f8fa6114fa8b9a379a016babb547c7dada91c007ac9bea7643a8ccc"`
+           (for `model.safetensors`)
+         - `EXPECTED_CONFIG_SHA256 = "1ddbfda3e4cdd21e7c00868d15e23a2d4ae7ec2c6afef832cd487518b246322b"`
+           (for `config.json`)
+         The checks in `_validate_snapshot` (lines 84-87) only run when the constant is
+         non-empty, so filling both makes the check unconditional. Do not add any CLI
+         flag, environment option or request key that skips the check.
+      2. Adapt the fake-snapshot fixtures (`tests/scripts/test_chronos3_six_games.py:50-56`
+         and `tests/scripts/test_run_chronos_3_provider.py:54-60`; the monkeypatch pattern
+         already used in `test_run_chronos_3_provider.py:194-202` is the model — issue
+         #481 task 3 allows this): monkeypatch `EXPECTED_WEIGHT_SHA256` and
+         `EXPECTED_CONFIG_SHA256` on the loaded runner module to the sha256 of the fake
+         files each fixture writes. Everything else in those tests stays as it is.
+
+      # Rules
+      - Do not change `REVISION`, `WEIGHT_FILENAME`, `CONFIG_FILENAME`, the logic of
+        `_validate_snapshot`, the order of checks in `run_provider`, or any other
+        function.
+      - On mismatch `_validate_snapshot` raises `RuntimeError` whose message contains
+        `SHA-256 mismatch`; `run_provider` converts it to status
+        `MODEL_WEIGHTS_MISSING` before the pipeline factory is called. Keep that.
+      - Do not create a production path that skips the hash check.
+
+      # Assumptions
+      - "One changed byte" is read as "any byte difference from the pinned hash": the
+        test uses a synthetic snapshot whose bytes cannot match the pinned sha256,
+        which is equivalent to a single-byte change to the real file.
+      - "There is no production option that skips the check" is read as: both
+        constants are pinned to the T-0606 values (non-empty), so the check always
+        runs; the runner has no skip flag, environment option or request key. The
+        test asserts the two constants equal the recorded values.
   - id: T-5015
     issue: 481
     state: needs_runtime
