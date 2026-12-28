@@ -14,7 +14,7 @@
 | 2 | #496 | P0 | 複数ゲームの PostgreSQL 保存を修正 | なし | 0 | 2 | 1 | 0 |
 | 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 0 | 0 | 0 | 5 |
 | 3 | #483 | P0 | 分位点を確率分布と番号の選択へ接続 | #480, #481 | 0 | 0 | 1 | 3 |
-| 3 | #497 | P1 | 抽せん回の欠けと日付の検査 | なし | 1 | 2 | 0 | 1 |
+| 3 | #497 | P1 | 抽せん回の欠けと日付の検査 | なし | 0 | 2 | 0 | 2 |
 | 3 | #503 | P1 | 再取得と訂正の記録 | なし | 0 | 3 | 1 | 0 |
 | 3 | #504 | P1 | 重みの照合と専用環境の検査 | なし | 0 | 2 | 1 | 0 |
 | 3 | #500 | P1 | 規則を仕込んだ合成データで検出力を測定 | #480 | 0 | 2 | 0 | 0 |
@@ -107,7 +107,7 @@
 ## #497 抽せん回の欠けと日付の検査
 
 - [x] [T-5171](cards/T-5171.md) `done` Continuity checks between draws
-- [ ] [T-5172](cards/T-5172.md) `ready` Never guess draw numbers
+- [x] [T-5172](cards/T-5172.md) `done` Never guess draw numbers
 - [ ] [T-5173](cards/T-5173.md) `needs_red` Separate draw date, draw time and availability time (after T-5171)
 - [ ] [T-5174](cards/T-5174.md) `needs_red` Occurrence features that include the current draw
 

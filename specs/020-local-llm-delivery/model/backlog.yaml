@@ -2103,7 +2103,7 @@ tasks:
         `_quality_report`, not the parser.
   - id: T-5172
     issue: 497
-    state: ready
+    state: done
     title: Never guess draw numbers
     edits: [src/loto/data/parser.py]
     test: tests/test_draw_number_source.py
