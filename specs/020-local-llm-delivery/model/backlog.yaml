@@ -1665,7 +1665,7 @@ tasks:
       - Case 3 test fails today because the default baseline is `"position-median"`. The implementer will change it to `"position-modal"`.
   - id: T-5102
     issue: 490
-    state: needs_red
+    state: ready
     title: One promotion rule
     depends_on: [T-5101]
     edits: [src/loto/evaluation/promotion.py]
@@ -1677,6 +1677,44 @@ tasks:
     repairs: [{"stage": "pre", "reason": "Issue item 3 replaces the promotion conditions. tests/test_promotion.py builds PromotionInputs from the old fields and asserts PROMOTE_FORMAL from a mean-hits improvement, which the new conditions do not use, so no code that follows the issue passes it. The card must name that old test.", "tests": {"tests/test_promotion.py": ["test_formal_promotion_requires_shadow_50_and_all_gates"]}, "evidence": [{"path": "tests/test_promotion.py", "line": "    assert decision.decision == \"PROMOTE_FORMAL\"", "contradicts": "goal"}], "note": "Verified: src/loto/evaluation/promotion.py L32-33 gate on mean-hits improvement (>= 0.10 / 0.15); PromotionInputs (L9-24) carries only the old fields. Item 3 replaces those gates with: Hit@±1 difference CI lower bound > 0 with draws as the unit, significance after multiplicity correction over all candidates, no same improvement in the negative control (#489), calibration non-inferiority (Q48), majority fold wins plus a minimum operational draw count, and a registered improvement margin instead of a fixed value; mean hits stays as a secondary metric. The new condition data must therefore be fields of PromotionInputs. tests/test_promotion.py builds it with the old fields only, so its first test's PROMOTE_FORMAL expectation is the contradiction; the second test's CONTINUE_EVALUATION expectation is consistent with the goal. Only tests/test_promotion.py imports loto.evaluation.promotion, and assess_promotion has no caller outside promotion.py."}]
     updates_tests: ["tests/test_promotion.py"]
     notes: "Added by a card repair (pre): Verified: src/loto/evaluation/promotion.py L32-33 gate on mean-hits improvement (>= 0.10 / 0.15); PromotionInputs (L9-24) carries only the old fields. Item 3 replaces those gates with: Hit@±1 difference CI lower bound > 0 with draws as the unit, significance after multiplicity correction over all candidates, no same improvement in the negative control (#489), calibration non-inferiority (Q48), majority fold wins plus a minimum operational draw count, and a registered improvement margin instead of a fixed value; mean hits stays as a secondary metric. The new condition data must therefore be fields of PromotionInputs. tests/test_promotion.py builds it with the old fields only, so its first test's PROMOTE_FORMAL expectation is the contradiction; the second test's CONTINUE_EVALUATION expectation is consistent with the goal. Only tests/test_promotion.py imports loto.evaluation.promotion, and assess_promotion has no caller outside promotion.py."
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/evaluation/promotion.py", "src/loto/contracts.py::PromotionDecision"]
+    regression: []
+    body: |
+      # Interface (do not change)
+      `PromotionInputs` keeps all current fields and gains these defaults:
+      - `hit_at_1_candidate: float = 0.0` — candidate Hit@±1
+      - `hit_at_1_champion: float = 0.0` — champion Hit@±1
+      - `hit_ci_low: float = 0.0` — lower bound of the CI for the Hit@±1 difference (candidate − champion), in units of draws
+      - `multiplicity_significant: bool = False` — significant after multiplicity correction over all candidates
+      - `negative_control_clean: bool = False` — no same improvement in the negative control
+      - `registered_margin: float = 0.0` — pre-registered improvement margin for Hit@±1
+
+      # Change
+      `assess_promotion` replaces the mean-hits gates with the issue item 3 conditions. Gates, all in `gates`:
+      - `no_critical_failures`: `critical_failures == 0` (unchanged)
+      - `hit_ci_positive`: `hit_ci_low > 0`
+      - `multiplicity_significant`: `multiplicity_significant`
+      - `negative_control_clean`: `negative_control_clean`
+      - `calibration_noninferior`: `brier_candidate <= brier_champion * 1.02` and `ece_candidate <= ece_champion + 0.02`
+      - `majority_fold_wins`: `fold_wins > total_folds / 2`
+      - `operational_minimum`: `shadow_draws >= 50`
+      - `registered_margin`: `hit_at_1_candidate - hit_at_1_champion >= registered_margin`
+
+      `decision` is `"PROMOTE_FORMAL"` iff every gate passes, else `"CONTINUE_EVALUATION"`. There is no provisional level.
+
+      Mean hits stays secondary: `hits_candidate - hits_champion` stays in `reasons` (as `hits_improvement=...`) and gates nothing. The `bootstrap_ci_low` and `logloss_*` fields stay on `PromotionInputs` but gate nothing.
+
+      # Rules
+      - Do not change `candidate_model_id`, `champion_model_id`, `PromotionDecision`, the decision strings, or `reasons` formatting beyond keeping the mean-hits line.
+      - Keep the second old test's `CONTINUE_EVALUATION` expectation; it is consistent with the goal.
+      - No skip, no xfail; test through `assess_promotion` only.
+
+      # Assumptions
+      - The issue does not give the minimum operational draw count; the card keeps the existing formal threshold of 50 (`operational_minimum`).
+      - `critical_failures` is not in the issue list; the card keeps the existing `no_critical_failures` gate unchanged.
+      - The issue drops `PROMOTE_PROVISIONAL`; the card keeps only `PROMOTE_FORMAL` and `CONTINUE_EVALUATION`.
+      - Calibration non-inferiority (Q48) covers `brier` and `ece`; `logloss` is not calibration and no longer gates.
   - id: T-5103
     issue: 490
     state: needs_red
