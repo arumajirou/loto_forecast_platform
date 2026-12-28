@@ -595,7 +595,7 @@ tasks:
         require an exact whole-dict match.
   - id: T-5026
     issue: 482
-    state: ready
+    state: done
     title: Treat a runtime without a busy check as unknown
     depends_on: [T-5022]
     edits: [src/loto/gpu_exclusive/supervisor.py, src/loto/gpu_exclusive/adapters.py, src/loto/gpu_exclusive/models.py]

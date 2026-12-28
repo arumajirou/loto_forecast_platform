@@ -96,6 +96,9 @@ def _make_supervisor(tmp_path, monkeypatch, command, *, shared_gpu_lease=True):
         def identity_snapshot(self):
             return SimpleNamespace(running=self.running(), body_sha256="test")
 
+        def busy(self):
+            return False
+
         def stop(self):
             excluded("stop")
             self.live = False

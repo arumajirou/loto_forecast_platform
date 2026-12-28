@@ -169,7 +169,7 @@ tasks:
 - id: T-5026
   title: Treat a runtime without a busy check as unknown
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5022
   card: cards/T-5026.md

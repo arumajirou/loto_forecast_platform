@@ -58,6 +58,36 @@ class HttpRuntime:
     def running(self) -> bool:
         return self.identity_snapshot().running
 
+    def busy(self) -> bool | None:
+        if self.config.busy_url is None:
+            return None
+        try:
+            status, body = _request(
+                self.config.busy_url,
+                method="GET",
+                timeout=self.config.timeout_seconds,
+            )
+        except AdapterError:
+            return None
+        if not 200 <= status < 300:
+            return None
+        try:
+            slots = json.loads(body)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(slots, list):
+            return None
+        any_busy = False
+        for slot in slots:
+            if not isinstance(slot, dict):
+                return None
+            processing = slot.get("is_processing")
+            if not isinstance(processing, bool):
+                return None
+            if processing:
+                any_busy = True
+        return any_busy
+
     def start(self) -> None:
         status, _ = _request(
             self.config.start_url,
