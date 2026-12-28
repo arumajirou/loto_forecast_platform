@@ -4,7 +4,7 @@
 
 | 順番 | Issue | 優先度 | 内容 | 依存 | 着手可 | テスト待ち | 判断待ち | 完了 |
 |---:|---|---|---|---|---:|---:|---:|---:|
-| 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 0 | 0 | 0 | 8 |
+| 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 0 | 1 | 0 | 8 |
 | 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 0 | 3 | 0 | 1 |
 | 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 1 | 2 | 0 | 0 |
 | 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 4 | 1 | 0 |
@@ -12,7 +12,7 @@
 | 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 0 | 4 | 0 | 0 |
 | 2 | #495 | P0 | 番号の組のモデルを ±1 最適な選び方に変更 | #480 | 0 | 3 | 0 | 0 |
 | 2 | #496 | P0 | 複数ゲームの PostgreSQL 保存を修正 | なし | 0 | 2 | 1 | 0 |
-| 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 0 | 4 | 0 | 0 |
+| 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 0 | 5 | 0 | 0 |
 | 3 | #483 | P0 | 分位点を確率分布と番号の選択へ接続 | #480, #481 | 0 | 3 | 1 | 0 |
 | 3 | #497 | P1 | 抽せん回の欠けと日付の検査 | なし | 0 | 4 | 0 | 0 |
 | 3 | #503 | P1 | 再取得と訂正の記録 | なし | 0 | 3 | 1 | 0 |
@@ -40,6 +40,7 @@
 - [x] [T-5008](cards/T-5008.md) `done` Round half up in the auto campaign selection (after T-5003, T-5007)
 - [x] [T-5004](cards/T-5004.md) `done` Refuse to rank results that used different rounding rules (after T-5002, T-5006, T-5007, T-5008)
 - [x] [T-5005](cards/T-5005.md) `done` Generate the theoretical bounds document from code
+- [ ] [T-5009](cards/T-5009.md) `needs_red` Finish half-up rounding in the auto campaign candidate selection (after T-5008)
 
 ## #489 情報漏れ検査を実際のモデルに適用
 
@@ -90,6 +91,7 @@
 
 ## #490 順位と採用判定を Hit@±1 に統一
 
+- [ ] [T-5105](cards/T-5105.md) `needs_red` Round half up before the campaign scorers and put the rule in the ranking hash (after T-5004)
 - [ ] [T-5101](cards/T-5101.md) `needs_red` Rank research models by Hit@±1 loss (after T-5002, T-5004, T-5094)
 - [ ] [T-5102](cards/T-5102.md) `needs_red` One promotion rule (after T-5101)
 - [ ] [T-5103](cards/T-5103.md) `needs_red` Select on the first half and confirm on the second (after T-5102)

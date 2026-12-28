@@ -37,7 +37,7 @@ The RED tests stay in `red/`, because a failing test under `tests/` would break 
 - The regression files pass today, and the implementer prompt stays within the size limit.
 
 After the implementation, `red.py mutants` puts up to 12 small errors into the changed lines and counts how many
-the test finds. A low count means a loose test. It is a signal for the reviewer, not a gate, because some changes
+the test finds. Undoing each changed place, one at a time, counts among them. A low count means a loose test. It is a signal for the reviewer, not a gate, because some changes
 do not alter the behaviour.
 
 **What these checks cannot find:** a wrong expected value, or a wrong reading of the issue, that the test and the

@@ -19,7 +19,7 @@ tasks:
     specs/020-local-llm-delivery/red/test_causality_audit_missing_values.py: sha256:676f5c149b259434c8bf338ef2392cb9e4c2f2d13621691ae3449c071254809a
     specs/020-local-llm-delivery/red/test_prospective_theory_threshold.py: sha256:03eb7d04bfd113aa642c9b4f5abed7e6d4daccf37400474bb6e4a10b3f9fb7de
     tests/sdd/test_backlog.py: sha256:0c72ef29624267cbf14d71b8c846021e39d2bb63c7f0f01c1c5d5a9696e5fbf5
-    tests/sdd/test_red.py: sha256:8df96c696f93e8a575daf838ed714dee02e22dd6b7842a32a483ef1034ed6063
+    tests/sdd/test_red.py: sha256:74380e753cfc082fb74537cb7180d67d027ab24029e97c2954fe14980676d150
 - id: T-5001
   title: Shared integer rule for Hit@±1
   owner: local-llm
@@ -78,6 +78,20 @@ tasks:
   status: EXECUTED
   depends_on: []
   card: cards/T-5005.md
+- id: T-5009
+  title: Finish half-up rounding in the auto campaign candidate selection
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5008
+  card: cards/T-5009.md
+- id: T-5105
+  title: Round half up before the campaign scorers and put the rule in the ranking hash
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5004
+  card: cards/T-5105.md
 - id: T-5091
   title: Do not treat missing values as zero in the causality audit
   owner: local-llm

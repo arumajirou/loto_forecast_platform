@@ -7,6 +7,7 @@ next                   list startable cards
 pack TASK              print the context pack
 start TASK             copy the frozen test into tests/ and print the context pack
 check TASK             judge the working tree and print the fixed report
+reviewed TASK [TASK..]  record an independent review of finished cards
 freeze TASK TEST_FILE  register a reviewed RED test and its hash (RED author only)
 """
 
@@ -496,6 +497,23 @@ def freeze(backlog: Backlog, task: Task, source: Path) -> None:
     )
 
 
+def mark_reviewed(backlog: Backlog, names: list[str]) -> None:
+    """Record an independent review of finished cards; every other line stays as it is."""
+    for task in map(backlog.task, names):
+        if task["state"] != "done":
+            raise BacklogError(f"{task['id']} is {task['state']}, not done")
+    path = backlog.spec / "model/backlog.yaml"
+    text = path.read_text(encoding="utf-8")
+    for name in names:
+        if not backlog.task(name).get("reviewed"):
+            head = f"  - id: {name}\n"
+            if text.count(head) != 1:
+                raise BacklogError(f"cannot find the line of {name} in backlog.yaml")
+            text = text.replace(head, f"{head}    reviewed: true\n", 1)
+    path.write_text(text, encoding="utf-8")
+    render(Backlog(backlog.root), check=False)
+
+
 def render(backlog: Backlog, check: bool) -> list[str]:
     outputs = backlog.outputs()
     stale = [
@@ -525,6 +543,7 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("start", "pack", "check", "freeze"):
         commands.add_parser(name).add_argument("task")
     commands.choices["freeze"].add_argument("test_file", type=Path)
+    commands.add_parser("reviewed").add_argument("tasks", nargs="+")
     for name in ("start", "pack"):
         commands.choices[name].add_argument(
             "--output", type=Path, help="write the prompt here; an error leaves the file as it was"
@@ -540,7 +559,10 @@ def main(argv: list[str] | None = None) -> int:
         if problems:
             print("\n".join(problems), file=sys.stderr)
             return 1
-        if args.command == "validate":
+        if args.command == "reviewed":
+            mark_reviewed(backlog, args.tasks)
+            print(f"reviewed: {' '.join(args.tasks)}")
+        elif args.command == "validate":
             print(f"OK issues={len(backlog.issues)} tasks={len(backlog.tasks)}")
         elif args.command == "next":
             for task in backlog.startable():
