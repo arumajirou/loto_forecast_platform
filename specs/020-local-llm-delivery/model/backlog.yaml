@@ -473,13 +473,11 @@ tasks:
         boundary assertion), since the case says "fewer than 20".
   - id: T-5255
     issue: 505
-    state: needs_red
+    state: ready
     title: Use the paired drift check in the AutoGluon scoring
     depends_on: [T-5253]
     edits: [src/loto/autogluon_campaign/holdout_prospective.py, src/loto/autogluon_campaign/holdout_prospective_score.py]
-    read: ["src/loto/autogluon_campaign/holdout_prospective_score.py::paired_drift_state", "src/loto/autogluon_campaign/holdout_prospective_score.py::_drift", "src/loto/autogluon_campaign/promotion_eligibility_rules.py", "src/loto/autogluon_campaign/holdout_prospective.py::DriftPolicy"]
     test: tests/autogluon_campaign/test_paired_drift_wired.py
-    regression: [tests/autogluon_campaign/test_paired_drift.py, tests/autogluon_campaign/test_holdout_prospective.py, tests/autogluon_campaign/test_promotion_eligibility_integrity.py]
     goal: A new v2 drift policy makes the scoring report take `drift_state` from `paired_drift_state`.
     cases:
       - "With a v2 policy, the scoring step calls `paired_drift_state` with the candidate's and the baseline's hits of the same draws in draw order (today nothing in `src` calls it)."
@@ -493,6 +491,54 @@ tasks:
       (default `baseline_median`, must be in `REQUIRED_BASELINES`). The v1 default stays. The action for
       INSUFFICIENT_DATA is `CONTINUE_SHADOW`. Use synthetic score files only. Old evidence stays readable and
       is not rewritten. Do not change `pace_gate.py`.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/autogluon_campaign/holdout_prospective.py::DriftPolicy", "src/loto/autogluon_campaign/holdout_prospective.py::compute_metrics", "src/loto/autogluon_campaign/holdout_prospective.py::build_baseline_predictions", "src/loto/autogluon_campaign/holdout_prospective.py::REQUIRED_BASELINES", "src/loto/autogluon_campaign/holdout_prospective_score.py:1-32", "src/loto/autogluon_campaign/holdout_prospective_score.py::_drift", "src/loto/autogluon_campaign/holdout_prospective_score.py::paired_drift_state", "src/loto/autogluon_campaign/holdout_prospective_score.py::score_prediction_lock"]
+    regression: ["tests/autogluon_campaign/test_holdout_prospective.py", "tests/autogluon_campaign/test_paired_drift.py"]
+    body: |
+      # Change
+
+      1. `holdout_prospective.py`: add a frozen dataclass `DriftPolicyV2` with exactly one
+         field `baseline_id: str = "baseline_median"`. In `score_prediction_lock` reject a
+         `baseline_id` not in `REQUIRED_BASELINES` with `HoldoutProspectiveError`. Widen the
+         `drift_policy` parameter to `DriftPolicy | DriftPolicyV2`; the default stays
+         `DriftPolicy()` (v1 unchanged).
+
+      2. `holdout_prospective_score.py` `score_prediction_lock`: when `drift_policy` is a
+         `DriftPolicyV2` and the lock stage is `prospective`, take `drift_state` from
+         `paired_drift_state` (called once, through its module-level name in this file)
+         instead of the absolute-threshold `_drift` rule. Build the two sequences in draw
+         order (order of `future_draw_ids`): for each draw join `compute_metrics(...)
+         .position_hit_at_1` of every seed of the selected candidate (raw 0/1 per position,
+         never the draw mean, because `PaceGate` turns 0.33 into True), and repeat the
+         `baseline_id` row's per-draw `position_hit_at_1` list to that joined length
+         (`baseline_median` has one seed-0 row; the candidate has 3 seeds x 3 positions = 9).
+         Map state to action: `INSUFFICIENT_DATA` -> `CONTINUE_SHADOW`; `STABLE` ->
+         `CONTINUE_SHADOW`; `CRITICAL` -> `BLOCK_PROMOTION_RETRAIN_REVIEW_REQUIRED`. Put the
+         state in the report `drift_state` and the action in `operational_state` as today, and
+         keep `DRIFT_REPORT.json` with `state`, `action`, `automatic_retraining: False`.
+
+      # Rules
+
+      - Do not change `_drift`, `DriftPolicy` defaults, `pace_gate.py`, any promotion file,
+        or any existing evidence file; v1 output must stay byte-identical.
+      - Old v1 evidence stays readable with unchanged hashes.
+      - `paired_drift_state` keeps its signature `(hits_candidate, hits_champion, alpha=0.05)`.
+
+      # Assumptions
+
+      - Case 3 "a candidate equal to the baseline" means an equal joined 0/1 hit list, not
+        equal prediction values: the test candidate predicts the actuals `(0, 3, 6)` and
+        baseline_median `(1, 4, 7)` hits the same positions (distance exactly 1), so both
+        lists are all hits -> `STABLE`; total degradation (candidate `(6, 7, 8)`, misses all)
+        over 25 draws -> `CRITICAL`.
+      - Case 2 "the promotion rules do not treat it as STABLE": `promotion_eligibility_rules.py`
+        is outside `edits`; its `ALL_WINDOWS_STABLE` rule compares `drift_state == "STABLE"`,
+        so emitting `INSUFFICIENT_DATA` keeps that rule failing. The test pins the emitted
+        state and the `CONTINUE_SHADOW` action at the scoring boundary.
+      - Case 4 "byte-identical to today": the test cannot embed today's bytes without copying
+        a printed value, so it pins v1 determinism (two runs with fixed `actual_observed_at`,
+        every file byte-equal, exact file set) plus the hand-computed v1 result
+        (`hit_at_1_drop` 1.0 -> `CRITICAL`).
   - id: T-5025
     issue: 482
     state: needs_red

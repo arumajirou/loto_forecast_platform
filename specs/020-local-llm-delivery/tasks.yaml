@@ -18,6 +18,7 @@ tasks:
     specs/020-local-llm-delivery/red/T-5095/tests/test_research_v3_partial_leak.py: sha256:bad4716e607ae71836f28bc80d31a8be97a6b047118ad60be380c7ed3b99ea86
     specs/020-local-llm-delivery/red/T-5254/tests/sktime_campaign/test_drift_v2_false_alarms.py: sha256:a99e756ed906f98a4349f34a4f7c8813b63bf2f3fd56fdda06903c6f19623cb6
     specs/020-local-llm-delivery/red/T-5254/tests/sktime_campaign/test_prospective_theory_threshold.py: sha256:65d9091f8408fab53f1e212065eb2b48502720fa3cd648fed90cef41608f92b0
+    specs/020-local-llm-delivery/red/T-5255/tests/autogluon_campaign/test_paired_drift_wired.py: sha256:5270d2d36abb2a52857c2394aaf4d34f51940b5cb7b555ee1d94dd38f186ae62
     specs/020-local-llm-delivery/red/test_hit_pm1.py: sha256:2ceddb1597db9a342d3a88ccb8820ce46b813d5d2f3746eafd4eff7e0f71a585
     specs/020-local-llm-delivery/red/test_hit_pm1_evaluation_scores.py: sha256:aad82ee0192f06cd654180a5bc7afe7f20161505d3a8080a8f24c5050c620e01
     specs/020-local-llm-delivery/red/test_hit_pm1_campaign_scores.py: sha256:56129afbf95305ecdf6a8aa11b8973aaf931e48a1246935f603cd8f533900fd9
@@ -148,7 +149,7 @@ tasks:
 - id: T-5255
   title: Use the paired drift check in the AutoGluon scoring
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5253
   card: cards/T-5255.md
