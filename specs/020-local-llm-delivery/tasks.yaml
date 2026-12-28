@@ -424,7 +424,7 @@ tasks:
 - id: T-5241
   title: Verify weights before loading
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on: []
   card: cards/T-5241.md
 - id: T-5242
