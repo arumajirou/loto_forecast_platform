@@ -977,7 +977,7 @@ tasks:
     cases:
       - Busy and unknown both send zero stop requests.
       - Only the command-line flag `--allow-interrupt` overrides it; a config file cannot.
-    state: ready
+    state: done
     red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
     read: ["src/loto/gpu_exclusive/supervisor.py::ExclusiveGpuSupervisor.__init__", "src/loto/gpu_exclusive/supervisor.py::ExclusiveGpuSupervisor._run_handoff_locked", "src/loto/gpu_exclusive/cli.py::build_parser", "src/loto/gpu_exclusive/cli.py::main", "src/loto/gpu_exclusive/models.py::SupervisorConfig", "src/loto/gpu_exclusive/adapters.py::HttpRuntime"]
     regression: ["tests/gpu_exclusive/test_supervisor.py", "tests/gpu_exclusive/test_shared_supervisor_lease.py"]

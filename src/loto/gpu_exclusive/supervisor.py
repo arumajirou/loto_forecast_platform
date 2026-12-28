@@ -33,11 +33,18 @@ class QwenReloadedDuringForecast(ExclusiveGpuError):
 
 
 class ExclusiveGpuSupervisor:
-    def __init__(self, config: SupervisorConfig, *, shared_gpu_lease: bool = False) -> None:
+    def __init__(
+        self,
+        config: SupervisorConfig,
+        *,
+        shared_gpu_lease: bool = False,
+        allow_interrupt: bool = False,
+    ) -> None:
         self.config = config
         # Experimental opt-in for a cooperating direct child only. Existing
         # CLI/MCP/Adaptive callers retain the legacy execution path.
         self._shared_gpu_lease = shared_gpu_lease
+        self._allow_interrupt = allow_interrupt
         self._shared_lease_fd: int | None = None
         self._shared_state_root: Path | None = None
         self._shared_cleanup_complete = True
@@ -454,6 +461,15 @@ class ExclusiveGpuSupervisor:
                 self._record("gate_closed")
 
             if qwen_initially_running:
+                busy_state: object = False
+                probe = getattr(self.runtime, "busy", None)
+                if callable(probe):
+                    try:
+                        busy_state = probe()
+                    except Exception:
+                        busy_state = None
+                if busy_state is not False and not self._allow_interrupt:
+                    raise ExclusiveGpuError("BLOCKED_LLM_BUSY: runtime busy or state unknown")
                 self._transition(SupervisorState.QWEN_STOPPING)
                 qwen_stop_attempted = True
                 self.runtime.stop()

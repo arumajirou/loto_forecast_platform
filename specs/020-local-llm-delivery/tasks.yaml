@@ -198,7 +198,7 @@ tasks:
 - id: T-5022
   title: Never interrupt a busy LLM
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5021
   card: cards/T-5022.md
