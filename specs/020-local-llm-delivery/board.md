@@ -18,7 +18,7 @@
 | 3 | #503 | P1 | 再取得と訂正の記録 | なし | 0 | 0 | 1 | 3 |
 | 3 | #504 | P1 | 重みの照合と専用環境の検査 | なし | 0 | 0 | 1 | 2 |
 | 3 | #500 | P1 | 規則を仕込んだ合成データで検出力を測定 | #480 | 0 | 0 | 0 | 2 |
-| 4 | #491 | P1 | 配当倍率の基準を修正 | なし | 1 | 1 | 0 | 0 |
+| 4 | #491 | P1 | 配当倍率の基準を修正 | なし | 0 | 1 | 0 | 1 |
 | 4 | #492 | P1 | 抽せんの偏りの検定 | なし | 0 | 2 | 1 | 0 |
 | 4 | #493 | P1 | Optuna と Darts の版を固定して更新 | なし | 0 | 1 | 2 | 0 |
 | 4 | #498 | P1 | kpi_lab の比較相手を強化 | #484 | 0 | 2 | 0 | 0 |
@@ -131,7 +131,7 @@
 
 ## #491 配当倍率の基準を修正
 
-- [ ] [T-5111](cards/T-5111.md) `ready` Correct baseline for the popularity payout ratio
+- [x] [T-5111](cards/T-5111.md) `done` Correct baseline for the popularity payout ratio
 - [ ] [T-5112](cards/T-5112.md) `needs_red` Recommend only when the count model beats the mean model (after T-5111)
 
 ## #492 抽せんの偏りの検定

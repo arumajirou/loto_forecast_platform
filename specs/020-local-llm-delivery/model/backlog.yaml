@@ -2573,7 +2573,7 @@ tasks:
   # ---------------------------------------------------------------- 491
   - id: T-5111
     issue: 491
-    state: ready
+    state: done
     title: Correct baseline for the popularity payout ratio
     edits: [src/loto/strategy/popularity.py]
     test: tests/test_popularity_baseline.py

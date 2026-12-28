@@ -462,7 +462,7 @@ tasks:
 - id: T-5111
   title: Correct baseline for the popularity payout ratio
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on: []
   card: cards/T-5111.md
 - id: T-5112
