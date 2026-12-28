@@ -16,6 +16,7 @@ from loto.models.providers.subprocess import (
     validate_provider_request,
     validate_provider_response,
 )
+from loto.models.weight_ledger import load_ledger
 
 ROOT = Path(__file__).resolve().parents[4]
 TIREX_ENV = ROOT / "environments" / "tirex"
@@ -53,11 +54,26 @@ class TiRexProvider(FoundationProvider):
 
     def _run_provider(self, history: pd.DataFrame) -> dict[str, Any]:
         self.validate_environment()
+        ledger_path = Path(
+            self.params.get("ledger_path", ROOT / "configs" / "weights" / "ledger.json")
+        )
+        try:
+            entry = load_ledger(ledger_path, self.repo_id)
+        except KeyError:
+            entry = None
+        if entry is not None and entry.get("revision") != TiRexProvider.revision:
+            entry = None
+        if entry is None:
+            raise FoundationProviderError(
+                "MODEL_WEIGHTS_UNVERIFIED",
+                f"no stored weight ledger entry for {self.repo_id}",
+            )
         request = {
             "schema_version": 1,
             "model_id": self.spec.model_id,
             "repo_id": self.repo_id,
             "revision": self.revision,
+            "manifest": entry,
             "local_files_only": True,
             "device": self.device,
             "dtype": "float32" if self.precision.startswith("32") else self.precision,

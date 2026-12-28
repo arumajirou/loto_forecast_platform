@@ -133,7 +133,7 @@ tasks:
         safetensors rule.
   - id: T-5245
     issue: 504
-    state: ready
+    state: done
     title: Give the runners a stored weight ledger
     depends_on: [T-5244]
     creates: [src/loto/models/weight_ledger.py]

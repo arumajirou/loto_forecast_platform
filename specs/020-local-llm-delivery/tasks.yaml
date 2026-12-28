@@ -96,7 +96,7 @@ tasks:
 - id: T-5245
   title: Give the runners a stored weight ledger
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5244
   card: cards/T-5245.md
