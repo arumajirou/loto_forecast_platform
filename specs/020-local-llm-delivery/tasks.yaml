@@ -39,6 +39,7 @@ tasks:
     specs/020-local-llm-delivery/red/T-5041/tests/test_kpi_lab_select_score_split.py: sha256:9f13caf00fde0d0b1ea4778482302a36edd07c3a46a71100a8e2e0be9f85f3fc
     specs/020-local-llm-delivery/red/T-5042/tests/test_kpi_lab_sealed_isolation.py: sha256:3fa11af38a8af0ee8945b7683154e1595db4745818a57c6ec7ad0a2e5acb419f
     specs/020-local-llm-delivery/red/T-5043/tests/test_kpi_lab_duplicates.py: sha256:9db013e3623e22d927ee580ca009fcdad98e2edf06248c8e08687e2addc8c848
+    specs/020-local-llm-delivery/red/T-5044/tests/test_kpi_lab_ledger_schema.py: sha256:238cc146e2dbfadd13800d56d13a6c8d05a990c2ac5a263a13c788b2961d13ed
     tests/sdd/test_backlog.py: sha256:8c1d72ab0dfb05ff8a28f72ea10ffa3628ff5fb4b635a5bf53437ae5692b00e0
     tests/sdd/test_red.py: sha256:5fbf68c7fcc190fb80de52372f9ceb0eeb4cd420d98ce917a920a11547b829d7
 - id: T-5001
@@ -248,7 +249,7 @@ tasks:
 - id: T-5044
   title: Rename the search coverage records
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5042
   card: cards/T-5044.md

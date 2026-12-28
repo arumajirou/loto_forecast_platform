@@ -1373,7 +1373,7 @@ tasks:
         (case 3) can still pass today while the name does not exist yet.
   - id: T-5044
     issue: 484
-    state: needs_red
+    state: ready
     title: Rename the search coverage records
     depends_on: [T-5042]
     edits: [src/loto/kpi_lab/ledger.py, src/loto/kpi_lab/state_machine.py]
@@ -1381,6 +1381,33 @@ tasks:
     goal: New records use `search_coverage` and a higher schema version; old ledgers stay readable.
     cases:
       - Old records are recognised and not rewritten.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/kpi_lab/ledger.py", "src/loto/kpi_lab/state_machine.py::ExperimentRecord", "src/loto/kpi_lab/state_machine.py:120-125", "src/loto/kpi_lab/state_machine.py:689-706"]
+    regression: ["tests/test_kpi_lab_minimal.py", "tests/test_kpi_lab_state_machine.py"]
+    body: |
+      # Change
+      1. `ledger.py`: raise `_SCHEMA_VERSION` from `"1.0.0"` to `"2.0.0"` and add a read-only
+         `is_legacy` property to `LedgerEntry`: `True` when the entry's `schema_version` is not
+         the current `_SCHEMA_VERSION`, `False` otherwise. Reading never rewrites the file.
+      2. `state_machine.py`: rename the `ExperimentRecord` field `sealed_coverage` to
+         `search_coverage` (declaration and its construction in `KpiLab.run`), and raise the
+         module-local `_SCHEMA_VERSION` at line 123 to `"2.0.0"`.
+
+      # Rules
+      - Do not change `compute_hash`, `_canonical`, the entry body keys, `GENESIS_HASH`, or any
+        other `LedgerEntry` field. `is_legacy` is a property; it must not appear in `to_dict`.
+      - Never migrate or rewrite an existing ledger: reading leaves the bytes unchanged, and
+        appending keeps every previous line byte-identical. Old payloads keep their stored
+        keys (`sealed_coverage` in an old record is data, not renamed on read).
+      - Rename only `ExperimentRecord.sealed_coverage`. Do not touch `reference_coverage`,
+        `delta`, `status`, or any other field, and do not edit any other module.
+
+      # Assumptions
+      - "旧形式と分かるようにする" (recognised as old format at read time) is the smallest
+        reading: a boolean `is_legacy` property on `LedgerEntry`, `True` exactly when the stored
+        `schema_version` differs from the current `"2.0.0"`.
+      - The higher schema version is `"2.0.0"`, the minimal major bump of `"1.0.0"`, applied to
+        both `_SCHEMA_VERSION` constants in the two edited files.
 
   # ---------------------------------------------------------------- 495
   - id: T-5151
