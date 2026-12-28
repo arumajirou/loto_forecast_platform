@@ -65,6 +65,7 @@ tasks:
     specs/020-local-llm-delivery/red/T-5112/tests/test_popularity_out_of_time.py: sha256:98328218e9066c4f66fb77c9328ea9bfb1df120e6aa0bb5fe3e9347dfd06c7e3
     specs/020-local-llm-delivery/red/T-5121/tests/analysis/test_draw_fairness.py: sha256:2135a6631db61a4359013e450725e8aa4dd07562ac0a0a849aeb0ca9a45baffc
     specs/020-local-llm-delivery/red/T-5122/tests/analysis/test_draw_fairness_report.py: sha256:0d76db6eaffc581b983f42991d2e5ee24fef18ff4e6dd1b8e998733f4e93e400
+    specs/020-local-llm-delivery/red/T-5181/tests/test_reference_designs.py: sha256:c6c01e039339d6771a2b4eefa135c3a1309d947faccac9051acd373ce176c470
     tests/sdd/test_backlog.py: sha256:8c1d72ab0dfb05ff8a28f72ea10ffa3628ff5fb4b635a5bf53437ae5692b00e0
     tests/sdd/test_red.py: sha256:8fbb2d39870c96808285d012a3306dd9db130ba639d32cf5cd0cb3df8764fc7e
 - id: T-5001
@@ -518,7 +519,7 @@ tasks:
 - id: T-5181
   title: Exact ticket count and full-cover designs
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on: []
   card: cards/T-5181.md
 - id: T-5182
