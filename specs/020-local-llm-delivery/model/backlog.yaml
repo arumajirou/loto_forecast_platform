@@ -903,7 +903,7 @@ tasks:
       - A model that is not allowed is never unloaded.
       - Existing llama-swap settings work without `kind`.
       - Tokens never appear in errors or evidence; only loopback hosts are allowed by default.
-    state: ready
+    state: done
     red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
     read: ["src/loto/gpu_exclusive/adapters.py", "src/loto/gpu_exclusive/models.py::HttpRuntimeConfig", "src/loto/harness/engines/lmstudio.py:157-163"]
     regression: ["tests/gpu_exclusive/test_supervisor.py", "tests/gpu_exclusive/test_nvidia_probe_safety.py", "tests/gpu_exclusive/test_shared_supervisor_lease.py"]

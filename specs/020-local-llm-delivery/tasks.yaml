@@ -191,7 +191,7 @@ tasks:
 - id: T-5021
   title: LM Studio runtime adapter
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on: []
   card: cards/T-5021.md
 - id: T-5022
