@@ -11,8 +11,8 @@ REQ-008,test_invalid_forecast_is_an_error,T-1303
 REQ-009,test_baseline_is_tau_optimal_constant,T-1303
 REQ-010,test_p_value_is_draw_level_and_never_zero,T-1303
 REQ-010,test_too_few_resamples_rejected,T-1303
-REQ-011,test_default_seeds_and_window,T-1303
-REQ-011,test_insufficient_rows_rejected,T-1303
+REQ-011,test_default_seeds_and_window,T-1308
+REQ-011,test_insufficient_rows_rejected,T-1308
 REQ-012,test_control_family_is_per_model,T-1304
 REQ-013,test_known_leak_is_detected,T-1307
 REQ-013,test_undetected_leak_is_inconclusive,T-1307

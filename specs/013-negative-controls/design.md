@@ -26,12 +26,13 @@ def uniform_random(history: pd.DataFrame, game: str, seed: int) -> pd.DataFrame
 @dataclass(frozen=True)
 class ControlConfig:
     holdout_size: int = 50
-    eval_draws: int = 200
+    eval_draws: int = 400
     min_train: int = 200
     seeds: tuple[int, ...] = (1, 2, 3)
     alpha: float = 0.05
     n_boot: int = 10_000
     known_leak_fraction: float = 0.10
+    eval_draws_by_game: tuple[tuple[str, int], ...] = (("bingo5", 200),)
 
 def evaluate_series(history: pd.DataFrame, game: str, forecaster: Forecaster, config: ControlConfig, ...) -> SeriesResult
 def run_controls(histories: Mapping[str, pd.DataFrame], forecaster_for: Callable[[str], Forecaster],
@@ -40,12 +41,12 @@ def decide(report: ControlReport, real_family_p: Mapping[tuple[str, str, str], f
 ```
 `real_family_p` keys are (model, game, metric) and must hold every test of the research cycle. `decide` returns one decision per game.
 A batch interface is used because the current providers start one process per call: one model needs
-200 × 6 × (1 real + 2 controls × 3 seeds) = 8,400 forecasts. Existing `predict(history)` providers fit through a loop adapter.
+(5 × 400 + 200) × (1 real + 2 controls × 3 seeds) = 15,400 forecasts. Existing `predict(history)` providers fit through a loop adapter.
 
 ## Flow
 1. Validate, then cut the last `holdout_size` rows. Shuffling after the cut keeps holdout values out of the controls.
 2. Build 1 real + 2 × 3 control series per game.
-3. For the last `eval_draws` rows, pass `rows[:t]` for each target t; re-run the first target alone and compare (atol 1e-3).
+3. For the last `eval_draws` rows (200 for Bingo5), pass `rows[:t]` for each target t; re-run the first target alone and compare (atol 1e-3).
 4. Per draw: model score − constant score, from `draw_clustered_hit_at_1_scores`.
 5. One-sided bootstrap over draws, p = (k+1)/(B+1). `paired_bootstrap_p` is not used because it can return 0.
 6. Repeat step 4–5 with 10% of the forecasts replaced by the truth (known leak).
@@ -64,15 +65,16 @@ A batch interface is used because the current providers start one process per ca
 A control in any game rejects the model in every game, because the pipeline is shared.
 
 ## Decisions and alternatives
-- **200 control draws, not 50.** 50 draws miss most small leaks even in the easiest case (`fact_check.md`). 200 draws detect a 10% leak in at
-  least one game in 90% of runs, but in a given game only in 8–47% of runs, so most games with a real gain would end as `INCONCLUSIVE`.
-  In a separate simulation 400 draws found it in 85–100% of runs, depending on the game. The default stays 200 until the owner decides.
+- **400 evaluation draws, Bingo5 200 (owner decision, 2026-12-28).** With 200 draws a 10% leak was found in a given game in only 8–47% of runs,
+  so most games with a real gain would end as `INCONCLUSIVE`. With the final windows a separate simulation found it in 78–100% of runs in five
+  games and 48% in Bingo5 (`fact_check.md`). Bingo5 stays at 200 because its history is expected to be shorter than the 650 rows needed;
+  its real row count was not checked. The other games need 650 rows, Bingo5 450; a shorter history is an error, not a smaller window.
 - **Separate Holm family for controls.** Merging them with the program family would make leaks harder to detect as more models are added.
 - **±1-optimal baseline.** On random mini data a constant ±1-optimal forecast "beats" the median forecast in 96% of 300-draw runs.
 - **SHUFFLE_GAIN stays REJECTED** as in §6. A fixed number bias survives shuffling, so the reason code keeps it visible for a separate study.
 
 ## Known limits
-- The default window rarely detects a 10% leak in a single game (see above). A miss gives `INCONCLUSIVE`, never a wrong pass.
+- A 10% leak is still missed in about half of the runs for Bingo5 and a fifth for numbers3. A miss gives `INCONCLUSIVE`, never a wrong pass.
 - `decide` does not check that the configuration is as strict as the defaults. The Judge must read `config` in the report.
 - A leak that exists only in the PMF does not trip a control, because the decision uses point forecasts. An implausible log loss in a control shows it.
 - The minimum detectable effect of the real series counts only this model's games, not the whole program family, so it is optimistic when many models are compared.

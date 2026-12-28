@@ -16,7 +16,19 @@ no search for retractions or failed replications was completed (UNVERIFIED).
   returns 0.6000; the median forecast also reaches 0.6000. The document is stale. This spec uses the code and does not edit the document.
 - `evaluation/multiplicity.py::paired_bootstrap_p` can return 0 (observed in simulation). This spec does not use it.
 
-## Simulations after independent review (synthetic data only)
+## Simulations with the final windows (synthetic data only)
+400 evaluation draws, Bingo5 200; 10% leak; 3 seeds; Holm over 36 tests; no-skill forecasts that differ from the baseline in every position.
+`test_null_controls_rates.py`, 100 runs: flagged without skill 3%; leak found for both control kinds in at least one game 100%.
+
+| Leak found for both kinds in | bingo5 | loto6 | loto7 | mini | numbers3 | numbers4 |
+|---|---:|---:|---:|---:|---:|---:|
+| test, 100 runs, 20 rows before the window | 44% | 100% | 95% | 84% | 64% | 81% |
+| script, 400 runs, 20 rows before the window | 54% | 100% | 97% | 90% | 71% | 82% |
+| script, 400 runs, 200 rows before the window (the default) | 48% | 100% | 98% | 93% | 78% | 91% |
+
+The table that led to the owner decision (below, 400 draws in every game) showed 85% for numbers3. With Bingo5 at 200 draws it is 78%.
+
+## Simulations after independent review, 200 draws (synthetic data only)
 No-skill forecasts that differ from the baseline in every position; 10% leak; 200 draws, 3 seeds, Holm over 36 tests.
 `test_null_controls_rates.py`, 100 runs, 2,000 resamples: flagged without skill 0%; leak found for both control kinds in at least one game 90%.
 The reviewer's own implementation gave 2.4% and 92.5% over 4,000 runs. The 90% result sits exactly on the REQ-018 threshold.

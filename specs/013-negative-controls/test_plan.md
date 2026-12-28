@@ -3,7 +3,7 @@
 | Level | File | Needs | Covers |
 |---|---|---|---|
 | Unit | tests/evaluation/test_null_controls.py | none (synthetic draws, constant and leaky fake forecasters) | REQ-001..017 |
-| Simulation | tests/evaluation/test_null_controls_rates.py | CPU only; 100 runs × 6 games × 2 controls × 3 seeds × 200 draws | REQ-018 |
+| Simulation | tests/evaluation/test_null_controls_rates.py | CPU only; 100 runs × 6 games × 2 controls × 3 seeds × 400 draws (Bingo5 200) | REQ-018 |
 | Regression | tests/test_sentinel.py, tests/test_kpi_lab_minimal.py, tests/evaluation, tests/sdd | as today | existing behaviour unchanged |
 
 REQ-018 limit: 100 runs cannot show that the error rate is below 5%; the test fails only when the observed rate exceeds

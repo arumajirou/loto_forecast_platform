@@ -16,7 +16,7 @@ from loto.evaluation.theory_general import position_pmf, theoretical_bounds
 from loto.game.geometry import geometry_for, known_games
 
 RUNS = 100
-ROWS = 220
+ROWS = 420
 
 
 def _history(game: str, seed: int) -> pd.DataFrame:

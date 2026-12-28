@@ -7,8 +7,8 @@ tasks:
     depends_on: []
     paths: [tests/evaluation/test_null_controls.py, tests/evaluation/test_null_controls_rates.py]
     test_hash:
-      tests/evaluation/test_null_controls.py: sha256:0a4f93876bbed262072a2d3b259e9b60013567fe449efeaa6eaeaf7953e8fa87
-      tests/evaluation/test_null_controls_rates.py: sha256:1b893b524143d6321c251b004ed6d59470252c8d4317dd7c4cb809285adf2a72
+      tests/evaluation/test_null_controls.py: sha256:fb6a56bfc0e8226b3933c5c30a1002687d7de276c7528c85a1eb67c307ad08f6
+      tests/evaluation/test_null_controls_rates.py: sha256:5a0c217b06da5bf739ea5e70714bba2ca2855e4aaa7ab49ff4d49c8619c73736
     evidence: "RED 2026-12-28: both files fail at collection, ModuleNotFoundError loto.evaluation.null_controls. Changed 2026-12-28 after the first GREEN run, assertions unchanged: import order (Ruff); the simulation now uses 4 spawned processes (130 s to about 35 s) and prints its rates"
   - id: T-1302
     title: Generators and history validation (null_series.py)
@@ -45,8 +45,15 @@ tasks:
     depends_on: [T-1305]
     paths: [src/loto/evaluation/null_controls.py, tests/evaluation/test_null_controls.py, tests/evaluation/test_null_controls_rates.py]
     evidence: "2026-12-28: tests changed first because REQ-013 changed (owner decision) and the no-skill forecast equalled the baseline in 4 games. RED 7 failed, then GREEN 38 passed. Simulation 100 runs: tripped 0%, leak found in any game 90%, per game 8-47%"
+  - id: T-1308
+    title: Raise the default window to 400 draws, Bingo5 200 (REQ-011)
+    owner: claude
+    status: EXECUTED
+    depends_on: [T-1307]
+    paths: [src/loto/evaluation/null_controls.py, tests/evaluation/test_null_controls.py, tests/evaluation/test_null_controls_rates.py]
+    evidence: "2026-12-28: tests changed first because REQ-011 changed (owner decision). RED 1 failed, then GREEN 38 passed. Simulation 100 runs: tripped 3%, leak found in any game 100%, per game 44-100%"
   - id: T-1306
     title: Independent review and ledger entry
     owner: claude-reviewer
     status: PROPOSED
-    depends_on: [T-1307]
+    depends_on: [T-1308]

@@ -37,7 +37,7 @@ These files SHALL NOT be modified by this spec.
 | REQ-008 | WHEN a forecast has a wrong shape or a non-finite value, THE harness SHALL raise ValueError and SHALL NOT substitute another forecast. | test_invalid_forecast_is_an_error |
 | REQ-009 | THE comparison baseline SHALL be the ±1-optimal constant forecast; the median forecast SHALL be reported but never used for a decision. | test_baseline_is_tau_optimal_constant |
 | REQ-010 | THE p-value SHALL be one-sided, resample draws (never positions), and equal (k+1)/(B+1), so it is never 0. WHEN B is too small to reach alpha after Holm, THE module SHALL raise ValueError. | test_p_value_is_draw_level_and_never_zero, test_too_few_resamples_rejected |
-| REQ-011 | THE harness SHALL run every control with 3 seeds and 200 evaluation draws by default; WHEN fewer rows are available, THE harness SHALL raise ValueError and SHALL NOT shorten the window. | test_default_seeds_and_window, test_insufficient_rows_rejected |
+| REQ-011 | THE harness SHALL run every control with 3 seeds and 400 evaluation draws by default (Bingo5: 200); WHEN fewer rows are available, THE harness SHALL raise ValueError and SHALL NOT shorten the window. | test_default_seeds_and_window, test_insufficient_rows_rejected |
 | REQ-012 | THE control tests of one model (games × 2 controls × seeds) SHALL form one Holm family, separate from the program family of real-data tests. | test_control_family_is_per_model |
 | REQ-013 | THE harness SHALL replace 10% of the control forecasts by the true draw and repeat the test; THE result SHALL be recorded per game and control kind. WHEN the known leak is not detected for a control kind in a game, THE control status of that game SHALL be `INCONCLUSIVE`, unless a control is significant in any game (`TRIPPED` for all games). A detection in another game SHALL NOT count. | test_known_leak_is_detected, test_undetected_leak_is_inconclusive, test_known_leak_is_judged_per_game |
 | REQ-014 | WHEN any control gain is significant after Holm, THE decision SHALL be `REJECTED` with reason `UNIFORM_GAIN` or `SHUFFLE_GAIN`. | test_control_gain_rejects |
@@ -51,7 +51,7 @@ These files SHALL NOT be modified by this spec.
   because it is undecided whether they should move with the draw or stay with the date.
 - ADDED: known-leak check (REQ-013), separate Holm family (REQ-012), `holdout_size` cut (REQ-005), batch-leak check (REQ-007).
 - CHANGED on 2026-12-28 after independent review: REQ-013 and REQ-016 judge the known leak per game (owner decision). REQ-007, REQ-017 and REQ-018
-  were made more precise; the 5% and 90% thresholds are unchanged.
+  were made more precise; the 5% and 90% thresholds are unchanged. REQ-011: 200 → 400 evaluation draws except Bingo5 (owner decision).
 - UNCHANGED: both REJECTED conditions of §6.
 
 ## Non-functional

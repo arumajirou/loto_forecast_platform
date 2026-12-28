@@ -257,12 +257,27 @@ def test_too_few_resamples_rejected() -> None:
 
 def test_default_seeds_and_window() -> None:
     config = ControlConfig()
-    assert (config.holdout_size, config.eval_draws, config.seeds) == (50, 200, (1, 2, 3))
+    assert (config.holdout_size, config.eval_draws, config.seeds) == (50, 400, (1, 2, 3))
+    assert {game: config.draws_for(game) for game in known_games()} == {
+        "bingo5": 200,
+        "loto6": 400,
+        "loto7": 400,
+        "mini": 400,
+        "numbers3": 400,
+        "numbers4": 400,
+    }
     assert (config.alpha, config.known_leak_fraction) == (0.05, 0.10)
-    history = make_history("numbers3", rows=450)
-    report = run_controls({"numbers3": history}, constant_for, "m")
-    assert len(report.controls) == 6
-    assert {item.n_draws for item in report.controls} == {200}
+    histories = {"numbers3": make_history("numbers3", 650), "bingo5": make_history("bingo5", 450)}
+    report = run_controls(histories, constant_for, "m")
+    assert len(report.controls) == 12
+    assert {(item.game, item.n_draws) for item in [*report.controls, *report.real.values()]} == {
+        ("numbers3", 400),
+        ("bingo5", 200),
+    }
+    with pytest.raises(ValueError, match="numbers3"):
+        run_controls({"numbers3": make_history("numbers3", 649)}, constant_for, "m")
+    with pytest.raises(ValueError, match="eval_draws"):
+        ControlConfig(eval_draws_by_game=(("mini", 1),))
 
 
 def test_insufficient_rows_rejected() -> None:
@@ -286,7 +301,7 @@ def test_control_family_is_per_model() -> None:
 
 
 def test_known_leak_is_detected() -> None:
-    history = make_history("numbers3", rows=450)
+    history = make_history("numbers3", rows=650)
     report = run_controls({"numbers3": history}, constant_for, "m")
     both = {"time_shuffled": True, "uniform_random": True}
     assert report.known_leak_detected == {"numbers3": both}
@@ -306,7 +321,7 @@ def test_known_leak_is_judged_per_game() -> None:
     def forecaster_for(game: str) -> Recorder:
         return Recorder([31, 31, 1, 1, 1]) if game == "mini" else constant_for(game)
 
-    histories = {g: make_history(g, rows=450) for g in ("mini", "numbers3")}
+    histories = {g: make_history(g, rows=650) for g in ("mini", "numbers3")}
     report = run_controls(histories, forecaster_for, "m")
     assert report.known_leak_detected == {
         "mini": {"time_shuffled": False, "uniform_random": False},
@@ -351,9 +366,9 @@ def test_control_gain_rejects(tripped: tuple[str, ...], reason: str) -> None:
 
 
 def test_fixed_number_bias_trips_the_shuffled_control() -> None:
-    history = make_history("numbers3", rows=450)
+    history = make_history("numbers3", rows=650)
     columns = ["d1", "d2", "d3"]
-    draws = np.random.default_rng(4).choice(3, size=(450, 3))  # only 0, 1, 2 occur
+    draws = np.random.default_rng(4).choice(3, size=(650, 3))  # only 0, 1, 2 occur
     history[columns] = draws
     report = run_controls({"numbers3": history}, lambda _: Recorder([1, 1, 1]), "m")
     assert report.tripped == ("time_shuffled",)

@@ -53,21 +53,27 @@ Forecaster = Callable[[Sequence[pd.DataFrame]], "np.ndarray | Forecast"]
 @dataclass(frozen=True)
 class ControlConfig:
     holdout_size: int = 50
-    eval_draws: int = 200
+    eval_draws: int = 400
     min_train: int = 200
     seeds: tuple[int, ...] = (1, 2, 3)
     alpha: float = 0.05
     n_boot: int = 10_000
     known_leak_fraction: float = 0.10
+    eval_draws_by_game: tuple[tuple[str, int], ...] = (("bingo5", 200),)
+    """Exceptions to ``eval_draws``. Bingo5 is weekly and too short for 400 evaluation draws."""
+
+    def draws_for(self, game: str) -> int:
+        return dict(self.eval_draws_by_game).get(game, self.eval_draws)
 
     def __post_init__(self) -> None:
-        if self.holdout_size < 0 or self.eval_draws < 2 or self.min_train < 1 or self.n_boot < 1:
+        windows = [self.eval_draws, *(draws for _, draws in self.eval_draws_by_game)]
+        if self.holdout_size < 0 or min(windows) < 2 or self.min_train < 1 or self.n_boot < 1:
             raise ValueError("holdout_size >= 0, eval_draws >= 2, min_train >= 1, n_boot >= 1")
         if not self.seeds or len(set(self.seeds)) != len(self.seeds):
             raise ValueError("seeds must be non-empty and unique")
         if not 0.0 < self.alpha < 1.0 or not 0.0 < self.known_leak_fraction < 1.0:
             raise ValueError("alpha and known_leak_fraction must be in (0, 1)")
-        if round(self.known_leak_fraction * self.eval_draws) < 1:
+        if round(self.known_leak_fraction * min(windows)) < 1:
             raise ValueError("known_leak_fraction selects no draw")
 
 
@@ -210,8 +216,9 @@ def _evaluate_series(
     geometry = geometry_for_logical_game(game)
     bounds = theoretical_bounds(geometry, tau=1)
     values = rows[geometry.column_names()].to_numpy(dtype=np.int64)
-    actual = values[-config.eval_draws :]
-    forecast = _walk_forward(rows, forecaster, geometry, config.eval_draws)
+    eval_draws = config.draws_for(game)
+    actual = values[-eval_draws:]
+    forecast = _walk_forward(rows, forecaster, geometry, eval_draws)
 
     def scores(points: np.ndarray) -> np.ndarray:
         return draw_clustered_hit_at_1_scores(actual, points)
@@ -259,7 +266,7 @@ def _evaluate_series(
 
 def _development_rows(history: pd.DataFrame, game: str, config: ControlConfig) -> pd.DataFrame:
     validate_history(history, game)
-    needed = config.holdout_size + config.min_train + config.eval_draws
+    needed = config.holdout_size + config.min_train + config.draws_for(game)
     if len(history) < needed:
         raise ValueError(f"{game}: {len(history)} rows, at least {needed} are required")
     development, _ = split_development_holdout(len(history), config.holdout_size)
