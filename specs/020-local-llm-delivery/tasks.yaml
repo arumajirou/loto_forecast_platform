@@ -170,7 +170,7 @@ tasks:
 - id: T-5013
   title: Six-game support in the Chronos-3 provider class
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5012
   card: cards/T-5013.md

@@ -874,7 +874,7 @@ tasks:
         output shapes and the INVALID_REQUEST contract.
   - id: T-5013
     issue: 481
-    state: ready
+    state: done
     title: Six-game support in the Chronos-3 provider class
     depends_on: [T-5012]
     test: tests/models/providers/test_chronos3_six_games.py
