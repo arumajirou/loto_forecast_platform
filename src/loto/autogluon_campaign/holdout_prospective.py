@@ -114,6 +114,11 @@ class DriftPolicy:
 
 
 @dataclass(frozen=True)
+class DriftPolicyV2:
+    baseline_id: str = "baseline_median"
+
+
+@dataclass(frozen=True)
 class LockResult:
     output_dir: str
     lock_path: str

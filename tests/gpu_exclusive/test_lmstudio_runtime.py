@@ -65,7 +65,12 @@ def test_unload_body_has_correct_instance_id() -> None:
     from loto.gpu_exclusive.adapters import LmStudioRuntime
     from loto.gpu_exclusive.models import LmStudioConfig
 
-    server = _serve({"models": [{"identifier": "qwen2.5-7b", "state": "loaded"}]})
+    entry = {
+        "type": "llm",
+        "key": "qwen2.5-7b",
+        "loaded_instances": [{"id": "qwen2.5-7b"}],
+    }
+    server = _serve({"models": [entry]})
     try:
         runtime = LmStudioRuntime(
             LmStudioConfig(
@@ -89,9 +94,9 @@ def test_only_allowed_loaded_models_are_unloaded() -> None:
     server = _serve(
         {
             "models": [
-                {"identifier": "allowed-1", "state": "loaded"},
-                {"identifier": "denied-1", "state": "loaded"},
-                {"identifier": "allowed-2", "state": "unloaded"},
+                {"type": "llm", "key": "allowed-1", "loaded_instances": [{"id": "allowed-1"}]},
+                {"type": "llm", "key": "denied-1", "loaded_instances": [{"id": "denied-1"}]},
+                {"type": "llm", "key": "allowed-2", "loaded_instances": []},
             ]
         }
     )

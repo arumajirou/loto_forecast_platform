@@ -32,6 +32,7 @@ ready=Path(sys.argv[1]);work=Path(sys.argv[2])
 class Runtime:
     def __init__(self):self.is_running,self.start_calls=True,0
     def running(self):return self.is_running
+    def busy(self):return False
     def stop(self):self.is_running=False
     def start(self):self.start_calls+=1;self.is_running=True
     def wait_running(self,e):assert self.is_running is e
@@ -63,6 +64,9 @@ class RecordingRuntime:
 
     def running(self) -> bool:
         return self.is_running
+
+    def busy(self) -> bool:
+        return False
 
     def stop(self) -> None:
         self.is_running = False

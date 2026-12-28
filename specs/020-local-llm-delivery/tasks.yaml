@@ -7,6 +7,26 @@ tasks:
   status: EXECUTED
   depends_on: []
   test_hash:
+    specs/020-local-llm-delivery/red/T-5016/tests/scripts/test_provider_runner_isolated_import.py: sha256:07b353382dc988c2c8e325ef65d233fe5067c20331506a880ab718d2d991d9de
+    specs/020-local-llm-delivery/red/T-5016/tests/scripts/test_chronos3_inference_settings.py: sha256:17c37dff9f711401ccf07dc07721ff2366f1354b90033daebb792ca44299b1d6
+    specs/020-local-llm-delivery/red/T-5244/tests/provider_sandbox/test_weight_manifest_real_layout.py: sha256:0f529d25b4bdf92f8d1f2a2f5e4f89e851a8c5228bc5dd3e9d7460da99d76c3f
+    specs/020-local-llm-delivery/red/T-5245/tests/provider_sandbox/test_weight_ledger.py: sha256:f522387d3dcc3eb3206e8571239aeda3ec339f9996acc620df2add835dd65425
+    specs/020-local-llm-delivery/red/T-5045/tests/test_kpi_lab_window_identity.py: sha256:86d87576bb9726a514a6a7912c5b0d56c52ebfda56b43e57571655b58fcbff78
+    specs/020-local-llm-delivery/red/T-5045/tests/test_kpi_lab_select_score_split.py: sha256:a024e6371c26f93eff9132db11b2170c3a0ce3fdf7c1bd0e38dc42401dca939a
+    specs/020-local-llm-delivery/red/T-5106/tests/test_research_v3_confirmation_draws.py: sha256:b58b0856c95483d9b23111ed3aba33862420665a1142a7153242ab81f1045695
+    specs/020-local-llm-delivery/red/T-5107/tests/test_protocol_loss_name.py: sha256:7b4d1d8761b1856859e0e80fbc152734b8632548000b0aea1b804eab2e524c39
+    specs/020-local-llm-delivery/red/T-5095/tests/test_research_v3_partial_leak.py: sha256:bad4716e607ae71836f28bc80d31a8be97a6b047118ad60be380c7ed3b99ea86
+    specs/020-local-llm-delivery/red/T-5254/tests/sktime_campaign/test_drift_v2_false_alarms.py: sha256:a99e756ed906f98a4349f34a4f7c8813b63bf2f3fd56fdda06903c6f19623cb6
+    specs/020-local-llm-delivery/red/T-5254/tests/sktime_campaign/test_prospective_theory_threshold.py: sha256:65d9091f8408fab53f1e212065eb2b48502720fa3cd648fed90cef41608f92b0
+    specs/020-local-llm-delivery/red/T-5255/tests/autogluon_campaign/test_paired_drift_wired.py: sha256:5270d2d36abb2a52857c2394aaf4d34f51940b5cb7b555ee1d94dd38f186ae62
+    specs/020-local-llm-delivery/red/T-5025/tests/gpu_exclusive/test_lmstudio_documented_api.py: sha256:574d4ded606be381a92283967d5c6d9a174b5f0e4d58a22ed0b75f5364922bb7
+    specs/020-local-llm-delivery/red/T-5025/tests/gpu_exclusive/test_lmstudio_runtime.py: sha256:f75a37433d1db9bdd7842b0a33ac15fdacd874a6a14bfca8febc2db4039470c6
+    specs/020-local-llm-delivery/red/T-5026/tests/gpu_exclusive/test_llm_busy_unknown.py: sha256:a00082f7d7ca7831d60b21a39a7874ac35dcddcffdcce99d636a765daf1babc5
+    specs/020-local-llm-delivery/red/T-5026/tests/gpu_exclusive/test_supervisor.py: sha256:1fc2cfc8c785ed5fdf35f24871f6ebe54ee8e124d1b5258a9fe87bcc0fbe7483
+    specs/020-local-llm-delivery/red/T-5026/tests/gpu_exclusive/test_shared_supervisor_lease.py: sha256:5583038f0d37767290cbca2942762104ab6ec8cafa9be7fa14ed1d081cb09c6e
+    specs/020-local-llm-delivery/red/T-5026/tests/gpu_exclusive/test_llm_restore.py: sha256:cdbb647d180a5dbe0f0f3602cc6b828d75503e3e88fb1fa9d5095f1644ce7b03
+    specs/020-local-llm-delivery/red/T-5183/tests/test_kpi_lab_reference_legal_sample.py: sha256:6648de6e488c53f87a3ae2a2a9e22061dc1ec8aaa0c0b5853812c9667aefe8e5
+    specs/020-local-llm-delivery/red/T-5184/tests/test_reference_design_filler.py: sha256:b47c066fdc54181d02ccbce7d54c99cdfd9e3fe7bb3393cc2de721814e9dd72f
     specs/020-local-llm-delivery/red/test_hit_pm1.py: sha256:2ceddb1597db9a342d3a88ccb8820ce46b813d5d2f3746eafd4eff7e0f71a585
     specs/020-local-llm-delivery/red/test_hit_pm1_evaluation_scores.py: sha256:aad82ee0192f06cd654180a5bc7afe7f20161505d3a8080a8f24c5050c620e01
     specs/020-local-llm-delivery/red/test_hit_pm1_campaign_scores.py: sha256:56129afbf95305ecdf6a8aa11b8973aaf931e48a1246935f603cd8f533900fd9
@@ -76,7 +96,7 @@ tasks:
 - id: T-5016
   title: Start the provider runners without loto installed, and repair the old Chronos-3 tests
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTED
   depends_on:
   - T-5014
   - T-5242
@@ -84,7 +104,7 @@ tasks:
 - id: T-5244
   title: Let a correct snapshot pass the weight check
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTED
   depends_on:
   - T-5241
   - T-5242
@@ -92,14 +112,14 @@ tasks:
 - id: T-5245
   title: Give the runners a stored weight ledger
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTED
   depends_on:
   - T-5244
   card: cards/T-5245.md
 - id: T-5045
   title: Ignore the window for point methods that do not use it, and repair the old test
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTED
   depends_on:
   - T-5043
   - T-5044
@@ -107,14 +127,14 @@ tasks:
 - id: T-5106
   title: Confirm on the real second half in run_research
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTED
   depends_on:
   - T-5103
   card: cards/T-5106.md
 - id: T-5107
   title: Put the ranking loss in the protocol hash
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTED
   depends_on:
   - T-5101
   - T-5105
@@ -122,7 +142,7 @@ tasks:
 - id: T-5095
   title: Catch partial leaks in run_research
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTED
   depends_on:
   - T-5094
   - T-5101
@@ -130,42 +150,42 @@ tasks:
 - id: T-5254
   title: Allow for chance in the v2 drift thresholds
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTED
   depends_on:
   - T-5251
   card: cards/T-5254.md
 - id: T-5255
   title: Use the paired drift check in the AutoGluon scoring
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTED
   depends_on:
   - T-5253
   card: cards/T-5255.md
 - id: T-5025
   title: Read the documented LM Studio model list
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTED
   depends_on:
   - T-5021
   card: cards/T-5025.md
 - id: T-5026
   title: Treat a runtime without a busy check as unknown
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTED
   depends_on:
   - T-5022
   card: cards/T-5026.md
 - id: T-5183
   title: Choose the reference on legal draws
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTED
   depends_on:
   - T-5182
   card: cards/T-5183.md
 - id: T-5184
   title: Fill a short lattice with useful tickets and offer the full cover
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTED
   depends_on:
   - T-5181
   - T-5183

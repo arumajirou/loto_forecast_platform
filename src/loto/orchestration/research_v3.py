@@ -24,6 +24,7 @@ Every stage writes a typed status record. A stage that degrades says so.
 
 from __future__ import annotations
 
+import hashlib
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -78,13 +79,20 @@ def confirm_frozen_candidate(
     from loto.evaluation.pace_gate import PaceConfig, PaceGate
 
     gate = PaceGate(PaceConfig(alpha=alpha))
-    candidate = np.asarray(candidate_hits, dtype=bool).ravel()
-    champion = np.asarray(champion_hits, dtype=bool).ravel()
+    candidate = np.asarray(candidate_hits, dtype=bool)
+    champion = np.asarray(champion_hits, dtype=bool)
     ids = [int(draw_id) for draw_id in confirmation_draw_ids]
-    width = max(int(chunk_size), 1)
-    for start in range(0, len(ids), width):
-        chunk = ids[start : start + width]
-        gate.update(candidate[chunk], champion[chunk])
+    if candidate.ndim == 2 and champion.ndim == 2:
+        # One row per draw: a single PACE update per confirmation draw; chunk_size is ignored.
+        for draw_id in ids:
+            gate.update(candidate[draw_id], champion[draw_id])
+    else:
+        candidate = candidate.ravel()
+        champion = champion.ravel()
+        width = max(int(chunk_size), 1)
+        for start in range(0, len(ids), width):
+            chunk = ids[start : start + width]
+            gate.update(candidate[chunk], champion[chunk])
     return gate.state() | {"candidate": frozen_candidate_id}
 
 
@@ -103,7 +111,7 @@ class ResearchConfig:
     min_train_size: int = 60  # hashed
     holdout_size: int = 20  # hashed
     seeds: tuple[int, ...] = (42,)  # hashed
-    objective_primary: str = "position_mae"  # hashed
+    objective_primary: str = "hit_pm1"  # hashed
     objective_weights: dict[str, float] = field(default_factory=dict)  # hashed
     feature_windows: tuple[int, ...] = (5, 10, 20)  # hashed
     exponential_halflives: tuple[float, ...] = (5.0, 10.0)  # hashed
@@ -326,9 +334,23 @@ def _audit_predictor(
             )
     real_mean = float(np.mean(real_losses)) if len(real_losses) else float("nan")
     ctrl_mean = float(np.mean(control_errors)) if control_errors else float("nan")
-    tripped = bool(
+    swapped_tripped = bool(
         np.isfinite(real_mean) and np.isfinite(ctrl_mean) and real_mean < 0.5 * ctrl_mean
     )
+    real_hits = np.asarray([1.0 - loss for loss in real_losses], dtype=float)
+    ceiling = float(theoretical_bounds(geometry, tau=tau).within_tau_ceiling)
+    ceiling_tripped = False
+    if len(real_hits):
+        mean_hit = float(np.mean(real_hits))
+        se = float(np.std(real_hits, ddof=0) / np.sqrt(len(real_hits)))
+        ceiling_tripped = bool(mean_hit > ceiling + 3 * se)
+    tripped = swapped_tripped or ceiling_tripped
+    if ceiling_tripped:
+        detail = "ceiling check: real per-draw hit rate above the fair ceiling"
+    elif swapped_tripped:
+        detail = "real per-draw error below half the swapped-history control error"
+    else:
+        detail = ""
     return SentinelVerdict(
         control=f"model_audit:{model_id}",
         observed=real_mean,
@@ -336,7 +358,7 @@ def _audit_predictor(
         tolerance=0.0,
         n_repeats=len(control_errors),
         tripped=tripped,
-        detail="real per-draw error below half the swapped-history control error",
+        detail=detail,
     )
 
 
@@ -397,6 +419,7 @@ def run_research(
         objective_weights=dict(config.objective_weights),
         feature_windows=tuple(config.feature_windows),
         exponential_halflives=tuple(config.exponential_halflives),
+        loss_name="per_draw_hit_pm1_loss",
     )
     protocol_hash = spec.hash
     stage["protocol_fingerprint"] = "SUCCEEDED"
@@ -551,7 +574,7 @@ def run_research(
         for model_id in board_ids:
             predictor = active.get(model_id)
             if predictor is None:
-                model_audit.append({"model_id": model_id, "verdict": "NOT_CHECKED"})
+                model_audit.append({"model_id": model_id, "verdict": "NOT_CHECKED", "detail": ""})
                 continue
             try:
                 audit = _audit_predictor(
@@ -566,13 +589,15 @@ def run_research(
                     config.tau,
                 )
                 verdict = "SENTINEL_TRIPPED" if audit.tripped else "SENTINEL_CLEAN"
+                detail = audit.detail
             except (KeyError, ValueError) as exc:
                 warnings.append(f"model audit {model_id} skipped: {exc}")
                 verdict = "NOT_CHECKED"
-            model_audit.append({"model_id": model_id, "verdict": verdict})
+                detail = ""
+            model_audit.append({"model_id": model_id, "verdict": verdict, "detail": detail})
     else:
         for model_id in board_ids:
-            model_audit.append({"model_id": model_id, "verdict": "NOT_CHECKED"})
+            model_audit.append({"model_id": model_id, "verdict": "NOT_CHECKED", "detail": ""})
     sentinel["model_audit"] = model_audit
     if any(entry["verdict"] != "SENTINEL_CLEAN" for entry in model_audit):
         sentinel["promotion_allowed"] = False
@@ -604,13 +629,29 @@ def run_research(
     try:
         champ = np.vstack(per_model_pred[config.baseline_model_id])
         base_actual = np.vstack(per_model_actual[config.baseline_model_id])
-        cand_id = board.champion.model_id if board.champion else config.baseline_model_id
-        cand = np.vstack(per_model_pred[cand_id])
         n_rows = len(base_actual)
-        selection_ids = tuple(range(n_rows // 2))
-        confirmation_ids = tuple(range(n_rows // 2, n_rows))
-        candidate_hits = (np.abs(base_actual - cand) <= config.tau).ravel()
-        champion_hits = (np.abs(base_actual - champ) <= config.tau).ravel()
+        half = n_rows // 2
+        selection_ids = tuple(range(half))
+        confirmation_ids = tuple(range(half, n_rows))
+        eligible = [
+            name for name in active if name not in failures and name != config.baseline_model_id
+        ]
+        if eligible:
+
+            def _selection_hit(name: str) -> float:
+                pred_half = np.vstack(per_model_pred[name])[:half]
+                return float(hit_pm1_matrix(base_actual[:half], pred_half, tau=config.tau).mean())
+
+            cand_id = min(eligible, key=lambda name: (-_selection_hit(name), name))
+        else:
+            cand_id = config.baseline_model_id
+        cand = np.vstack(per_model_pred[cand_id])
+        digest = hashlib.sha256()
+        digest.update(cand_id.encode("utf-8"))
+        digest.update(np.ascontiguousarray(cand[:half], dtype=float).tobytes())
+        candidate_sha256 = digest.hexdigest()
+        candidate_hits = np.abs(base_actual - cand) <= config.tau
+        champion_hits = np.abs(base_actual - champ) <= config.tau
         pace = confirm_frozen_candidate(
             cand_id,
             selection_ids,
@@ -621,6 +662,9 @@ def run_research(
         ) | {
             "champion": config.baseline_model_id,
             "protocol_hash": protocol_hash,
+            "selection_draws": selection_ids,
+            "confirmation_draws": confirmation_ids,
+            "candidate_sha256": candidate_sha256,
         }
         stage["pace_gate"] = "SUCCEEDED"
     except (ImportError, KeyError, ValueError, AssertionError) as exc:

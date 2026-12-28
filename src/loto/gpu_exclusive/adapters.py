@@ -10,6 +10,7 @@ import os
 import subprocess
 import time
 from dataclasses import dataclass
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -57,6 +58,36 @@ class HttpRuntime:
     def running(self) -> bool:
         return self.identity_snapshot().running
 
+    def busy(self) -> bool | None:
+        if self.config.busy_url is None:
+            return None
+        try:
+            status, body = _request(
+                self.config.busy_url,
+                method="GET",
+                timeout=self.config.timeout_seconds,
+            )
+        except AdapterError:
+            return None
+        if not 200 <= status < 300:
+            return None
+        try:
+            slots = json.loads(body)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(slots, list):
+            return None
+        any_busy = False
+        for slot in slots:
+            if not isinstance(slot, dict):
+                return None
+            processing = slot.get("is_processing")
+            if not isinstance(processing, bool):
+                return None
+            if processing:
+                any_busy = True
+        return any_busy
+
     def start(self) -> None:
         status, _ = _request(
             self.config.start_url,
@@ -96,6 +127,8 @@ class LmStudioRuntime:
         if not loopback:
             raise AdapterError("LM Studio endpoint host must be a loopback address")
         self.config = config
+        self._stopped = False
+        self._recorded_instances: list[tuple[str, str, Any]] = []
 
     def _token(self) -> str | None:
         if self.config.token_env is None:
@@ -107,7 +140,7 @@ class LmStudioRuntime:
         method: str,
         path: str,
         *,
-        json_body: dict[str, str] | None = None,
+        json_body: dict[str, Any] | None = None,
     ) -> tuple[int, str]:
         url = self.config.endpoint.rstrip("/") + path
         headers: dict[str, str] = {}
@@ -150,7 +183,11 @@ class LmStudioRuntime:
         running = False
         if 200 <= status < 300:
             try:
-                running = any(entry.get("state") == "loaded" for entry in self._models(body))
+                running = any(
+                    isinstance(entry.get("loaded_instances"), list)
+                    and len(entry["loaded_instances"]) > 0
+                    for entry in self._models(body)
+                )
             except AdapterError:
                 running = False
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
@@ -160,17 +197,39 @@ class LmStudioRuntime:
         return self.identity_snapshot().running
 
     def start(self) -> None:
-        self._request("POST", "/api/v1/models/load")
+        if not self._stopped:
+            raise AdapterError("start() requires a prior stop()")
+        for key, _instance_id, context_length in self._recorded_instances:
+            self._request(
+                "POST",
+                "/api/v1/models/load",
+                json_body={"model": key, "context_length": context_length},
+            )
 
     def stop(self) -> None:
         _, body = self._request("GET", "/api/v1/models")
+        self._stopped = True
+        self._recorded_instances = []
         for entry in self._models(body):
-            identifier = entry.get("identifier")
-            if entry.get("state") != "loaded" or not isinstance(identifier, str):
+            key = entry.get("key")
+            if not isinstance(key, str) or key not in self.config.allowed_models:
                 continue
-            if identifier in self.config.allowed_models:
+            instances = entry.get("loaded_instances")
+            if not isinstance(instances, list):
+                continue
+            for instance in instances:
+                if not isinstance(instance, dict):
+                    continue
+                instance_id = instance.get("id")
+                if not isinstance(instance_id, str):
+                    continue
+                config = instance.get("config")
+                context_length = config.get("context_length") if isinstance(config, dict) else None
+                self._recorded_instances.append((key, instance_id, context_length))
                 self._request(
-                    "POST", "/api/v1/models/unload", json_body={"instance_id": identifier}
+                    "POST",
+                    "/api/v1/models/unload",
+                    json_body={"instance_id": instance_id},
                 )
 
     def wait_running(self, expected: bool) -> None:

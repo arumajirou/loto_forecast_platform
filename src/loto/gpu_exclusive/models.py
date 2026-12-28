@@ -38,6 +38,7 @@ class HttpRuntimeConfig(BaseModel):
     running_contains: str
     start_url: str
     stop_url: str
+    busy_url: str | None = None
     start_method: Literal["GET", "POST"] = "POST"
     stop_method: Literal["GET", "POST"] = "POST"
     timeout_seconds: float = Field(default=10.0, gt=0)

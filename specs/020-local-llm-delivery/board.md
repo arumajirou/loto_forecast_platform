@@ -5,23 +5,23 @@
 | 順番 | Issue | 優先度 | 内容 | 依存 | 着手可 | テスト待ち | 判断待ち | 完了 |
 |---:|---|---|---|---|---:|---:|---:|---:|
 | 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 0 | 0 | 0 | 9 |
-| 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 0 | 1 | 0 | 4 |
-| 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 0 | 2 | 0 | 3 |
-| 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 1 | 1 | 4 |
-| 2 | #482 | P0 | 予測前のローカルLLMの退避と復帰 | なし | 0 | 2 | 0 | 4 |
-| 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 0 | 2 | 0 | 4 |
+| 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 0 | 0 | 0 | 5 |
+| 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 0 | 0 | 0 | 5 |
+| 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 0 | 1 | 5 |
+| 2 | #482 | P0 | 予測前のローカルLLMの退避と復帰 | なし | 0 | 0 | 0 | 6 |
+| 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 0 | 1 | 0 | 5 |
 | 2 | #495 | P0 | 番号の組のモデルを ±1 最適な選び方に変更 | #480 | 0 | 1 | 0 | 3 |
 | 2 | #496 | P0 | 複数ゲームの PostgreSQL 保存を修正 | なし | 0 | 2 | 1 | 0 |
-| 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 0 | 2 | 0 | 5 |
+| 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 0 | 0 | 0 | 7 |
 | 3 | #483 | P0 | 分位点を確率分布と番号の選択へ接続 | #480, #481 | 0 | 1 | 1 | 3 |
 | 3 | #497 | P1 | 抽せん回の欠けと日付の検査 | なし | 0 | 1 | 0 | 3 |
 | 3 | #503 | P1 | 再取得と訂正の記録 | なし | 0 | 1 | 1 | 3 |
-| 3 | #504 | P1 | 重みの照合と専用環境の検査 | なし | 0 | 2 | 1 | 2 |
+| 3 | #504 | P1 | 重みの照合と専用環境の検査 | なし | 0 | 0 | 1 | 4 |
 | 3 | #500 | P1 | 規則を仕込んだ合成データで検出力を測定 | #480 | 0 | 1 | 0 | 2 |
 | 4 | #491 | P1 | 配当倍率の基準を修正 | なし | 0 | 1 | 0 | 2 |
 | 4 | #492 | P1 | 抽せんの偏りの検定 | なし | 0 | 2 | 0 | 3 |
 | 4 | #493 | P1 | Optuna と Darts の版を固定して更新 | なし | 0 | 1 | 1 | 1 |
-| 4 | #498 | P1 | kpi_lab の比較相手を強化 | #484 | 0 | 2 | 0 | 2 |
+| 4 | #498 | P1 | kpi_lab の比較相手を強化 | #484 | 0 | 0 | 0 | 4 |
 | 4 | #499 | P1 | 予測の固定時刻を証明 | #497 | 0 | 1 | 1 | 0 |
 | 5 | #486 | P1 | TimesFM-3.0 を追加 | #481, #483 | 0 | 2 | 0 | 1 |
 | 5 | #487 | P1 | Timestral-209M を追加 | #481, #483 | 0 | 2 | 0 | 1 |
@@ -44,7 +44,7 @@
 
 ## #489 情報漏れ検査を実際のモデルに適用
 
-- [ ] [T-5095](cards/T-5095.md) `needs_red` Catch partial leaks in run_research (after T-5094, T-5101)
+- [x] [T-5095](cards/T-5095.md) `done` Catch partial leaks in run_research (after T-5094, T-5101)
 - [x] [T-5091](cards/T-5091.md) `done` Do not treat missing values as zero in the causality audit
 - [x] [T-5092](cards/T-5092.md) `done` Score the permutation and time-shift controls on held-out rows (after T-5091)
 - [x] [T-5093](cards/T-5093.md) `done` History-replacement checks for one forecaster (after T-5092)
@@ -52,15 +52,15 @@
 
 ## #505 0.90 の固定の合格線を理論上限との差に置換
 
-- [ ] [T-5254](cards/T-5254.md) `needs_red` Allow for chance in the v2 drift thresholds (after T-5251)
-- [ ] [T-5255](cards/T-5255.md) `needs_red` Use the paired drift check in the AutoGluon scoring (after T-5253)
+- [x] [T-5254](cards/T-5254.md) `done` Allow for chance in the v2 drift thresholds (after T-5251)
+- [x] [T-5255](cards/T-5255.md) `done` Use the paired drift check in the AutoGluon scoring (after T-5253)
 - [x] [T-5251](cards/T-5251.md) `done` Theory-aware threshold in sktime monitoring (after T-5003)
 - [x] [T-5252](cards/T-5252.md) `done` Theory-aware threshold in the sktime promotion gates (after T-5251)
 - [x] [T-5253](cards/T-5253.md) `done` Paired drift monitoring for AutoGluon (after T-5251)
 
 ## #481 Chronos-3 の予測条件を修正
 
-- [ ] [T-5016](cards/T-5016.md) `needs_red` Start the provider runners without loto installed, and repair the old Chronos-3 tests (after T-5014, T-5242)
+- [x] [T-5016](cards/T-5016.md) `done` Start the provider runners without loto installed, and repair the old Chronos-3 tests (after T-5014, T-5242)
 - [x] [T-5011](cards/T-5011.md) `done` Pass every Chronos-3 inference argument explicitly
 - [x] [T-5012](cards/T-5012.md) `done` Six-game support in the Chronos-3 runner (after T-5011)
 - [x] [T-5013](cards/T-5013.md) `done` Six-game support in the Chronos-3 provider class (after T-5012)
@@ -69,8 +69,8 @@
 
 ## #482 予測前のローカルLLMの退避と復帰
 
-- [ ] [T-5025](cards/T-5025.md) `needs_red` Read the documented LM Studio model list (after T-5021)
-- [ ] [T-5026](cards/T-5026.md) `needs_red` Treat a runtime without a busy check as unknown (after T-5022)
+- [x] [T-5025](cards/T-5025.md) `done` Read the documented LM Studio model list (after T-5021)
+- [x] [T-5026](cards/T-5026.md) `done` Treat a runtime without a busy check as unknown (after T-5022)
 - [x] [T-5021](cards/T-5021.md) `done` LM Studio runtime adapter
 - [x] [T-5022](cards/T-5022.md) `done` Never interrupt a busy LLM (after T-5021)
 - [x] [T-5023](cards/T-5023.md) `done` Always try to restore the LLM (after T-5022)
@@ -78,7 +78,7 @@
 
 ## #484 kpi_lab の選択と採点を分離
 
-- [ ] [T-5045](cards/T-5045.md) `needs_red` Ignore the window for point methods that do not use it, and repair the old test (after T-5043, T-5044)
+- [x] [T-5045](cards/T-5045.md) `done` Ignore the window for point methods that do not use it, and repair the old test (after T-5043, T-5044)
 - [ ] [T-5046](cards/T-5046.md) `needs_red` Name the reference coverage after the draws it was measured on (after T-5042, T-5044, T-5045)
 - [x] [T-5041](cards/T-5041.md) `done` Split calibration into select and score
 - [x] [T-5042](cards/T-5042.md) `done` Keep sealed values away from the proposer (after T-5041)
@@ -100,8 +100,8 @@
 
 ## #490 順位と採用判定を Hit@±1 に統一
 
-- [ ] [T-5106](cards/T-5106.md) `needs_red` Confirm on the real second half in run_research (after T-5103)
-- [ ] [T-5107](cards/T-5107.md) `needs_red` Put the ranking loss in the protocol hash (after T-5101, T-5105)
+- [x] [T-5106](cards/T-5106.md) `done` Confirm on the real second half in run_research (after T-5103)
+- [x] [T-5107](cards/T-5107.md) `done` Put the ranking loss in the protocol hash (after T-5101, T-5105)
 - [x] [T-5105](cards/T-5105.md) `done` Round half up before the campaign scorers and put the rule in the ranking hash (after T-5004)
 - [x] [T-5101](cards/T-5101.md) `done` Rank research models by Hit@±1 loss (after T-5002, T-5004, T-5094)
 - [x] [T-5102](cards/T-5102.md) `done` One promotion rule (after T-5101)
@@ -133,8 +133,8 @@
 
 ## #504 重みの照合と専用環境の検査
 
-- [ ] [T-5244](cards/T-5244.md) `needs_red` Let a correct snapshot pass the weight check (after T-5241, T-5242)
-- [ ] [T-5245](cards/T-5245.md) `needs_red` Give the runners a stored weight ledger (after T-5244)
+- [x] [T-5244](cards/T-5244.md) `done` Let a correct snapshot pass the weight check (after T-5241, T-5242)
+- [x] [T-5245](cards/T-5245.md) `done` Give the runners a stored weight ledger (after T-5244)
 - [x] [T-5241](cards/T-5241.md) `done` Verify weights before loading
 - [x] [T-5242](cards/T-5242.md) `done` Call the weight check from the runners (after T-5241)
 - [ ] [T-5243](cards/T-5243.md) `needs_owner` Audit and update the isolated environments (after T-5242, T-5244, T-5245)
@@ -167,8 +167,8 @@
 
 ## #498 kpi_lab の比較相手を強化
 
-- [ ] [T-5183](cards/T-5183.md) `needs_red` Choose the reference on legal draws (after T-5182)
-- [ ] [T-5184](cards/T-5184.md) `needs_red` Fill a short lattice with useful tickets and offer the full cover (after T-5181, T-5183)
+- [x] [T-5183](cards/T-5183.md) `done` Choose the reference on legal draws (after T-5182)
+- [x] [T-5184](cards/T-5184.md) `done` Fill a short lattice with useful tickets and offer the full cover (after T-5181, T-5183)
 - [x] [T-5181](cards/T-5181.md) `done` Exact ticket count and full-cover designs
 - [x] [T-5182](cards/T-5182.md) `done` Use the best design as the reference (after T-5181, T-5041)
 

@@ -479,7 +479,7 @@ class ExclusiveGpuSupervisor:
                 self._record("gate_closed")
 
             if qwen_initially_running:
-                busy_state: object = False
+                busy_state: object = None
                 probe = getattr(self.runtime, "busy", None)
                 if callable(probe):
                     try:
