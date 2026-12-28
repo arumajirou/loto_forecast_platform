@@ -3215,7 +3215,7 @@ tasks:
         enforces; the issue fixes the level at 5 %.
   - id: T-5142
     issue: 494
-    state: ready
+    state: done
     title: Prediction sets per position
     depends_on: [T-5141]
     creates: [src/loto/ensemble/position_sets.py]

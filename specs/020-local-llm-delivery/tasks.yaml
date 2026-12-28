@@ -633,7 +633,7 @@ tasks:
 - id: T-5142
   title: Prediction sets per position
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5141
   card: cards/T-5142.md
