@@ -2158,7 +2158,7 @@ tasks:
     notes: The operator confirms official draw times and records the source before RED is written.
   - id: T-5174
     issue: 497
-    state: ready
+    state: done
     title: Occurrence features that include the current draw
     edits: [src/loto/features/legacy.py]
     test: tests/test_legacy_current_draw_features.py
