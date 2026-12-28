@@ -2876,7 +2876,7 @@ tasks:
         counts between compared pools is not part of this card.
   - id: T-5182
     issue: 498
-    state: ready
+    state: done
     title: Use the best design as the reference
     depends_on: [T-5181, T-5041]
     edits: [src/loto/kpi_lab/arms.py]
