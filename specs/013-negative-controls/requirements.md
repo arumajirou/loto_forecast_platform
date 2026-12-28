@@ -1,7 +1,7 @@
 # 013 Negative controls — requirements
 
 ## Status
-PROPOSED (waiting for owner approval; implementation not started)
+PROPOSED. Requirements and design approved by the owner on 2026-12-28; progress is in `tasks.yaml`.
 
 ## Context
 Program: `specs/005-latest-research-integration` (FR-RES-04, §4; contract in `pm/detailed-design.md` §6).

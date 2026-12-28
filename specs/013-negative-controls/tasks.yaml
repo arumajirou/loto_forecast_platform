@@ -1,0 +1,41 @@
+spec: 013-negative-controls
+tasks:
+  - id: T-1301
+    title: Failing tests, test plan and trace (RED)
+    owner: claude
+    status: EXECUTED
+    depends_on: []
+    paths: [tests/evaluation/test_null_controls.py, tests/evaluation/test_null_controls_rates.py]
+    test_hash:
+      tests/evaluation/test_null_controls.py: sha256:141ec1ea4318e75e00e7370e36892265c96058a23498aa900fd80c9b6428eac5
+      tests/evaluation/test_null_controls_rates.py: sha256:e952760367cc2f3b828b6c4efeb770d9c7c06e90bec38e448dd6057307760b85
+    evidence: "RED 2026-12-28: both files fail at collection, ModuleNotFoundError loto.evaluation.null_controls"
+  - id: T-1302
+    title: Generators and history validation (null_series.py)
+    owner: claude
+    status: PROPOSED
+    depends_on: [T-1301]
+    paths: [src/loto/evaluation/null_series.py]
+  - id: T-1303
+    title: Comparison and harness (null_controls.py)
+    owner: claude
+    status: PROPOSED
+    depends_on: [T-1302]
+    paths: [src/loto/evaluation/null_controls.py]
+  - id: T-1304
+    title: Decision and report (null_controls.py)
+    owner: claude
+    status: PROPOSED
+    depends_on: [T-1303]
+    paths: [src/loto/evaluation/null_controls.py]
+  - id: T-1305
+    title: Error-rate simulation, regression, lint and type checks
+    owner: claude
+    status: PROPOSED
+    depends_on: [T-1304]
+    paths: [.github/mypy-scope.txt]
+  - id: T-1306
+    title: Independent review and ledger entry
+    owner: claude-reviewer
+    status: PROPOSED
+    depends_on: [T-1305]

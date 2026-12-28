@@ -1,7 +1,7 @@
 # 013 Negative controls — design
 
 ## Status
-PROPOSED (waiting for owner approval)
+PROPOSED. Approved by the owner on 2026-12-28.
 
 ## Files
 ```
