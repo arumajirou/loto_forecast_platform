@@ -334,9 +334,23 @@ def _audit_predictor(
             )
     real_mean = float(np.mean(real_losses)) if len(real_losses) else float("nan")
     ctrl_mean = float(np.mean(control_errors)) if control_errors else float("nan")
-    tripped = bool(
+    swapped_tripped = bool(
         np.isfinite(real_mean) and np.isfinite(ctrl_mean) and real_mean < 0.5 * ctrl_mean
     )
+    real_hits = np.asarray([1.0 - loss for loss in real_losses], dtype=float)
+    ceiling = float(theoretical_bounds(geometry, tau=tau).within_tau_ceiling)
+    ceiling_tripped = False
+    if len(real_hits):
+        mean_hit = float(np.mean(real_hits))
+        se = float(np.std(real_hits, ddof=0) / np.sqrt(len(real_hits)))
+        ceiling_tripped = bool(mean_hit > ceiling + 3 * se)
+    tripped = swapped_tripped or ceiling_tripped
+    if ceiling_tripped:
+        detail = "ceiling check: real per-draw hit rate above the fair ceiling"
+    elif swapped_tripped:
+        detail = "real per-draw error below half the swapped-history control error"
+    else:
+        detail = ""
     return SentinelVerdict(
         control=f"model_audit:{model_id}",
         observed=real_mean,
@@ -344,7 +358,7 @@ def _audit_predictor(
         tolerance=0.0,
         n_repeats=len(control_errors),
         tripped=tripped,
-        detail="real per-draw error below half the swapped-history control error",
+        detail=detail,
     )
 
 
@@ -560,7 +574,7 @@ def run_research(
         for model_id in board_ids:
             predictor = active.get(model_id)
             if predictor is None:
-                model_audit.append({"model_id": model_id, "verdict": "NOT_CHECKED"})
+                model_audit.append({"model_id": model_id, "verdict": "NOT_CHECKED", "detail": ""})
                 continue
             try:
                 audit = _audit_predictor(
@@ -575,13 +589,15 @@ def run_research(
                     config.tau,
                 )
                 verdict = "SENTINEL_TRIPPED" if audit.tripped else "SENTINEL_CLEAN"
+                detail = audit.detail
             except (KeyError, ValueError) as exc:
                 warnings.append(f"model audit {model_id} skipped: {exc}")
                 verdict = "NOT_CHECKED"
-            model_audit.append({"model_id": model_id, "verdict": verdict})
+                detail = ""
+            model_audit.append({"model_id": model_id, "verdict": verdict, "detail": detail})
     else:
         for model_id in board_ids:
-            model_audit.append({"model_id": model_id, "verdict": "NOT_CHECKED"})
+            model_audit.append({"model_id": model_id, "verdict": "NOT_CHECKED", "detail": ""})
     sentinel["model_audit"] = model_audit
     if any(entry["verdict"] != "SENTINEL_CLEAN" for entry in model_audit):
         sentinel["promotion_allowed"] = False

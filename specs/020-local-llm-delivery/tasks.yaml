@@ -131,7 +131,7 @@ tasks:
 - id: T-5095
   title: Catch partial leaks in run_research
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5094
   - T-5101

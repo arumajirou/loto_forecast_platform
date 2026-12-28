@@ -334,7 +334,7 @@ tasks:
       - The issue's "change the `run_research` default" is read as changing the `ResearchConfig.objective_primary` default to `hit_pm1`; no existing test pins the old default.
   - id: T-5095
     issue: 489
-    state: ready
+    state: done
     title: Catch partial leaks in run_research
     depends_on: [T-5094, T-5101]
     edits: [src/loto/orchestration/research_v3.py]
