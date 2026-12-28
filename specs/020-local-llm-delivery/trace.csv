@@ -1,0 +1,11 @@
+req_id,test,task
+REQ-001,test_every_child_issue_except_the_owner_decision_has_a_task,T-5000
+REQ-002,test_generated_files_are_current,T-5000
+REQ-003,test_invalid_model_is_rejected,T-5000
+REQ-004,test_changed_red_test_is_rejected,T-5000
+REQ-005,test_next_offers_only_ready_cards_with_finished_dependencies,T-5000
+REQ-006,test_pack_contains_rules_card_test_and_only_the_named_lines,T-5000
+REQ-007,test_ready_cards_fit_the_context_limit,T-5000
+REQ-008,test_start_copies_the_test_and_needs_a_clean_tree,T-5000
+REQ-009,test_check_blocks_forbidden_changes,T-5000
+REQ-010,test_check_accepts_a_correct_card,T-5000
