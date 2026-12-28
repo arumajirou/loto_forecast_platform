@@ -3144,7 +3144,7 @@ tasks:
   # ---------------------------------------------------------------- 494
   - id: T-5141
     issue: 494
-    state: needs_red
+    state: ready
     title: Pool probability distributions
     depends_on: [T-5033, T-5103]
     creates: [src/loto/ensemble/pmf_pool.py]
@@ -3154,9 +3154,65 @@ tasks:
       - The result is non-negative and sums to 1; one member returns itself.
       - Without a signal the weights do not win falsely more than about 5 %.
       - The default is the equal mean unless the weights win on unused draws.
-    read: ["src/loto/ensemble/stacking.py", "src/loto/evaluation/theory_general.py::position_pmf"]
     repairs: [{"stage": "green", "reason": "The frozen test helper _constructed_case uses 5 indices on a 4-dimensional array, causing an IndexError that prevents the test from running.", "note": "The helper `_constructed_case` creates a 4D array with shape (samples, members, positions, numbers). Line 39 uses 5 indices `[:, 0, :, :, 0]` which is invalid for a 4D array. The issue requires that pool correctly chooses between equal weights and fitted weights based on whether the weights win on unused draws. The test logic is sound; only the indexing needs correction to `pmfs[:, 0, :, 0] = 0.85`.", "frozen_line": "    pmfs[:, 0, :, :, 0] = 0.85"}]
     notes: "Added by a card repair (green): The helper `_constructed_case` creates a 4D array with shape (samples, members, positions, numbers). Line 39 uses 5 indices `[:, 0, :, :, 0]` which is invalid for a 4D array. The issue requires that pool correctly chooses between equal weights and fitted weights based on whether the weights win on unused draws. The test logic is sound; only the indexing needs correction to `pmfs[:, 0, :, 0] = 0.85`."
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/ensemble/stacking.py", "src/loto/evaluation/theory_general.py::position_pmf", "src/loto/game/geometry.py::GameGeometry"]
+    regression: []
+    body: |
+      # Interface (do not change)
+
+      New file `src/loto/ensemble/pmf_pool.py`. Shapes: `S` samples, `M` members, `P = geometry.positions`,
+      `N = geometry.universe_size`; a number index `j` on the last axis means value `geometry.value_min + j`.
+      `outcomes` is an int array `(S, P)` of such indices. All functions return `numpy.ndarray`.
+
+      ```python
+      def uniform_member_pmf(geometry: GameGeometry) -> np.ndarray:
+          """(P, N) exact uniform-draw pmf from theory_general.position_pmf: row p, column j is
+          P(position p+1 draws value_min + j). Every row sums to 1."""
+
+      def fit_weights(member_pmf: np.ndarray, outcomes: np.ndarray, geometry: GameGeometry,
+                      *, shrink: float = 0.5) -> np.ndarray:
+          """(M + 1,) weights; the last entry belongs to the fair member uniform_member_pmf.
+          For each candidate c (the M members, then the fair member) compute the mean log loss over
+          samples and positions of -log(max(pmf at the outcome, 1e-12)); set w_ll = softmax(-loss);
+          return w = (1 - shrink) * w_ll + shrink * np.full(M + 1, 1 / (M + 1)).
+          Weights are non-negative and sum to 1."""
+
+      def mix_pmf(member_pmf: np.ndarray, weights: np.ndarray, uniform: np.ndarray) -> np.ndarray:
+          """weights has length M + 1; the last weight applies to uniform (P, N).
+          Returns (S, P, N); every (sample, position) row is non-negative and sums to 1."""
+
+      def pool_with_choice(member_pmf: np.ndarray, outcomes: np.ndarray, geometry: GameGeometry,
+                           *, unused_member_pmf: np.ndarray, unused_outcomes: np.ndarray) -> np.ndarray:
+          """Fit weights on (member_pmf, outcomes) with fit_weights and build the equal-mean and the
+          weighted mixtures over member_pmf. On the unused draws (unused_member_pmf, unused_outcomes)
+          compare the per-sample mean log loss of the weighted mixture against the equal mixture;
+          return the weighted mixture only if it beats the equal mean by a one-sided paired test at
+          the 5 % level (sign test or normal approximation over the per-sample differences), otherwise
+          return the equal mean. If member_pmf has exactly one member, return that member unchanged
+          as (S, P, N)."""
+      ```
+
+      # Change
+      1. Create `src/loto/ensemble/pmf_pool.py` implementing the interface above: equal mean as the
+         baseline, shrunk log-loss weights with the fair distribution as a fixed extra candidate, and
+         the equal-vs-weighted default choice on unused draws.
+
+      # Rules
+      - Do not change `stacking.py`, `theory_general.py`, `geometry.py` or any other existing file.
+      - Clip probabilities at 1e-12 before taking logs so zero-mass outcomes stay finite.
+      - No multi-layer stacking; weights are fitted once on the used draws only.
+      - The choice test is one-sided: only a significantly better weighted mixture replaces the equal mean.
+
+      # Assumptions
+      - "Beats the equal mean" means significantly better on the unused draws; a worse or tied result
+        keeps the equal mean as the default (case 3).
+      - The fair distribution enters `fit_weights` as candidate `M + 1` and `mix_pmf` applies its weight
+        to the `uniform` argument; a single-member pool returns the member unchanged (case 1).
+      - Number indices are 0-based into the last axis: value = `geometry.value_min + index`.
+      - The case-2 false-win bound of 30/300 (10 %) is a margin over the 5 % level the one-sided test
+        enforces; the issue fixes the level at 5 %.
   - id: T-5142
     issue: 494
     state: needs_red
