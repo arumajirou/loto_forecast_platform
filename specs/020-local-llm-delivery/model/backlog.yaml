@@ -228,7 +228,7 @@ tasks:
       - "`read_protocol_artifact` reads a stored 2.0.0 record without the field as `raw_v0`, and the bytes of the file stay the same."
       - "`assert_protocols_comparable` raises ValueError that names `hit_rounding` when the two values differ; equal protocols still pass."
     notes: In the old test only add `hit_rounding` to the fixed field list. Its other tests stay. The default must not be `raw_v0`, because the scorers round since T-5002.
-    state: ready
+    state: done
     red_author: local-llm
     read: ["src/loto/evaluation/protocol_v2.py", "src/loto/evaluation/protocol_diff.py", "src/loto/evaluation/hit_pm1.py"]
     regression: ["tests/test_protocol_v2_runtime_serialization.py", "tests/adapters/autogluon/test_protocol_v2.py"]
