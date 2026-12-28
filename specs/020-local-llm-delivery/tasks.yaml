@@ -28,6 +28,7 @@ tasks:
     specs/020-local-llm-delivery/red/test_chronos3_inference_settings.py: sha256:8a86d1390f25c9b62d789bd694dafc41a329e0f9a1a982f42557c59b4b7d5f99
     specs/020-local-llm-delivery/red/test_chronos3_six_games.py: sha256:5f3eff58b72c5efb655c8083075bf6071c49e3743db15e5b2b7d833685d57238
     specs/020-local-llm-delivery/red/test_chronos3_weight_hash.py: sha256:8e5c5d436165053881deb8380e2f09244808d50b3e87a2b7c048531c6e220165
+    specs/020-local-llm-delivery/red/test_lmstudio_runtime.py: sha256:461242f4e40a591d702837aa3d43707482bb33df1fe0609b2eaaa601beebb1f5
     tests/sdd/test_backlog.py: sha256:0c72ef29624267cbf14d71b8c846021e39d2bb63c7f0f01c1c5d5a9696e5fbf5
     tests/sdd/test_red.py: sha256:74380e753cfc082fb74537cb7180d67d027ab24029e97c2954fe14980676d150
 - id: T-5001
@@ -190,7 +191,7 @@ tasks:
 - id: T-5021
   title: LM Studio runtime adapter
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on: []
   card: cards/T-5021.md
 - id: T-5022

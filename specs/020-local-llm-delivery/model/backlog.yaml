@@ -894,10 +894,8 @@ tasks:
   # ---------------------------------------------------------------- 482
   - id: T-5021
     issue: 482
-    state: needs_red
     title: LM Studio runtime adapter
     edits: [src/loto/gpu_exclusive/adapters.py, src/loto/gpu_exclusive/models.py]
-    read: ["src/loto/harness/engines/lmstudio.py:140-175"]
     test: tests/gpu_exclusive/test_lmstudio_runtime.py
     goal: "`LmStudioRuntime` offers the `HttpRuntime` operations and unloads only allowed models."
     cases:
@@ -905,6 +903,70 @@ tasks:
       - A model that is not allowed is never unloaded.
       - Existing llama-swap settings work without `kind`.
       - Tokens never appear in errors or evidence; only loopback hosts are allowed by default.
+    state: ready
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/gpu_exclusive/adapters.py", "src/loto/gpu_exclusive/models.py::HttpRuntimeConfig", "src/loto/harness/engines/lmstudio.py:157-163"]
+    regression: ["tests/gpu_exclusive/test_supervisor.py", "tests/gpu_exclusive/test_nvidia_probe_safety.py", "tests/gpu_exclusive/test_shared_supervisor_lease.py"]
+    body: |
+      # Interface (do not change)
+
+      ```python
+      # models.py
+      class LmStudioConfig(BaseModel):
+          endpoint: str
+          allowed_models: list[str]
+          token_env: str | None = None
+          timeout_seconds: float = Field(default=10.0, gt=0)
+          poll_interval_seconds: float = Field(default=1.0, gt=0)
+          transition_timeout_seconds: float = Field(default=90.0, gt=0)
+
+      # adapters.py
+      class LmStudioRuntime:
+          def __init__(self, config: LmStudioConfig) -> None: ...
+          def identity_snapshot(self) -> RuntimeIdentitySnapshot: ...
+          def running(self) -> bool: ...
+          def start(self) -> None: ...
+          def stop(self) -> None: ...
+          def wait_running(self, expected: bool) -> None: ...
+      ```
+
+      # Change
+      1. `models.py`: add `LmStudioConfig` exactly as in the interface; defaults mirror `HttpRuntimeConfig`.
+      2. `adapters.py`: add `LmStudioRuntime`. All URLs derive from `endpoint`:
+         `GET /api/v1/models`, `POST /api/v1/models/unload`, `POST /api/v1/models/load`.
+         - `__init__` checks the endpoint host is loopback (`127.0.0.0/8`, `::1`, or `localhost`);
+           otherwise raise `AdapterError` whose message contains `loopback`. No network access in `__init__`.
+         - Token: if `token_env` names an existing environment variable, every request carries
+           `Authorization: Bearer <value>`. The token value must never appear in exception messages,
+           URLs, request bodies, or logs.
+         - Any non-2xx response raises `AdapterError` (message names method, path, HTTP status; never the token).
+         - `stop()`: `GET /api/v1/models` returns `{"models": [{"identifier": str, "state": str}, ...]}`.
+           For every entry with `state == "loaded"` whose `identifier` is in `allowed_models`,
+           `POST /api/v1/models/unload` with JSON body `{"instance_id": <identifier>}`
+           (same convention as `harness/engines/lmstudio.py` unload). Entries not in `allowed_models`,
+           or whose `state` is not `"loaded"`, are never unloaded.
+         - `identity_snapshot()` mirrors `HttpRuntime`: `running` is true when the GET returns 2xx with
+           at least one `"loaded"` entry; on `AdapterError` return `RuntimeIdentitySnapshot(running=False,
+           body="", body_sha256="")`. `running()` returns `identity_snapshot().running`.
+         - `start()` POSTs `/api/v1/models/load` (load body out of scope for this card).
+           `wait_running(expected)` polls `running()` every `poll_interval_seconds` until
+           `transition_timeout_seconds`, then raises `AdapterError`.
+         - `_request` sends no headers or bodies; extend it or add a private helper. Do not change
+           existing behaviour of anything else in the file.
+
+      # Rules
+      - Do not change `HttpRuntime`, `ExternalGate`, `NvidiaSmiProbe`, `AdapterError`,
+        `RuntimeIdentitySnapshot`, any existing config model, or `SupervisorConfig`.
+      - The rejection message for a non-loopback endpoint must contain the word `loopback`.
+      - No exception message, URL, or request body may contain the token value.
+
+      # Assumptions
+      - The issue's `kind: "http" | "lmstudio"` discriminator and supervisor wiring are out of scope for
+        this card: case 3 only protects existing llama-swap settings, which keep working because no
+        required field is added to `HttpRuntimeConfig`.
+      - The `GET /api/v1/models` shape `{"models": [...]}` with `identifier`/`state` keys follows the
+        issue's "check loaded instances" wording; only `"loaded"` entries are unload candidates.
+      - `start()`'s load body and the recorded-load-settings restore are not covered by any case here.
   - id: T-5022
     issue: 482
     state: needs_red
