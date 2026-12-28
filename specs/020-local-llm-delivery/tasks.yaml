@@ -410,7 +410,7 @@ tasks:
 - id: T-5233
   title: Obey robots.txt before every request
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on: []
   card: cards/T-5233.md
 - id: T-5234

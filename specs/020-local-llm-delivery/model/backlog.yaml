@@ -2314,7 +2314,7 @@ tasks:
         keeps a record of the last digest; the module keeps no index file.
   - id: T-5233
     issue: 503
-    state: ready
+    state: done
     title: Obey robots.txt before every request
     edits: [src/loto/data/fetcher.py]
     test: tests/test_fetch_robots_enforced.py

@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from loto.data.lotteries import LotterySpec
+from loto.data.robots import RobotsDecision, RobotsPolicy
 
 
 @dataclass
@@ -37,11 +38,13 @@ class PoliteHttpClient:
         timeout: float = 30.0,
         retries: int = 3,
         sleep_sec: float = 1.0,
+        robots: RobotsPolicy | None = None,
     ) -> None:
         self.user_agent = user_agent
         self.timeout = timeout
         self.retries = retries
         self.sleep_sec = sleep_sec
+        self.robots = robots
 
     def fetch_one(
         self,
@@ -67,10 +70,17 @@ class PoliteHttpClient:
                 headers["If-None-Match"] = prior["etag"]
             if prior.get("last_modified"):
                 headers["If-Modified-Since"] = prior["last_modified"]
+        decision: RobotsDecision | None = None
+        if self.robots is not None:
+            decision = self.robots.check(spec.url)
+            if not decision.allowed:
+                raise RuntimeError(f"robots.txt disallows url={spec.url}")
         last_error: Exception | None = None
         for attempt in range(1, self.retries + 1):
             try:
                 req = Request(spec.url, headers=headers)
+                if self.robots is not None:
+                    self.robots.wait(spec.url, decision)
                 with urlopen(req, timeout=self.timeout) as response:  # noqa: S310 - configured public CSV source
                     data = response.read()
                     status = int(getattr(response, "status", 200))
