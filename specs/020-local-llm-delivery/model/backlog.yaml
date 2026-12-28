@@ -746,7 +746,6 @@ tasks:
   # ---------------------------------------------------------------- 481
   - id: T-5011
     issue: 481
-    state: needs_red
     title: Pass every Chronos-3 inference argument explicitly
     edits: [scripts/run_chronos_3_provider.py]
     test: tests/scripts/test_chronos3_inference_settings.py
@@ -755,6 +754,43 @@ tasks:
       - The fake pipeline receives exactly the eight arguments listed in the issue.
       - "`cross_learning=False` and `snap_integers=False`."
       - The response `properties` contain the values that were really passed.
+    state: ready
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["scripts/run_chronos_3_provider.py"]
+    regression: ["tests/models/providers/test_chronos3_provider.py", "tests/scripts/test_run_chronos_3_provider.py"]
+    body: |
+      # Change
+      1. `scripts/run_chronos_3_provider.py`, in `run_provider`: extend the single
+         `pipeline.predict_quantiles(...)` call with eight explicit keyword arguments
+         (issue #481, task 1):
+         `batch_size=FIXED_BATCH_SIZE, context_length=FIXED_CONTEXT_LENGTH,
+         cross_learning=False, snap_integers=False, symmetric_averaging=True,
+         trend_differencing=False, context_upsampling=True, clip_nonnegative=True`.
+         Keep `inputs`, `prediction_length=FIXED_PREDICTION_LENGTH` and
+         `quantile_levels=QUANTILE_LEVELS` exactly as they are.
+      2. In the success response, `properties` must record the values that were
+         really passed: add the keys `cross_learning`, `snap_integers`,
+         `symmetric_averaging`, `trend_differencing`, `context_upsampling`,
+         `clip_nonnegative` next to the existing `batch_size` and `context_length`
+         entries, and make `properties["batch_size"]` equal `FIXED_BATCH_SIZE` and
+         `properties["context_length"]` equal `FIXED_CONTEXT_LENGTH` (the value
+         passed, not `len(history)`).
+
+      # Rules
+      - Change only `scripts/run_chronos_3_provider.py`. Do not touch any other
+        function, constant, error status or response key.
+      - `status` stays `OK` on success; this card adds no new error path.
+      - The eight arguments are the fixed constants above; do not derive them from
+        the request.
+
+      # Assumptions
+      - "Exactly the eight arguments" means the keyword arguments the fake pipeline
+        collects contain exactly those eight keys and no others;
+        `prediction_length` and `quantile_levels` stay named parameters.
+      - `properties["context_length"]` records the value passed to
+        `predict_quantiles` (`FIXED_CONTEXT_LENGTH`), replacing the previous
+        `len(history)`. The RED test uses exactly `FIXED_CONTEXT_LENGTH` history
+        rows, so both readings agree on the tested value.
   - id: T-5012
     issue: 481
     state: needs_red
