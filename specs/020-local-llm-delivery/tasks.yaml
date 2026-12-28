@@ -312,7 +312,7 @@ tasks:
 - id: T-5102
   title: One promotion rule
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5101
   card: cards/T-5102.md

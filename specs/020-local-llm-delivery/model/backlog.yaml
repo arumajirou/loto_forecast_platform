@@ -1665,7 +1665,7 @@ tasks:
       - Case 3 test fails today because the default baseline is `"position-median"`. The implementer will change it to `"position-modal"`.
   - id: T-5102
     issue: 490
-    state: ready
+    state: done
     title: One promotion rule
     depends_on: [T-5101]
     edits: [src/loto/evaluation/promotion.py]
