@@ -1,0 +1,45 @@
+spec: 011-integer-pmf
+tasks:
+  - id: T-1101
+    title: Failing tests, test plan and trace (RED)
+    owner: claude
+    status: EXECUTED
+    depends_on: []
+    paths: [tests/probabilistic/test_integer_pmf.py]
+    test_hash:
+      tests/probabilistic/test_integer_pmf.py: sha256:f3f1d3af53f069187173501530c870563bc5669463aa52a6839d7a943403a5e9
+    evidence: "RED 2026-12-28: the file fails at collection, ModuleNotFoundError loto.probabilistic.integer_pmf"
+  - id: T-1102
+    title: Conversion of quantiles and class probabilities to an integer PMF
+    owner: claude
+    status: EXECUTED
+    depends_on: [T-1101]
+    paths: [src/loto/probabilistic/integer_pmf.py]
+    evidence: "GREEN 2026-12-28: conversion tests pass on the first run, 0 repairs; committed together with T-1103; independent review not yet run"
+  - id: T-1103
+    title: Point forecast, legal decoding, support per position
+    owner: claude
+    status: EXECUTED
+    depends_on: [T-1102]
+    paths: [src/loto/probabilistic/integer_pmf.py]
+    evidence: "GREEN 2026-12-28: point and decoding tests pass on the first run, 0 repairs; independent review not yet run"
+  - id: T-1104
+    title: Simulation, negative controls, regression, lint and type checks
+    owner: claude
+    status: EXECUTED
+    depends_on: [T-1103]
+    paths: [.github/mypy-scope.txt]
+    evidence: "EXECUTED 2026-12-28: simulated gain over the rounded median mini +0.046, loto6 +0.036, loto7 +0.037, other games 0; tests/probabilistic, tests/harness, tests/sdd, decoder, Bingo5 and null-control tests exit 0; Ruff on changed files and scoped mypy exit 0; full repository suite not run; no real model or real data evaluated"
+  - id: T-1106
+    title: Fix the findings of the independent review of 483db2d
+    owner: claude
+    status: EXECUTED
+    depends_on: [T-1104]
+    paths: [src/loto/probabilistic/integer_pmf.py, tests/probabilistic/test_integer_pmf.py]
+    evidence: "2026-12-28: 2 tests added, existing tests unchanged. RED 2 failed (unsigned support), then GREEN; the edge test documents existing behaviour and passed before the fix"
+  - id: T-1105
+    title: Independent review and ledger entry
+    owner: claude-reviewer
+    status: VERIFIED
+    depends_on: [T-1106]
+    evidence: "2026-12-28: separate Claude session, VERIFIED for 2f1f47a (ledger 20261228T041151Z-T1105-46db6e); synthetic data only"
