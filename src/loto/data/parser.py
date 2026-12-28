@@ -159,12 +159,21 @@ def _candidate_numeric_columns(df: pd.DataFrame) -> list[str]:
     return candidates
 
 
-def normalize_raw_dataframe(df: pd.DataFrame, spec: LotterySpec, source_url: str) -> pd.DataFrame:
-    return _normalize_raw_dataframe(df, spec, source_url, result_tokens=df)
+def normalize_raw_dataframe(
+    df: pd.DataFrame, spec: LotterySpec, source_url: str, *, allow_derived_draw_no: bool = False
+) -> pd.DataFrame:
+    return _normalize_raw_dataframe(
+        df, spec, source_url, result_tokens=df, allow_derived_draw_no=allow_derived_draw_no
+    )
 
 
 def _normalize_raw_dataframe(
-    df: pd.DataFrame, spec: LotterySpec, source_url: str, *, result_tokens: pd.DataFrame
+    df: pd.DataFrame,
+    spec: LotterySpec,
+    source_url: str,
+    *,
+    result_tokens: pd.DataFrame,
+    allow_derived_draw_no: bool = False,
 ) -> pd.DataFrame:
     out = pd.DataFrame()
     out["game"] = spec.key
@@ -178,13 +187,27 @@ def _normalize_raw_dataframe(
 
     if draw_col:
         out["draw_no"] = df[draw_col].map(_to_int_or_none).astype("Int64")
-    else:
+    elif allow_derived_draw_no and date_col:
+        order = pd.to_datetime(df[date_col], errors="coerce").sort_values(kind="stable").index
+        df = df.loc[order].reset_index(drop=True)
+        result_tokens = result_tokens.loc[order].reset_index(drop=True)
         out["draw_no"] = pd.Series(range(1, len(df) + 1), dtype="Int64")
+        out["draw_no_source"] = "derived_from_date"
+    else:
+        raise ValueError(
+            "draw_no column is missing; pass allow_derived_draw_no=True "
+            "to derive draw_no from draw_date"
+        )
 
     if date_col:
         out["draw_date"] = pd.to_datetime(df[date_col], errors="coerce").dt.date.astype("string")
     else:
         out["draw_date"] = pd.Series([pd.NA] * len(df), dtype="string")
+
+    def _finish(frame: pd.DataFrame) -> pd.DataFrame:
+        if draw_col:
+            frame = frame.sort_values("draw_no", kind="stable").reset_index(drop=True)
+        return _add_calendar(frame)
 
     if spec.kind == "numbers":
         digit_col = _find_first_column(
@@ -204,7 +227,7 @@ def _normalize_raw_dataframe(
             candidates = _candidate_numeric_columns(df)[: spec.digits_count or 0]
             for i, col in enumerate(candidates, start=1):
                 out[f"d{i}"] = result_tokens[col].map(_single_digit).astype("Int64")
-        return _add_calendar(out)
+        return _finish(out)
 
     main_cols = _find_number_columns(
         df,
@@ -240,7 +263,7 @@ def _normalize_raw_dataframe(
             result_tokens[bonus_col].map(_result_int).astype("Int64") if bonus_col else pd.NA
         )
 
-    return _add_calendar(out)
+    return _finish(out)
 
 
 def _add_calendar(df: pd.DataFrame) -> pd.DataFrame:
@@ -254,7 +277,9 @@ def _add_calendar(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def parse_file(raw_path: str | Path, spec: LotterySpec) -> tuple[pd.DataFrame, dict[str, str]]:
+def parse_file(
+    raw_path: str | Path, spec: LotterySpec, *, allow_derived_draw_no: bool = False
+) -> tuple[pd.DataFrame, dict[str, str]]:
     path = Path(raw_path)
     try:
         content = path.read_bytes()
@@ -270,5 +295,7 @@ def parse_file(raw_path: str | Path, spec: LotterySpec) -> tuple[pd.DataFrame, d
         dtype=str,
         compression=_csv_compression(path),
     )
-    normalized = _normalize_raw_dataframe(raw, spec, spec.url, result_tokens=tokens)
+    normalized = _normalize_raw_dataframe(
+        raw, spec, spec.url, result_tokens=tokens, allow_derived_draw_no=allow_derived_draw_no
+    )
     return normalized, meta

@@ -38,6 +38,7 @@ __all__ = [
     "greedy_uniform_pool",
     "PoolSpec",
     "lattice_pool",
+    "full_cover_pool",
     "offset_lattice_pool",
     "multiplicity_augmented_pool",
     "random_legal_pool",
@@ -88,6 +89,32 @@ def _cell_centres(geometry: GameGeometry, tolerance: int, offset: int) -> list[i
     return centres
 
 
+def _fill_lattice(geometry: GameGeometry, pool: list[tuple[int, ...]], limit: int) -> None:
+    """Append distinct legal tickets until ``pool`` reaches ``limit`` tickets.
+
+    Candidates are enumerated in a deterministic order (combinations for select games,
+    slot-value products otherwise) and tickets already in the pool are skipped, so the
+    filler prefers outcomes the existing cell centres do not already carry.
+    """
+    seen: set[tuple[int, ...]] = set(pool)
+    candidates: Iterator[tuple[int, ...]]
+    if geometry.family == "select":
+        candidates = itertools.combinations(geometry.values, geometry.positions)
+    else:
+        candidates = itertools.product(
+            *[geometry.slot_values(i) for i in range(geometry.positions)]
+        )
+    for candidate in candidates:
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        pool.append(candidate)
+        if len(pool) >= limit:
+            break
+    else:
+        raise ValueError(f"legal ticket space smaller than limit={limit} for {geometry.key}")
+
+
 def lattice_pool(
     game: str, *, tolerance: int = 1, limit: int | None = None, offset: int = 0
 ) -> tuple[list[tuple[int, ...]], PoolSpec]:
@@ -116,12 +143,37 @@ def lattice_pool(
             pool.append(tuple(candidate))
             if limit is not None and len(pool) >= limit:
                 break
+    if limit is not None and len(pool) < limit:
+        _fill_lattice(geometry, pool, limit)
     spec = PoolSpec(
         game=geometry.key,
         construction="lattice",
         tolerance=tolerance,
         n_tickets=len(pool),
         parameters={"offset": offset, "n_cells": len(centres), "limit": limit},
+    )
+    return pool, spec
+
+
+COVER_DIGITS: tuple[int, ...] = (1, 4, 7, 9)
+
+
+def full_cover_pool(game: str) -> tuple[list[tuple[int, ...]], PoolSpec]:
+    """``1, 4, 7, 9`` digit tickets covering every Numbers3 / Numbers4 outcome.
+
+    At tolerance 1 the digits cover 1 -> 0-2, 4 -> 3-5, 7 -> 6-8, 9 -> 8-9, so the
+    product of the four digits covers every outcome of the 3- and 4-digit games.
+    """
+    geometry = geometry_for(game)
+    if geometry.key not in ("numbers3", "numbers4"):
+        raise ValueError(f"full cover only supports numbers3/numbers4, got {game!r}")
+    pool: list[tuple[int, ...]] = list(itertools.product(COVER_DIGITS, repeat=geometry.positions))
+    spec = PoolSpec(
+        game=geometry.key,
+        construction="full_cover",
+        tolerance=1,
+        n_tickets=len(pool),
+        seed=None,
     )
     return pool, spec
 

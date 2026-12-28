@@ -377,7 +377,11 @@ from loto.autogluon_campaign.holdout_prospective_lock import (  # noqa: E402, I0
     create_prediction_lock as create_prediction_lock,
     verify_prediction_lock as verify_prediction_lock,
 )
-from loto.autogluon_campaign.holdout_prospective_score import (  # noqa: E402
-    score_prediction_lock as score_prediction_lock,
-    verify_scoring_output as verify_scoring_output,
-)
+
+
+def __getattr__(name: str) -> Any:
+    if name in {"score_prediction_lock", "verify_scoring_output"}:
+        from loto.autogluon_campaign import holdout_prospective_score as score_module
+
+        return getattr(score_module, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -258,3 +258,143 @@ def fit_popularity_count_model(
         objective_value=float(result.fun),
         ridge_lambda=ridge_lambda,
     )
+
+
+def _nb_log_likelihood(counts: np.ndarray, mu: np.ndarray, alpha: float) -> np.ndarray:
+    size = 1.0 / alpha
+    return (
+        gammaln(counts + size)
+        - gammaln(size)
+        - gammaln(counts + 1)
+        + size * np.log(size / (size + mu))
+        + counts * np.log(mu / (size + mu))
+    )
+
+
+def _fit_count_model_on_features(
+    x: np.ndarray,
+    counts: np.ndarray,
+    sales: np.ndarray,
+    *,
+    family: CountFamily,
+    ridge_lambda: float = 1e-4,
+    max_iterations: int = 1000,
+) -> tuple[np.ndarray, float | None, np.ndarray, np.ndarray]:
+    """Fit a count model on a caller-provided feature matrix (same recipe as the public fit)."""
+    if len(x) <= x.shape[1] + 1:
+        raise ValueError(f"need more than {x.shape[1] + 1} observations")
+    mean = x.mean(axis=0)
+    scale = x.std(axis=0)
+    scale = np.where(scale <= 1e-12, 1.0, scale)
+    standardised = (x - mean) / scale
+    design = np.column_stack([np.ones(len(x)), standardised])
+    offset = np.log(sales)
+    initial = np.zeros(design.shape[1], dtype=float)
+    initial[0] = float(np.log((counts.mean() + 0.1) / sales.mean()))
+    if family == "poisson":
+        result = minimize(
+            _poisson_objective,
+            initial,
+            args=(design, counts, offset, ridge_lambda),
+            method="L-BFGS-B",
+            options={"maxiter": max_iterations},
+        )
+        return result.x, None, mean, scale
+    poisson_fit = minimize(
+        _poisson_objective,
+        initial,
+        args=(design, counts, offset, ridge_lambda),
+        method="L-BFGS-B",
+        options={"maxiter": max_iterations},
+    )
+    mu = np.exp(np.clip(design @ poisson_fit.x + offset, -30.0, 30.0))
+    empirical_alpha = max(
+        float(np.mean((counts - mu) ** 2 - mu) / max(np.mean(mu**2), 1e-12)),
+        1e-6,
+    )
+    nb_initial = np.concatenate([poisson_fit.x, [math.log(empirical_alpha)]])
+    result = minimize(
+        _nb_objective,
+        nb_initial,
+        args=(design, counts, offset, ridge_lambda),
+        method="L-BFGS-B",
+        bounds=[(None, None)] * design.shape[1] + [(math.log(1e-8), math.log(1e4))],
+        options={"maxiter": max_iterations},
+    )
+    return result.x[:-1], math.exp(float(result.x[-1])), mean, scale
+
+
+def _contains_seven(values: Sequence[int]) -> float:
+    return 1.0 if 7 in values else 0.0
+
+
+def out_of_time_recommendation(
+    combinations: Sequence[Sequence[int]],
+    winner_counts: Sequence[float],
+    geometry: GameGeometry,
+    *,
+    sales: Sequence[float],
+    holdout: int,
+) -> dict[str, object]:
+    """Compare NB count vs mean-only model on later draws; recommend only on a strict win."""
+    combos = [list(combo) for combo in combinations]
+    n = len(combos)
+    if not 0 < holdout < n:
+        raise ValueError(f"holdout must satisfy 0 < holdout < n, got {holdout} for n={n}")
+    split = n - holdout
+    counts = _counts(winner_counts, n)
+    sales_values = _positive_sales(sales, n)
+    used, unused = combos[:split], combos[split:]
+    used_counts, unused_counts = counts[:split], counts[split:]
+    used_sales, unused_sales = sales_values[:split], sales_values[split:]
+
+    model = fit_popularity_count_model(
+        used, used_counts, geometry, sales=used_sales, family="negative_binomial"
+    )
+    alpha = float(model.dispersion_alpha or 0.0)
+    count_mu = model.predict_mean(unused, geometry, sales=unused_sales)
+    count_log_loss = float(np.mean(-_nb_log_likelihood(unused_counts, count_mu, alpha)))
+
+    mean_design = np.ones((split, 1), dtype=float)
+    mean_offset = np.log(used_sales)
+    mean_initial = np.array([float(np.log((used_counts.mean() + 0.1) / used_sales.mean()))])
+    mean_fit = minimize(
+        _poisson_objective,
+        mean_initial,
+        args=(mean_design, used_counts, mean_offset, 1e-4),
+        method="L-BFGS-B",
+        options={"maxiter": 1000},
+    )
+    mean_eta = np.clip(float(mean_fit.x[0]) + np.log(unused_sales), -30.0, 30.0)
+    mean_mu = np.exp(mean_eta)
+    mean_log_loss = float(np.mean(mean_mu - unused_counts * mean_eta + gammaln(unused_counts + 1)))
+
+    beats_mean_model = bool(count_log_loss < mean_log_loss)
+    recommended_combinations: list[list[int]] = (
+        [combo for combo, c_mu, m_mu in zip(unused, count_mu, mean_mu, strict=True) if c_mu < m_mu]
+        if beats_mean_model
+        else []
+    )
+
+    used_with = np.column_stack([_matrix(used, geometry), [_contains_seven(c) for c in used]])
+    unused_with = np.column_stack([_matrix(unused, geometry), [_contains_seven(c) for c in unused]])
+    beta, feature_alpha, feature_mean, feature_scale = _fit_count_model_on_features(
+        used_with, used_counts, used_sales, family="negative_binomial"
+    )
+    if feature_alpha is None:
+        raise RuntimeError("contains-seven fit must produce a negative-binomial dispersion")
+    feature_design = np.column_stack(
+        [np.ones(len(unused)), (unused_with - feature_mean) / feature_scale]
+    )
+    feature_eta = np.clip(feature_design @ beta + np.log(unused_sales), -30.0, 30.0)
+    feature_mu = np.exp(feature_eta)
+    seven_log_loss = float(np.mean(-_nb_log_likelihood(unused_counts, feature_mu, feature_alpha)))
+    contains_seven_feature = bool(seven_log_loss < count_log_loss)
+
+    return {
+        "count_log_loss": count_log_loss,
+        "mean_log_loss": mean_log_loss,
+        "beats_mean_model": beats_mean_model,
+        "recommended_combinations": recommended_combinations,
+        "contains_seven_feature": contains_seven_feature,
+    }

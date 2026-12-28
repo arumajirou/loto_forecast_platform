@@ -8,6 +8,7 @@ changes how a forecast is read. It adds no information about the next draw.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Literal
 
 import numpy as np
 
@@ -63,29 +64,101 @@ def _cdf(x: np.ndarray, knots: np.ndarray, probabilities: np.ndarray) -> np.ndar
     return probabilities[left] + rise * np.clip(share, 0.0, 1.0)
 
 
+def _edge_crossing(row: np.ndarray, levels: np.ndarray, target: float) -> float:
+    """Level at which the piecewise-linear curve through (level, quantile) hits ``target``.
+
+    Beyond the outermost quantiles the curve is extended with the slope of the end
+    segment; a flat end that never reaches ``target`` gives ``-inf``/``+inf``.
+    """
+    index = int(np.searchsorted(row, target, side="left"))
+    if index == 0:
+        if row[0] == target:
+            return float(levels[0])
+        slope = (row[1] - row[0]) / (levels[1] - levels[0]) if row.size > 1 else 0.0
+        if slope <= 0.0:
+            return float(-np.inf)
+        return float(levels[0] + (target - row[0]) / slope)
+    if index == row.size:
+        if row[-1] == target:
+            return float(levels[-1])
+        slope = (row[-1] - row[-2]) / (levels[-1] - levels[-2]) if row.size > 1 else 0.0
+        if slope <= 0.0:
+            return float(np.inf)
+        return float(levels[-1] + (target - row[-1]) / slope)
+    if row[index] == target:
+        return float(levels[index])
+    width = row[index] - row[index - 1]
+    share = (target - row[index - 1]) / width
+    return float(levels[index - 1] + share * (levels[index] - levels[index - 1]))
+
+
+def outside_mass(quantiles: np.ndarray, levels: Sequence[float], support: np.ndarray) -> np.ndarray:
+    """Quantile-CDF mass strictly outside the support, shape ``(P, 2)``, float64.
+
+    Column 0 is the mass below ``support[0] - 0.5``, column 1 the mass above
+    ``support[-1] + 0.5``. The curve is piecewise linear through the (level, quantile)
+    points, extended beyond the outermost quantiles with the slope of the end segment;
+    each crossing level is clipped to ``[0, 1]`` before the masses are formed.
+    """
+    values, probabilities = _checked_quantiles(quantiles, levels)
+    numbers = _checked_support(support)
+    low, high = numbers[0] - 0.5, numbers[-1] + 0.5
+    report = np.empty((values.shape[0], 2), dtype=np.float64)
+    for index, row in enumerate(values):
+        below = np.clip(_edge_crossing(row, probabilities, low), 0.0, 1.0)
+        above = np.clip(_edge_crossing(row, probabilities, high), 0.0, 1.0)
+        report[index, 0] = below
+        report[index, 1] = 1.0 - above
+    return report
+
+
 def quantiles_to_pmf(
-    quantiles: np.ndarray, levels: Sequence[float], support: np.ndarray
+    quantiles: np.ndarray,
+    levels: Sequence[float],
+    support: np.ndarray,
+    *,
+    edge_policy: Literal["clip", "renormalise"] = "clip",
 ) -> np.ndarray:
     """Quantiles (P, Q) to a PMF (P, K) with ``pmf[k] = F(k + 0.5) - F(k - 0.5)``.
 
     F is linear between the quantiles and reaches 0 and 1 at the edges of the support. Quantiles
     outside the support are clipped to its edge; a row that lies completely outside is an error.
     Decreasing quantiles are an error too: repair them explicitly before calling.
+
+    ``edge_policy="renormalise"`` keeps the whole-row-outside rejection (as a zero inside mass)
+    and otherwise divides by the CDF mass inside ``[support[0] - 0.5, support[-1] + 0.5]``; an
+    unknown policy raises ``InvalidProbability``.
     """
+    if edge_policy not in ("clip", "renormalise"):
+        raise InvalidProbability(f"unknown edge_policy {edge_policy!r}")
     numbers = _checked_support(support)
     values, probabilities = _checked_quantiles(quantiles, levels)
     low, high = numbers[0] - 0.5, numbers[-1] + 0.5
-    outside = ((values < low) | (values > high)).all(axis=1)
-    if outside.any():
-        position = int(np.flatnonzero(outside)[0]) + 1
-        raise InvalidProbability(
-            f"position {position}: every quantile is outside [{numbers[0]}, {numbers[-1]}]"
-        )
     grid = np.concatenate([[0.0], probabilities, [1.0]])
     rows = []
-    for row in np.clip(values, low, high):
-        inner = _cdf(numbers[:-1] + 0.5, np.concatenate([[low], row, [high]]), grid)
-        rows.append(np.diff(np.concatenate([[0.0], inner, [1.0]])))
+    if edge_policy == "clip":
+        outside = ((values < low) | (values > high)).all(axis=1)
+        if outside.any():
+            position = int(np.flatnonzero(outside)[0]) + 1
+            raise InvalidProbability(
+                f"position {position}: every quantile is outside [{numbers[0]}, {numbers[-1]}]"
+            )
+        for row in np.clip(values, low, high):
+            inner = _cdf(numbers[:-1] + 0.5, np.concatenate([[low], row, [high]]), grid)
+            rows.append(np.diff(np.concatenate([[0.0], inner, [1.0]])))
+        return validate_mass(np.maximum(rows, 0.0), classes=numbers.size)
+    for index, row in enumerate(values):
+        below = np.clip(_edge_crossing(row, probabilities, low), 0.0, 1.0)
+        above = 1.0 - np.clip(_edge_crossing(row, probabilities, high), 0.0, 1.0)
+        inside = 1.0 - below - above
+        if inside <= 0.0:
+            position = index + 1
+            raise InvalidProbability(
+                f"position {position}: no quantile-CDF mass inside [{low}, {high}]"
+            )
+        clipped = np.clip(row, low, high)
+        inner = _cdf(numbers[:-1] + 0.5, np.concatenate([[low], clipped, [high]]), grid)
+        rows.append(np.diff(np.concatenate([[0.0], inner, [1.0]])) / inside)
     return validate_mass(np.maximum(rows, 0.0), classes=numbers.size)
 
 

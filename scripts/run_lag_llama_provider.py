@@ -54,11 +54,21 @@ def run_provider(request: dict[str, Any]) -> dict[str, Any]:
     from gluonts.dataset.common import ListDataset
     from lag_llama.gluon.estimator import LagLlamaEstimator
 
+    from loto.models.weight_manifest import verify_weights
+
     snapshot = Path(request["snapshot_path"]).resolve()
     revision = str(request.get("revision") or REVISION)
 
     if snapshot.name != revision:
         raise RuntimeError(f"snapshot revision mismatch: {snapshot.name} != {revision}")
+
+    verify_weights(snapshot, request.get("manifest", {}))
+
+    if not any(path.suffix == ".safetensors" for path in snapshot.iterdir()):
+        return {
+            "status": "BLOCKED",
+            "message": "lag-llama weights must be converted to safetensors before loading",
+        }
 
     checkpoint_path = snapshot / "lag-llama.ckpt"
 
@@ -81,7 +91,6 @@ def run_provider(request: dict[str, Any]) -> dict[str, Any]:
     checkpoint = torch.load(
         checkpoint_path,
         map_location="cpu",
-        weights_only=False,
     )
 
     hyper_parameters = checkpoint["hyper_parameters"]
@@ -117,28 +126,18 @@ def run_provider(request: dict[str, Any]) -> dict[str, Any]:
     )
 
     transformation = estimator.create_transformation()
-    original_torch_load = torch.load
 
-    def trusted_checkpoint_load(*args, **kwargs):
-        kwargs["weights_only"] = False
-        return original_torch_load(*args, **kwargs)
+    module = estimator.create_lightning_module(use_kv_cache=False)
 
-    try:
-        torch.load = trusted_checkpoint_load
+    state_dict = checkpoint.get("state_dict")
 
-        module = estimator.create_lightning_module(use_kv_cache=False)
+    if not isinstance(state_dict, dict):
+        raise RuntimeError("checkpoint state_dict is missing")
 
-        state_dict = checkpoint.get("state_dict")
-
-        if not isinstance(state_dict, dict):
-            raise RuntimeError("checkpoint state_dict is missing")
-
-        load_result = module.load_state_dict(
-            state_dict,
-            strict=True,
-        )
-    finally:
-        torch.load = original_torch_load
+    load_result = module.load_state_dict(
+        state_dict,
+        strict=True,
+    )
 
     module = module.to(device).eval()
     parameter = next(module.parameters())
