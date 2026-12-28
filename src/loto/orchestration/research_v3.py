@@ -36,8 +36,10 @@ from loto.evaluation.conformal import conformal_coverage, split_conformal
 from loto.evaluation.hit_pm1 import to_integer_forecast
 from loto.evaluation.leaderboard import ModelResult, build_leaderboard, composite_score
 from loto.evaluation.metrics_general import evaluate_all, positional_metrics
+from loto.evaluation.null_controls import time_shuffled, uniform_random
 from loto.evaluation.protocol import ProtocolSpec
 from loto.evaluation.sentinel import (
+    SentinelVerdict,
     audit_feature_causality,
     permutation_sentinel,
     run_sentinel_suite,
@@ -246,6 +248,69 @@ def _legalise(prediction: np.ndarray, geometry: GameGeometry) -> np.ndarray:
     return fixed
 
 
+def _control_history(section: pd.DataFrame) -> pd.DataFrame:
+    """Add the index columns ``time_shuffled``/``uniform_random`` require to a slice.
+
+    The research frame carries slot columns only; the null-series machinery insists on a
+    strictly increasing ``draw_no`` and a non-null ``draw_date``. Synthesise them so the
+    control generators run on any leaderboard test section.
+    """
+    out = section.reset_index(drop=True).copy()
+    n = len(out)
+    if "draw_no" not in out.columns:
+        out["draw_no"] = np.arange(1, n + 1)
+    if "draw_date" not in out.columns:
+        out["draw_date"] = pd.date_range("2000-01-01", periods=n, freq="D")
+    return out
+
+
+def _audit_predictor(
+    model_id: str,
+    predictor: PositionPredictor,
+    development: pd.DataFrame,
+    geometry: GameGeometry,
+    folds: Sequence[Any],
+    real_losses: Sequence[float],
+    game: str,
+    seed: int,
+) -> SentinelVerdict:
+    """Null-control audit of one leaderboard model (T-5094).
+
+    Swap each fold's test section (time-shuffled and uniform-random), regenerate the series,
+    re-call the same predictor on the unchanged train, and score on the swapped series. A
+    model that copies the real answers scores far better on the real history than on any
+    swapped history, which trips the control.
+    """
+    control_errors: list[float] = []
+    for fold in folds:
+        train = development.iloc[fold.train_start : fold.train_end]
+        test = development.iloc[fold.test_start : fold.test_end]
+        n_test = int(len(test))
+        if n_test == 0:
+            continue
+        raw = predictor(train, geometry, n_test)
+        pred = _legalise(np.asarray(raw, dtype=float).reshape(n_test, -1), geometry)
+        control_frame = _control_history(test)
+        swaps = (time_shuffled(control_frame, seed), uniform_random(control_frame, game, seed))
+        for swapped in swaps:
+            swapped_actual = _slot_matrix(swapped, geometry)
+            control_errors.extend(np.abs(swapped_actual - pred).mean(axis=1).tolist())
+    real_mean = float(np.mean(real_losses)) if len(real_losses) else float("nan")
+    ctrl_mean = float(np.mean(control_errors)) if control_errors else float("nan")
+    tripped = bool(
+        np.isfinite(real_mean) and np.isfinite(ctrl_mean) and real_mean < 0.5 * ctrl_mean
+    )
+    return SentinelVerdict(
+        control=f"model_audit:{model_id}",
+        observed=real_mean,
+        baseline=ctrl_mean,
+        tolerance=0.0,
+        n_repeats=len(control_errors),
+        tripped=tripped,
+        detail="real per-draw error below half the swapped-history control error",
+    )
+
+
 def run_research(
     frame: pd.DataFrame,
     config: ResearchConfig,
@@ -398,6 +463,8 @@ def run_research(
         n_boot=config.n_boot,
     )
     stage["leaderboard"] = "SUCCEEDED"
+    board_payload = board.to_dict()
+    board_ids = [str(row["model_id"]) for row in board_payload["rows"]]
 
     # ---- stage 6: leakage sentinel ---------------------------------------------------
     if config.run_sentinel:
@@ -445,6 +512,38 @@ def run_research(
         sentinel = run_sentinel_suite(causality_verdicts)
         sentinel["note"] = "permutation control disabled by configuration"
         stage["sentinel"] = "SKIPPED: disabled"
+
+    # ---- stage 6b: per-model leakage audit (every leaderboard model) ------------------
+    model_audit: list[dict[str, str]] = []
+    if config.run_sentinel:
+        audit_seed = config.seeds[0] if config.seeds else 0
+        for model_id in board_ids:
+            predictor = active.get(model_id)
+            if predictor is None:
+                model_audit.append({"model_id": model_id, "verdict": "NOT_CHECKED"})
+                continue
+            try:
+                audit = _audit_predictor(
+                    model_id,
+                    predictor,
+                    development,
+                    geometry,
+                    folds,
+                    per_model_losses[model_id],
+                    config.game,
+                    audit_seed,
+                )
+                verdict = "SENTINEL_TRIPPED" if audit.tripped else "SENTINEL_CLEAN"
+            except (KeyError, ValueError) as exc:
+                warnings.append(f"model audit {model_id} skipped: {exc}")
+                verdict = "NOT_CHECKED"
+            model_audit.append({"model_id": model_id, "verdict": verdict})
+    else:
+        for model_id in board_ids:
+            model_audit.append({"model_id": model_id, "verdict": "NOT_CHECKED"})
+    sentinel["model_audit"] = model_audit
+    if any(entry["verdict"] != "SENTINEL_CLEAN" for entry in model_audit):
+        sentinel["promotion_allowed"] = False
 
     # ---- stage 7: conformal intervals on the reference model -------------------------
     reference = board.champion.model_id if board.champion else config.baseline_model_id
@@ -530,7 +629,7 @@ def run_research(
         holdout_rows=holdout_rows,
         holdout_evaluated=False,
         holdout_sealed=holdout_rows > 0,
-        leaderboard=board.to_dict(),
+        leaderboard=board_payload,
         sentinel=sentinel,
         conformal=conformal,
         pace=pace,

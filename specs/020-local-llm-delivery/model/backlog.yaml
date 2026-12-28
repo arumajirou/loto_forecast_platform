@@ -550,7 +550,7 @@ tasks:
       - An answer-copying model gives `promotion_allowed` False.
       - Each verdict carries the model id.
       - A model without a verdict is `NOT_CHECKED` and blocks promotion.
-    state: ready
+    state: done
     red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
     read: ["src/loto/orchestration/research_v3.py:1-60", "src/loto/orchestration/research_v3.py::run_research", "src/loto/evaluation/sentinel.py::run_sentinel_suite", "src/loto/evaluation/sentinel.py::SentinelVerdict", "src/loto/evaluation/null_controls.py::run_controls"]
     regression: ["tests/test_research_v3.py"]

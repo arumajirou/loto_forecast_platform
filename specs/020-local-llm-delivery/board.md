@@ -5,7 +5,7 @@
 | 順番 | Issue | 優先度 | 内容 | 依存 | 着手可 | テスト待ち | 判断待ち | 完了 |
 |---:|---|---|---|---|---:|---:|---:|---:|
 | 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 1 | 0 | 0 | 8 |
-| 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 1 | 0 | 0 | 3 |
+| 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 0 | 0 | 0 | 4 |
 | 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 0 | 2 | 0 | 1 |
 | 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 4 | 1 | 0 |
 | 2 | #482 | P0 | 予測前のローカルLLMの退避と復帰 | なし | 0 | 4 | 0 | 0 |
@@ -47,7 +47,7 @@
 - [x] [T-5091](cards/T-5091.md) `done` Do not treat missing values as zero in the causality audit
 - [x] [T-5092](cards/T-5092.md) `done` Score the permutation and time-shift controls on held-out rows (after T-5091)
 - [x] [T-5093](cards/T-5093.md) `done` History-replacement checks for one forecaster (after T-5092)
-- [ ] [T-5094](cards/T-5094.md) `ready` Audit every ranked model in run_research (after T-5093)
+- [x] [T-5094](cards/T-5094.md) `done` Audit every ranked model in run_research (after T-5093)
 
 ## #505 0.90 の固定の合格線を理論上限との差に置換
 

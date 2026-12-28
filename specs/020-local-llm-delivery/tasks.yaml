@@ -121,7 +121,7 @@ tasks:
 - id: T-5094
   title: Audit every ranked model in run_research
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on:
   - T-5093
   card: cards/T-5094.md
