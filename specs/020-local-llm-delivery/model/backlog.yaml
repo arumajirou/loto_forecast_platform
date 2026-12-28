@@ -1779,7 +1779,7 @@ tasks:
         `PaceConfig`'s default `min_draws = 20`.
   - id: T-5104
     issue: 490
-    state: ready
+    state: done
     title: Finite-sample p-values and degenerate differences
     edits: [src/loto/evaluation/multiplicity.py, src/loto/analysis/trends.py]
     test: tests/test_finite_sample_pvalues.py

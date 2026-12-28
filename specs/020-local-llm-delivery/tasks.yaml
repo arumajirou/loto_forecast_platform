@@ -328,7 +328,7 @@ tasks:
 - id: T-5104
   title: Finite-sample p-values and degenerate differences
   owner: local-llm
-  status: EXECUTION_PENDING
+  status: EXECUTED
   depends_on: []
   card: cards/T-5104.md
 - id: T-5031

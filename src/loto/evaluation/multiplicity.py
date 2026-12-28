@@ -51,6 +51,7 @@ class Correction:
     raw_p: tuple[float, ...]
     adjusted_p: tuple[float, ...]
     rejected: tuple[bool, ...]
+    status: tuple[str, ...]
 
     @property
     def n_rejected(self) -> int:
@@ -65,6 +66,7 @@ class Correction:
             "raw_p": list(self.raw_p),
             "adjusted_p": list(self.adjusted_p),
             "rejected": list(self.rejected),
+            "status": list(self.status),
         }
 
 
@@ -89,7 +91,7 @@ def holm(p_values, alpha: float = 0.05) -> Correction:
     p = _validate(p_values, alpha)
     m = p.size
     if m == 0:
-        return Correction("holm", alpha, 0, (), (), ())
+        return Correction("holm", alpha, 0, (), (), (), ())
     order = np.argsort(p, kind="stable")
     adjusted = np.empty(m, dtype=float)
     running = 0.0
@@ -103,6 +105,7 @@ def holm(p_values, alpha: float = 0.05) -> Correction:
         tuple(p.tolist()),
         tuple(adjusted.tolist()),
         tuple((adjusted <= alpha).tolist()),
+        ("OK",) * m,
     )
 
 
@@ -111,7 +114,7 @@ def benjamini_hochberg(p_values, alpha: float = 0.05) -> Correction:
     p = _validate(p_values, alpha)
     m = p.size
     if m == 0:
-        return Correction("benjamini_hochberg", alpha, 0, (), (), ())
+        return Correction("benjamini_hochberg", alpha, 0, (), (), (), ())
     order = np.argsort(p, kind="stable")
     adjusted = np.empty(m, dtype=float)
     running = 1.0
@@ -127,6 +130,7 @@ def benjamini_hochberg(p_values, alpha: float = 0.05) -> Correction:
         tuple(p.tolist()),
         tuple(adjusted.tolist()),
         tuple((adjusted <= alpha).tolist()),
+        ("OK",) * m,
     )
 
 
@@ -155,15 +159,22 @@ def romano_wolf(
         raise ValueError("alpha must lie in (0, 1)")
     m, n = cand.shape
     if m == 0:
-        return Correction("romano_wolf", alpha, 0, (), (), ())
+        return Correction("romano_wolf", alpha, 0, (), (), (), ())
     if n < 2:
         raise ValueError("need at least 2 draws to bootstrap")
 
     diff = base[None, :] - cand  # positive => candidate better
     theta = diff.mean(axis=1)
     sd = diff.std(axis=1, ddof=1)
-    sd = np.where(sd <= 0, 1e-12, sd)
-    stat = theta / (sd / np.sqrt(n))
+
+    # Identify degenerate candidates (zero variance of the difference)
+    degenerate_mask = sd < 1e-12
+    non_deg = np.flatnonzero(~degenerate_mask)
+
+    # Compute statistic only for non-degenerate candidates
+    stat = np.full(m, np.nan)
+    if non_deg.size:
+        stat[non_deg] = theta[non_deg] / (sd[non_deg] / np.sqrt(n))
 
     rng = np.random.default_rng(seed)
     centered = diff - theta[:, None]
@@ -175,25 +186,41 @@ def romano_wolf(
         bsd = np.where(bsd <= 0, 1e-12, bsd)
         boot[b] = sample.mean(axis=1) / (bsd / np.sqrt(n))
 
-    adjusted = np.ones(m, dtype=float)
-    remaining = list(np.argsort(-stat, kind="stable"))
+    # Initialize results
+    raw_list: list[float] = [1.0] * m
+    adjusted_list: list[float] = [1.0] * m
+    status_list: list[str] = ["DEGENERATE" if degenerate_mask[j] else "OK" for j in range(m)]
+
+    # Step-down ordering on non-degenerate candidates only
+    remaining = sorted(non_deg.tolist(), key=lambda j: -stat[j])
     running = 0.0
     while remaining:
         idx = remaining[0]
         max_null = boot[:, remaining].max(axis=1)
-        p_step = float((max_null >= stat[idx]).mean())
+        count = int((max_null >= stat[idx]).sum())
+        p_step = (count + 1) / (n_boot + 1)
         running = max(running, min(1.0, p_step))
-        adjusted[idx] = running
+        adjusted_list[idx] = running
         remaining.pop(0)
 
-    raw = np.array([float((boot[:, j] >= stat[j]).mean()) for j in range(m)])
+    # Raw p-values for non-degenerate candidates
+    for j in non_deg.tolist():
+        count = int((boot[:, j] >= stat[j]).sum())
+        raw_list[j] = (count + 1) / (n_boot + 1)
+
+    # Rejected: only non-degenerate candidates can be rejected
+    rejected_list: list[bool] = [False] * m
+    for j in non_deg.tolist():
+        rejected_list[j] = adjusted_list[j] <= alpha
+
     return Correction(
         "romano_wolf",
         alpha,
         m,
-        tuple(raw.tolist()),
-        tuple(adjusted.tolist()),
-        tuple((adjusted <= alpha).tolist()),
+        tuple(raw_list),
+        tuple(adjusted_list),
+        tuple(rejected_list),
+        tuple(status_list),
     )
 
 
@@ -225,11 +252,12 @@ def paired_bootstrap_p(
     boot = d[idx].mean(axis=1)
     null = boot - theta
     if alternative == "less":
-        p = float((null <= theta).mean())
+        count = int((null <= theta).sum())
     elif alternative == "greater":
-        p = float((null >= theta).mean())
+        count = int((null >= theta).sum())
     else:
-        p = float((np.abs(null) >= abs(theta)).mean())
+        count = int((np.abs(null) >= abs(theta)).sum())
+    p = (count + 1) / (n_boot + 1)
     lo, hi = np.quantile(boot, [0.025, 0.975])
     return {
         "delta": theta,
@@ -252,11 +280,13 @@ def correct(p_values, *, method: str = "holm", alpha: float = 0.05) -> Correctio
     if method == "romano_wolf":
         raise ValueError("romano_wolf requires loss matrices; call romano_wolf() directly")
     p = _validate(p_values, alpha)
+    m = p.size
     return Correction(
         "none",
         alpha,
-        p.size,
+        m,
         tuple(p.tolist()),
         tuple(p.tolist()),
         tuple((p <= alpha).tolist()),
+        ("OK",) * m,
     )
