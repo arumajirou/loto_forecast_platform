@@ -2314,14 +2314,41 @@ tasks:
         keeps a record of the last digest; the module keeps no index file.
   - id: T-5233
     issue: 503
-    state: needs_red
+    state: ready
     title: Obey robots.txt before every request
     edits: [src/loto/data/fetcher.py]
-    read: ["src/loto/data/robots.py:44-134"]
     test: tests/test_fetch_robots_enforced.py
     goal: "`PoliteHttpClient` calls the robots check and the wait before it sends."
     cases:
       - A forbidden path receives no data request.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/data/fetcher.py", "src/loto/data/robots.py"]
+    regression: ["tests/test_fetch_revalidation.py"]
+    body: |
+      # Change
+      1. `PoliteHttpClient.__init__` (src/loto/data/fetcher.py): add keyword-only parameter
+         `robots: RobotsPolicy | None = None`, stored as `self.robots`. Import `RobotsPolicy`
+         from `loto.data.robots`.
+      2. `PoliteHttpClient.fetch_one`: when `self.robots` is not None, call
+         `decision = self.robots.check(spec.url)` once before the attempt loop. If
+         `decision.allowed` is False, raise `RuntimeError(f"robots.txt disallows url={spec.url}")`
+         and make no request at all. Before each `urlopen` inside the loop, call
+         `self.robots.wait(spec.url, decision)`. When `self.robots` is None, behavior is unchanged.
+
+      # Rules
+      - Do not change `FetchResult`, its fields, the `fetch_one` signature, revalidation headers,
+        retry or offline behavior, or any other function.
+      - The disallowed-path failure must raise `RuntimeError` whose message contains `robots.txt`;
+        no partial file may be written for that fetch.
+      - Do not edit `src/loto/data/robots.py`.
+
+      # Assumptions
+      - `robots` defaults to `None`: callers that pass no policy keep today's behavior, so
+        `tests/test_fetch_revalidation.py` still passes; enforcement applies when a policy is given.
+      - The issue fixes only that `check` and `wait` are called before sending; it does not say
+        whether `wait` also runs on a disallowed URL, so the draft requires it only before sends.
+      - Smallest reading of "fails without communicating": `RuntimeError`, matching the existing
+        failure style of `fetch_one`.
   - id: T-5234
     issue: 503
     state: needs_owner
