@@ -3,3 +3,5 @@
 .github/check_pip_audit_baseline.py
 scripts/sdd/check_spec_trace.py
 scripts/sdd/ledger.py
+src/loto/evaluation/null_controls.py
+src/loto/evaluation/null_series.py

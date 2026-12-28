@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 
 import numpy as np
 import pandas as pd
@@ -55,7 +56,7 @@ def _one_run(run: int) -> tuple[bool, bool]:
 
 
 def test_simulated_error_rates() -> None:
-    with ProcessPoolExecutor(max_workers=4) as pool:
+    with ProcessPoolExecutor(max_workers=4, mp_context=get_context("spawn")) as pool:
         results = list(pool.map(_one_run, range(RUNS)))
     assert len(results) == RUNS
     tripped = sum(flag for flag, _ in results) / RUNS
