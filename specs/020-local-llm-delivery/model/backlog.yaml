@@ -36,6 +36,451 @@ issues:
   - {number: 485, priority: P1, wave: 5, context: ticket-search, depends_on: [480, 484, 489, 490], title: "LLM 自動探索"}
 
 tasks:
+  # ---------------------------------------------------------------- follow-up cards
+  # Found by the independent review of qwen4/batch-4 (d2948757). They stand first because
+  # `next` offers cards in file order: first what breaks a forecast or an old test, then
+  # wrong judgements, then gaps. Each target was checked against the old tests.
+  - id: T-5016
+    issue: 481
+    state: needs_red
+    title: Start the provider runners without loto installed, and repair the old Chronos-3 tests
+    depends_on: [T-5014, T-5242]
+    edits: [scripts/run_chronos_3_provider.py, scripts/run_granite_ttm_provider.py, scripts/run_tirex_provider.py]
+    read: ["scripts/run_chronos_3_provider.py:1-40", "src/loto/models/providers/chronos3.py", "tests/scripts/test_chronos3_six_games.py"]
+    test: tests/scripts/test_provider_runner_isolated_import.py
+    updates_tests: [tests/scripts/test_chronos3_inference_settings.py]
+    regression: [tests/scripts/test_run_chronos_3_provider.py, tests/scripts/test_chronos3_six_games.py, tests/scripts/test_chronos3_weight_hash.py, tests/provider_sandbox/test_runner_weight_check.py]
+    goal: Each runner finds the repository's `src` folder by itself, because the isolated environments do not install `loto`.
+    cases:
+      - "A subprocess that cannot import an installed `loto` (`sys.executable -S -E`, no PYTHONPATH, started in a temporary folder) imports `scripts/run_chronos_3_provider.py` by path and exits 0 (today ModuleNotFoundError: No module named 'loto')."
+      - "In the same kind of subprocess, after importing each of the other two runner files, `import loto.models.weight_manifest` works (today ModuleNotFoundError)."
+    notes: >-
+      Before any `loto` import, put `Path(__file__).resolve().parents[1] / "src"` first on `sys.path`. The granite and
+      tirex runners import numpy or pandas at the top, which `-S` hides; the test may put stub modules in `sys.modules`.
+      `tests/scripts/test_chronos3_inference_settings.py` fails since T-5014 filled the two hashes; only its `snapshot`
+      or `runner` fixture may change, so that both `EXPECTED_*_SHA256` constants are patched to the hashes of the fake
+      files, exactly as `test_chronos3_six_games.py` does.
+      `scripts/run_lag_llama_provider.py` has the same import but stays blocked until its
+      weights are converted; leave it out here.
+  - id: T-5244
+    issue: 504
+    state: needs_red
+    title: Let a correct snapshot pass the weight check
+    depends_on: [T-5241, T-5242]
+    edits: [src/loto/models/weight_manifest.py]
+    read: ["src/loto/models/weight_manifest.py", "scripts/run_tirex_provider.py", "scripts/run_granite_ttm_provider.py"]
+    test: tests/provider_sandbox/test_weight_manifest_real_layout.py
+    regression: [tests/provider_sandbox/test_weight_manifest.py, tests/provider_sandbox/test_runner_weight_check.py]
+    goal: Configuration files are allowed beside safetensors, sub-folders are checked, and the revision is compared with the wanted one.
+    cases:
+      - "`config.json` plus `model.safetensors`, both listed with the right hashes, calls the loader once (today ValueError `safetensors required`). The same for `model-config.yaml`."
+      - "`model.safetensors` plus a listed `model.bin`, `model.ckpt`, `model.pt`, `model.pth` or `model.pkl` still raises ValueError `safetensors`."
+      - "A file `sub/extra.py` that is not listed raises ValueError `unknown file` (today it passes). A listed `sub/part.safetensors` is checked by its hash."
+      - "With `expected_revision` and `expected_model_id` given, another well-formed 40-character revision or another model id raises ValueError before the loader runs (today no such argument)."
+    notes: >-
+      Name files by their POSIX path relative to the snapshot. Hugging Face snapshots contain symbolic links
+      to files; follow them. The rule "only safetensors" is about weight files, not about configuration.
+  - id: T-5245
+    issue: 504
+    state: needs_red
+    title: Give the runners a stored weight ledger
+    depends_on: [T-5244]
+    creates: [src/loto/models/weight_ledger.py]
+    edits: [src/loto/models/providers/granite_ttm.py, src/loto/models/providers/tirex.py]
+    read: ["src/loto/models/weight_manifest.py", "src/loto/models/providers/granite_ttm.py", "src/loto/models/providers/tirex.py"]
+    test: tests/provider_sandbox/test_weight_ledger.py
+    regression: [tests/provider_sandbox/test_weight_manifest.py]
+    goal: The provider puts the stored ledger entry in `request["manifest"]`; without an entry it stops before the subprocess.
+    cases:
+      - "`load_ledger(path, repo_id)` returns the entry with `model_id`, `revision` and `files`; an unknown repo id raises KeyError."
+      - "With an entry, the request file written by each provider has `manifest` equal to that entry (today the key is missing, so `verify_weights` always fails with `model_id must be a non-empty string`)."
+      - "With an entry, `request[\"revision\"]` is the revision of the entry for Granite, which sends none today. For TiRex an entry whose revision is not `TiRexProvider.revision` counts as no entry."
+      - "Without an entry, each provider raises FoundationProviderError with status `MODEL_WEIGHTS_UNVERIFIED` and `subprocess.run` is never called."
+    notes: >-
+      Default ledger path `configs/weights/ledger.json`; a missing file means no entries. Do not invent hashes
+      and do not download anything. The real hashes are recorded later by the owner, as in T-0606. Tests
+      replace `subprocess.run` and `validate_environment`, and pass their own ledger file.
+  - id: T-5045
+    issue: 484
+    state: needs_red
+    title: Ignore the window for point methods that do not use it, and repair the old test
+    depends_on: [T-5043, T-5044]
+    edits: [src/loto/kpi_lab/proposer.py]
+    read: ["src/loto/kpi_lab/proposer.py::canonical_parameters", "src/loto/kpi_lab/proposer.py::GridProposer", "src/loto/kpi_lab/arms.py::point_forecast"]
+    test: tests/test_kpi_lab_window_identity.py
+    updates_tests: [tests/test_kpi_lab_select_score_split.py]
+    regression: [tests/test_kpi_lab_duplicates.py, tests/test_kpi_lab_state_machine.py, tests/test_kpi_lab_ledger_schema.py]
+    goal: Only `rolling_mean` keeps `window` in its identity, because only `rolling_mean` reads it, and the grid gives each identity once.
+    cases:
+      - "`canonical_parameters` is equal for `last` with window 5 and 100, and the same for `mean`, `median` and `drift` (today different)."
+      - "It differs for `rolling_mean` with window 5 and 100."
+      - "For each point method and windows 5 and 100: `point_forecast` on 300 random rows gives equal arrays exactly when the identities are equal."
+      - "The whole grid of `GridProposer` gives each identity once, so its first 12 proposals still have 12 different identities (with the new identity and the old grid only 3)."
+    notes: >-
+      `tests/test_kpi_lab_select_score_split.py` line 112 fails since T-5044 renamed the record field: read
+      `search_coverage` instead of `sealed_coverage`, change nothing else there. `propose` skips a combination
+      whose identity it already gave, so tests/test_kpi_lab_duplicates.py stays valid without a change
+      (tried).
+  - id: T-5106
+    issue: 490
+    state: needs_red
+    title: Confirm on the real second half in run_research
+    depends_on: [T-5103]
+    edits: [src/loto/orchestration/research_v3.py]
+    read: ["src/loto/orchestration/research_v3.py::confirm_frozen_candidate", "src/loto/orchestration/research_v3.py::run_research", "src/loto/evaluation/pace_gate.py"]
+    test: tests/test_research_v3_confirmation_draws.py
+    regression: [tests/test_research_v3.py, tests/test_selection_confirmation_split.py, tests/test_research_v3_hit_loss.py, tests/test_research_v3_model_audit.py]
+    goal: The candidate is chosen on the first half of the test draws only, and PACE gets one update for each draw of the second half.
+    cases:
+      - "`confirm_frozen_candidate` with 2-D hits (40 draws, 5 positions), candidate all hits in draws 0-19 and none in 20-39, champion the reverse, selection ids 0-19, confirmation ids 20-39: `n` is 20 and `e_value` is below 1, also with the default `chunk_size`. (Today `run_research` flattens the matrix; the same data gives n 2 and e-value 1.56, because cells 20-39 belong to draws 4-7.)"
+      - "`run_research` with a spy on `confirm_frozen_candidate`: the hits passed for each confirmation id are the rows of that draw."
+      - "Two extra models, one hits every draw of the first half and none of the second, the other the reverse: the first one is the frozen candidate."
+      - "The result's PACE entry has `candidate`, `selection_draws`, `confirmation_draws`, `candidate_sha256` and `protocol_hash`."
+    notes: >-
+      For 2-D hits call `gate.update` once per draw with that draw's row and ignore `chunk_size`; a 1-D input
+      stays one value per draw in chunks, so the old test stays valid. Choose among the models that did not
+      fail, without the comparison model `baseline_model_id`: highest mean Hit@±1 on the selection half, ties
+      by model id. The full leaderboard may still report all draws, but it must not choose the frozen
+      candidate. `candidate_sha256` is the hash of the candidate id plus its predictions on the selection
+      half, computed before the confirmation half is read.
+  - id: T-5107
+    issue: 490
+    state: needs_red
+    title: Put the ranking loss in the protocol hash
+    depends_on: [T-5101, T-5105]
+    edits: [src/loto/orchestration/research_v3.py, src/loto/evaluation/protocol.py]
+    read: ["src/loto/evaluation/protocol.py::HASHED_FIELDS", "src/loto/evaluation/protocol.py::ProtocolSpec", "src/loto/orchestration/research_v3.py::ResearchConfig", "src/loto/orchestration/research_v3.py::run_research"]
+    test: tests/test_protocol_loss_name.py
+    regression: [tests/test_research_v3.py, tests/test_protocol_hash.py, tests/test_research_v3_hit_loss.py, tests/evaluation/test_campaign_half_up_legalise.py]
+    goal: "`ProtocolSpec` has `loss_name`, and `run_research` records the loss it really ranks by."
+    cases:
+      - "`ProtocolSpec` has `loss_name`; changing only this value changes `hash` (today the field does not exist)."
+      - "`run_research` on small synthetic mini data returns `protocol[\"loss_name\"] == \"per_draw_hit_pm1_loss\"` and `objective_primary` is `hit_pm1` (today `position_mae`)."
+      - "In that result the first ranked model is the one with the higher Hit@±1 although its MAE is worse."
+    notes: >-
+      Case 3 must call `run_research` with two predictors; the T-5101 test builds the results by hand, so
+      going back to MAE inside `run_research` is not noticed. Give `loss_name` a default (empty text) so that
+      other callers of `ProtocolSpec` keep working. Do not rewrite old artifacts.
+  - id: T-5095
+    issue: 489
+    state: needs_red
+    title: Catch partial leaks in run_research
+    depends_on: [T-5094, T-5101]
+    edits: [src/loto/orchestration/research_v3.py]
+    read: ["src/loto/orchestration/research_v3.py::_audit_predictor", "src/loto/evaluation/model_audit.py::audit_forecaster", "src/loto/evaluation/theory_general.py::theoretical_bounds"]
+    test: tests/test_research_v3_partial_leak.py
+    regression: [tests/test_research_v3.py, tests/test_research_v3_model_audit.py, tests/evaluation/test_model_audit.py]
+    goal: A model whose Hit@±1 on the test draws is above the fair ceiling by more than three standard errors is tripped.
+    cases:
+      - "mini, 60 test draws, a model that copies the real answer in 40 % of the draws and else returns [3, 9, 16, 23, 29]: SENTINEL_TRIPPED (today CLEAN; Hit@±1 between 0.5 and 0.6, fair ceiling 0.2941)."
+      - "The constant (2, 8, 16, 24, 30) on fair draws is CLEAN for 20 seeds with at most 1 exception."
+      - "A model that copies every answer is still tripped, and `promotion_allowed` is false."
+    notes: >-
+      Standard error = standard deviation of the per-draw hit rates divided by sqrt(draws); the unit is the
+      draw. Keep the present swapped-history check and add the ceiling check; either one trips. The verdict
+      detail names the check.
+  - id: T-5254
+    issue: 505
+    state: needs_red
+    title: Allow for chance in the v2 drift thresholds
+    depends_on: [T-5251]
+    edits: [src/loto/sktime_campaign/prospective.py]
+    read: ["src/loto/sktime_campaign/prospective.py::DriftPolicyV2", "src/loto/sktime_campaign/prospective.py::ProspectiveMonitoringRequest", "src/loto/evaluation/theory_guard.py"]
+    test: tests/sktime_campaign/test_drift_v2_false_alarms.py
+    updates_tests: [tests/sktime_campaign/test_prospective_theory_threshold.py]
+    regression: [tests/sktime_campaign/test_prospective.py]
+    goal: A normal model on fair draws raises an alarm in at most `alpha` of the cases.
+    cases:
+      - "`DriftPolicyV2` has `alpha` with default 0.05."
+      - "1,000 seeds, numbers3, 50 fair draws, constant forecast 5: CRITICAL plus SUSPICIOUS_ABOVE_CEILING together in at most 8 % (today about 91 %, because the target and the ceiling are the same number)."
+      - "The same for mini with (2, 8, 16, 24, 30) (today every seed alarms)."
+      - "Hit@±1 0.10 over 200 numbers3 draws is still CRITICAL, and 0.60 is still SUSPICIOUS_ABOVE_CEILING."
+      - "Fewer than 20 scored draws gives `INSUFFICIENT_DATA`, never STABLE or CRITICAL."
+    notes: >-
+      Allowance = Student t quantile for alpha/2 (draws - 1 degrees of freedom) times the standard error of
+      the per-draw hit rates. The unit is the draw, not the cell. Test the level decision in a small pure
+      function so that 1,000 seeds are fast. In v2 the drops against the reference (`critical_hit_drop`,
+      `warning_hit_drop` and the MAE limits) alarm only when they also exceed the limit plus the allowance of
+      that metric, else they alarm by chance too. The v1 path stays unchanged. The old v2 test scores only 10
+      draws, too few for case 5: there change only the data to 20 draws (`DRAW_NO` 1031 to 1050 and
+      `FAIR_ACTUALS` twice); this was tried and passes today.
+  - id: T-5255
+    issue: 505
+    state: needs_red
+    title: Use the paired drift check in the AutoGluon scoring
+    depends_on: [T-5253]
+    edits: [src/loto/autogluon_campaign/holdout_prospective.py, src/loto/autogluon_campaign/holdout_prospective_score.py]
+    read: ["src/loto/autogluon_campaign/holdout_prospective_score.py::paired_drift_state", "src/loto/autogluon_campaign/holdout_prospective_score.py::_drift", "src/loto/autogluon_campaign/promotion_eligibility_rules.py", "src/loto/autogluon_campaign/holdout_prospective.py::DriftPolicy"]
+    test: tests/autogluon_campaign/test_paired_drift_wired.py
+    regression: [tests/autogluon_campaign/test_paired_drift.py, tests/autogluon_campaign/test_holdout_prospective.py, tests/autogluon_campaign/test_promotion_eligibility_integrity.py]
+    goal: A new v2 drift policy makes the scoring report take `drift_state` from `paired_drift_state`.
+    cases:
+      - "With a v2 policy, the scoring step calls `paired_drift_state` with the candidate's and the baseline's hits of the same draws in draw order (today nothing in `src` calls it)."
+      - "With a v2 policy and fewer than 20 paired draws, `drift_state` is INSUFFICIENT_DATA and the promotion rules do not treat it as STABLE."
+      - "With a v2 policy, 25 draws, a baseline that hits every position and a candidate that hits none: CRITICAL. A candidate equal to the baseline: STABLE."
+      - "With a v1 policy and a fixed `actual_observed_at` the output files are byte-identical to today."
+    notes: >-
+      Pass one 0/1 list per draw (`compute_metrics(...).position_hit_at_1`), not the mean of the draw, because
+      `PaceGate` turns 0.33 into True. Join the lists of all candidate seeds of a draw, and repeat the
+      baseline's list to the same length. The v2 policy names the baseline in advance in `baseline_id`
+      (default `baseline_median`, must be in `REQUIRED_BASELINES`). The v1 default stays. The action for
+      INSUFFICIENT_DATA is `CONTINUE_SHADOW`. Use synthetic score files only. Old evidence stays readable and
+      is not rewritten. Do not change `pace_gate.py`.
+  - id: T-5025
+    issue: 482
+    state: needs_red
+    title: Read the documented LM Studio model list
+    depends_on: [T-5021]
+    edits: [src/loto/gpu_exclusive/adapters.py]
+    read: ["src/loto/gpu_exclusive/adapters.py::LmStudioRuntime", "src/loto/gpu_exclusive/models.py::LmStudioConfig", "src/loto/harness/engines/lmstudio.py"]
+    test: tests/gpu_exclusive/test_lmstudio_documented_api.py
+    updates_tests: [tests/gpu_exclusive/test_lmstudio_runtime.py]
+    regression: [tests/gpu_exclusive/test_supervisor.py, tests/gpu_exclusive/test_preflight.py]
+    goal: The runtime uses `key` and `loaded_instances[].id`, and loads again exactly what it unloaded.
+    cases:
+      - "For `{\"models\": [{\"type\": \"llm\", \"key\": \"qwen/m\", \"loaded_instances\": [{\"id\": \"qwen/m\", \"config\": {\"context_length\": 4096}}]}]}` `running()` is true (today false)."
+      - "`stop()` sends one POST `/api/v1/models/unload` with `{\"instance_id\": \"qwen/m\"}` (today no request); a model whose key is not in `allowed_models` is not unloaded."
+      - "`start()` after that `stop()` sends POST `/api/v1/models/load` with `model` `qwen/m` and `context_length` 4096 (today an empty body)."
+      - "`start()` without an earlier `stop()` raises AdapterError and sends nothing."
+      - "An entry with `loaded_instances` `[]` is not loaded."
+    notes: >-
+      The fields `identifier` and `state` do not exist in the documented API
+      (lmstudio.ai/docs/developer/rest/list, read 2026-12-28); `model` is the only required load field. In the
+      old test change only the fake responses of the first two tests from `identifier` and `state` to `key`
+      and `loaded_instances`.
+  - id: T-5026
+    issue: 482
+    state: needs_red
+    title: Treat a runtime without a busy check as unknown
+    depends_on: [T-5022]
+    edits: [src/loto/gpu_exclusive/supervisor.py, src/loto/gpu_exclusive/adapters.py, src/loto/gpu_exclusive/models.py]
+    read: ["src/loto/gpu_exclusive/supervisor.py:460-505", "src/loto/gpu_exclusive/adapters.py::HttpRuntime", "tests/gpu_exclusive/test_llm_busy.py"]
+    test: tests/gpu_exclusive/test_llm_busy_unknown.py
+    updates_tests: [tests/gpu_exclusive/test_supervisor.py, tests/gpu_exclusive/test_shared_supervisor_lease.py, tests/gpu_exclusive/test_llm_restore.py]
+    regression: [tests/gpu_exclusive/test_llm_busy.py]
+    goal: No LLM is stopped unless it is known to be idle or the user gave `--allow-interrupt`.
+    cases:
+      - "A runtime object without `busy` gives BLOCKED_LLM_BUSY and gets no stop request (today it is stopped)."
+      - "The same runtime with `--allow-interrupt` is stopped."
+      - "`HttpRuntime.busy()` with `busy_url` set reads a JSON list of slots with `is_processing`: any true gives True, all false gives False."
+      - "`HttpRuntime.busy()` without `busy_url`, or with an HTTP error or an unreadable body, gives None."
+    notes: >-
+      The issue says that an unknown state must stop and must not be guessed as idle. In the old tests only
+      add `busy` returning False to the fake runtimes; in `test_llm_restore.py` also to the `Runtime` class
+      inside the script text. All three files need it (tried).
+  - id: T-5183
+    issue: 498
+    state: needs_red
+    title: Choose the reference on legal draws
+    depends_on: [T-5182]
+    edits: [src/loto/kpi_lab/arms.py]
+    read: ["src/loto/kpi_lab/arms.py::build_reference_arm", "src/loto/combinatorics/estimate.py::uniform_outcomes", "src/loto/combinatorics/estimate.py::empirical_coverage"]
+    test: tests/test_kpi_lab_reference_legal_sample.py
+    regression: [tests/test_kpi_lab_best_reference.py, tests/test_kpi_lab_minimal.py]
+    goal: The selection sample comes from `uniform_outcomes`, so it follows the rules of each game.
+    cases:
+      - "bingo5 with 256 tickets: the recorded score of the chosen construction is 1.0 (today every candidate scores 0.0). Do not test its name, because T-5184 adds a second construction with score 1.0."
+      - "loto6 with 1,000 tickets chooses `lattice`, and its recorded score is between 0.10 and 0.14 (today `random_legal` with 0.0003)."
+      - "For all six games every row of the selection sample passes `geometry.validate_outcome`."
+      - "Changing `sealed_draws` changes neither the chosen construction nor the tickets."
+      - "The parameters hold `tickets_sha256`, and equal arguments give an equal hash."
+    notes: >-
+      Case 4 passes today; it is there because choosing on the sealed draws is not noticed by the T-5182 test.
+      One loto6 arm with 1,000 tickets takes about 20 s; build it once and reuse it.
+  - id: T-5184
+    issue: 498
+    state: needs_red
+    title: Fill a short lattice with useful tickets and offer the full cover
+    depends_on: [T-5181, T-5183]
+    edits: [src/loto/combinatorics/designs.py, src/loto/kpi_lab/arms.py]
+    read: ["src/loto/combinatorics/designs.py::lattice_pool", "src/loto/combinatorics/designs.py::_fill_lattice", "src/loto/combinatorics/designs.py::full_cover_pool", "src/loto/combinatorics/designs.py::reference_pool", "src/loto/kpi_lab/arms.py::build_reference_arm"]
+    test: tests/test_reference_design_filler.py
+    regression: [tests/test_kpi_lab_minimal.py, tests/test_kpi_lab_reference_legal_sample.py, tests/test_reference_designs.py, tests/test_kpi_lab_best_reference.py, tests/test_bingo_sections.py]
+    goal: Added tickets cover combinations that are not covered yet, and the full cover is one of the reference candidates.
+    cases:
+      - "loto7 with 1,000 tickets covers at least 0.178 of 8,000 uniform legal draws (today 0.169, the same as with 792 tickets; 208 random tickets give 0.186)."
+      - "`reference_pool(\"numbers3\", n_tickets=64, construction=\"full_cover\")` has coverage 1.0, and `build_reference_arm` has `full_cover` in `candidate_coverage`; with 27 tickets it is not in there, and `reference_pool` raises ValueError for it."
+      - "`full_cover_pool(\"bingo5\")` has 256 tickets (2nd and 4th number of each column) and covers 4,000 uniform draws completely (today ValueError)."
+      - "Equal arguments give equal tickets."
+    notes: >-
+      Today the filler adds (1,2,3,4,5,6,7), (1,2,3,4,5,6,8) and so on. A greedy choice from a fixed-seed set
+      of legal candidates against a fixed-seed uniform sample is enough; never use real draws. Keep each
+      `lattice_pool` call under 10 s, also with `limit=6000` for loto7, which `greedy_uniform_pool` asks for:
+      after each pick update the gains only for the newly covered targets. When no candidate covers anything
+      new, fill up with any legal ticket. Do not add `full_cover` to `REFERENCE_CONSTRUCTIONS`, because an old
+      test builds every entry with 60 mini tickets; add a function `reference_constructions(game, n_tickets)`
+      and use it in `arms.py`.
+  - id: T-5203
+    issue: 500
+    state: needs_red
+    title: Correct ceiling and best guess for sorted and column games
+    depends_on: [T-5201, T-5151]
+    edits: [src/loto/evaluation/planted_series.py]
+    read: ["src/loto/evaluation/planted_series.py", "src/loto/probabilistic/math/position_marginals.py", "src/loto/evaluation/theory_general.py::theoretical_bounds"]
+    test: tests/evaluation/test_planted_series_ceiling.py
+    regression: [tests/evaluation/test_planted_series.py, tests/probabilistic/test_position_marginals.py]
+    goal: "`optimal` and `ceiling` use the true distribution of each sorted position, and for bingo5 the numbers of the right column."
+    cases:
+      - "Strength 0 gives the fair ceilings: mini 0.2941, loto6 0.2350, loto7 0.2923, bingo5 0.6000, numbers3 0.3000 (today 0.097, 0.070, 0.081, 0.600, 0.300)."
+      - "For all six games, all four rules and strength 0.7 with 3,000 draws, `optimal` hits within 0.02 of `ceiling` (today bingo5 hits 0.08 of a stated 0.6)."
+      - "Every row of `optimal` for bingo5 lies in the column of its position."
+      - "At strength 1 each rule raises the ceiling of numbers3 above 0.3000 by at least 0.01."
+    notes: >-
+      For select games draw the set from the fixed-size conditional Bernoulli law with log weights, not by weighted keys,
+      so that the T-5151 function gives the exact position probabilities. In `_best_window` for bingo5 add the first
+      number of the column. Reuse results for equal weights to keep the test under 60 s (a trial took 18 s). With the rules `lag` and `shift` the ceiling of the sorted games is below the fair one; that is correct.
+  - id: T-5213
+    issue: 501
+    state: needs_red
+    title: Fit the correction without the rows that choose the penalty
+    depends_on: [T-5212]
+    edits: [src/loto/probabilistic/models/fair_prior_categorical.py]
+    read: ["src/loto/probabilistic/models/fair_prior_categorical.py"]
+    test: tests/probabilistic/test_fair_prior_nested_split.py
+    regression: [tests/probabilistic/test_fair_prior_training.py, tests/probabilistic/test_fair_prior_categorical.py]
+    goal: The counts use only the first 80 % of the training rows; the last 20 % only choose the penalty.
+    cases:
+      - "numbers3, 80 rows of 0 followed by 20 rows of 9: the result is the fair distribution, 0.1 everywhere (today 0 gets 0.417 and 9 gets 0.212)."
+      - "300 different fair data sets of 120 rows: the correction is kept in at most 35 % (today 292 of 300), and the mean expected log loss is at most 0.012 above log 10 (today 0.029)."
+      - "A two-peak rule with 240 rows is still learned: 0, 1, 8 and 9 together have more than 0.6 in every position."
+    notes: >-
+      Use a new data set for each seed. The T-5212 test trains 40 times on the same rows, and `seed` changes
+      nothing, so it checks one model. The function already promises this split in its docstring.
+  - id: T-5035
+    issue: 483
+    state: needs_red
+    title: Make the renormalise policy remove the outside mass
+    depends_on: [T-5032]
+    edits: [src/loto/probabilistic/integer_pmf.py]
+    read: ["src/loto/probabilistic/integer_pmf.py::quantiles_to_pmf", "src/loto/probabilistic/integer_pmf.py::_edge_crossing", "src/loto/probabilistic/pmf.py::validate_mass"]
+    test: tests/probabilistic/test_edge_policy_partial_mass.py
+    regression: [tests/probabilistic/test_integer_pmf_edge_policy.py, tests/evaluation/test_quantile_adapter.py]
+    goal: With `renormalise`, probability outside the range is dropped and the rest is scaled to 1.
+    cases:
+      - "Quantiles [-3, 2, 7] at levels 0.1, 0.5, 0.9 on 0..9 with `renormalise` give 0.08/0.7 = 0.1143 for 0 to 7, 0.06/0.7 = 0.0857 for 8 and 0 for 9 (today 0.26, 0.16, 0.12, ..., the same as `clip`)."
+      - "`clip` gives exactly today's numbers for the same input."
+      - "Quantiles [2, 5, 7] at the same levels, whose continued curve leaves no mass outside, give the same result with both policies as today."
+    notes: >-
+      The curve is the straight line through the quantiles with the end slopes continued, as in
+      `_edge_crossing`: F(-0.5) = 0.3 and F(9.5) = 1 here. pmf[k] = (F(k+0.5) - F(k-0.5)) / (F(9.5) -
+      F(-0.5)). For case 3 keep the tails of `clip` when no mass is outside.
+  - id: T-5154
+    issue: 495
+    state: needs_red
+    title: Decode the frequency baselines for Hit@±1 too
+    depends_on: [T-5152]
+    edits: [src/loto/probabilistic/subset_evaluation.py]
+    read: ["src/loto/probabilistic/subset_evaluation.py::_baseline_state", "src/loto/probabilistic/subset_evaluation.py::evaluate_cutoff", "src/loto/probabilistic/subset_evaluation.py::_prospective_prediction", "src/loto/probabilistic/math/position_marginals.py", "src/loto/probabilistic/decoder.py::decode_select_distribution"]
+    test: tests/probabilistic/test_subset_baselines_within_tau.py
+    updates_tests: [tests/probabilistic/test_subset_within_tau_decoding.py]
+    regression: [tests/probabilistic/test_ppl02_subset_evaluation.py]
+    goal: "`frequency`, `statistical_shrinkage` and the prediction for the next draw use the exact position probabilities and `within_tau`."
+    cases:
+      - "With equal log weights, `frequency` predicts (2, 8, 16, 24, 30) for mini (today the five most frequent numbers)."
+      - "`decoder_objective` is `within_tau` for `frequency` and `statistical_shrinkage` (today `top_k_inclusion`)."
+      - "The next-draw prediction from training rows in which every number is chosen equally often is `theoretical_bounds(geometry, tau=1).tau_prediction`, and its record has `decoder_objective` `within_tau`."
+    notes: >-
+      The issue names these baselines. Without this the comparison favours the main model. The old test
+      expects `top_k_inclusion` for `frequency`: change only that expected value to `within_tau`. For the next
+      draw average the position probabilities over the seeds (`averaged_position_marginals` of `logit_draws`),
+      not the weights. The symmetric rows of the old test are a good example for case 3. Do not rewrite old
+      artifacts.
+  - id: T-5124
+    issue: 492
+    state: needs_red
+    title: Holm correction and the detectable bias size in the fairness report
+    depends_on: [T-5121, T-5122]
+    creates: [src/loto/analysis/draw_fairness_power.py]
+    edits: [src/loto/analysis/draw_fairness_report.py]
+    read: ["src/loto/analysis/draw_fairness.py", "src/loto/analysis/draw_fairness_report.py"]
+    test: tests/analysis/test_draw_fairness_power.py
+    updates_tests: [tests/analysis/test_draw_fairness_report.py]
+    regression: [tests/analysis/test_draw_fairness.py]
+    goal: The report corrects over all tests and says which bias size would have been found with 80 % power.
+    cases:
+      - "p-values 0.01, 0.02, 0.03 and 0.2: only 0.01 is significant after Holm (limits 0.0125, 0.0167, 0.025, 0.05); today three are."
+      - "`detectable_bias(power_by_weight, 0.8)` returns the smallest weight with power at least 0.8: {1.1: 0.33, 1.2: 1.0} gives 1.2; {1.1: 0.18} gives None."
+      - "`power_table` for mini with 1,400 draws, a quarter of the numbers weighted 1.0 and 1.2, 40 repeats: about 5 % (at most 15 %) for 1.0 and at least 90 % for 1.2."
+      - "A test that is not significant is reported with its size, for example `counts: 1.2倍以上の偏りは見つからなかった`; without a known size the line says `検出できる大きさは未計算`."
+      - "The word 証明 never appears, and `recommendation` is None."
+    notes: >-
+      The T-5122 card dropped both parts of its own title. In the old test change only the wording check. No
+      real draws. `power_table` uses the `counts` statistic; simulate the fair draws once per number of draws
+      and reuse them for all repeats, else it takes minutes (a trial with vectorised sampling took under 1 s:
+      5 %, 20 % and 95 % for 1.0, 1.1 and 1.2).
+  - id: T-5113
+    issue: 491
+    state: needs_red
+    title: Recommend future tickets, and only on a clear win
+    depends_on: [T-5112]
+    edits: [src/loto/strategy/popularity_distribution.py]
+    read: ["src/loto/strategy/popularity_distribution.py::out_of_time_recommendation", "src/loto/strategy/popularity_distribution.py::fit_popularity_count_model"]
+    test: tests/test_popularity_recommendation_rule.py
+    regression: [tests/test_popularity_out_of_time.py, tests/test_popularity_distribution.py]
+    goal: The count model must beat the mean model significantly, and the tickets are new legal tickets.
+    cases:
+      - "60 seeds of data without bias, 50 draws each: a recommendation in at most 5 of 60 seeds, and `alpha` is a parameter with default 0.05 (today 6 of 60, and 7 of 60 with 300 draws)."
+      - "With a strong planted bias (tickets with three or more numbers up to 12 have three times the winners, 300 draws) there is a recommendation."
+      - "No recommended ticket is one of the past winning combinations passed in (today all of them are)."
+      - "300 draws, holdout 150: `contains_seven_feature` is true when tickets with 7 have twice the winners in both parts, and false when tickets with 8 have."
+      - "The result states that the chance of winning is the same and that profit is not guaranteed."
+    notes: >-
+      Compare the per-draw log loss differences on the unused draws with a one-sided paired test. Tickets come
+      from a fixed-seed uniform sample of legal tickets, ordered by predicted winners per sales. Case 4 is
+      needed because the present test passes even if the feature looks at 8. The feature counts only when its
+      coefficient is positive and its gain passes the same paired test; without the sign rule case 4 fails for
+      a third of the seeds (tried).
+  - id: T-5235
+    issue: 503
+    state: needs_red
+    title: Obey robots.txt in the real download path
+    depends_on: [T-5233]
+    edits: [src/loto/data/integrated.py]
+    read: ["src/loto/data/integrated.py::acquire_and_build", "src/loto/data/fetcher.py::PoliteHttpClient", "src/loto/data/robots.py::RobotsPolicy"]
+    test: tests/test_integrated_robots.py
+    regression: [tests/test_fetch_robots_enforced.py, tests/test_fetch_revalidation.py]
+    goal: "`acquire_and_build` gives `PoliteHttpClient` a `RobotsPolicy`."
+    cases:
+      - "A local server that forbids the CSV path gets a request for `/robots.txt` and none for the CSV, and the run fails with `robots.txt` in the message (today the CSV is fetched)."
+      - "With an allowed path the run gets the CSV after `/robots.txt`."
+      - "With `source_file` there is no request at all."
+    notes: >-
+      Use the same User-Agent for the policy and the client. Tests use a local server only.
+  - id: T-5143
+    issue: 494
+    state: needs_red
+    title: Correct number index in the prediction sets
+    depends_on: [T-5142]
+    edits: [src/loto/ensemble/position_sets.py]
+    read: ["src/loto/ensemble/position_sets.py", "src/loto/game/geometry.py::GameGeometry"]
+    test: tests/ensemble/test_position_sets_zero_based.py
+    regression: [tests/ensemble/test_position_sets.py]
+    goal: The index is the number minus the smallest number of the game, so that numbers3 and numbers4 work.
+    cases:
+      - "`position_sets` has a keyword `value_min` with default 1; with `value_min=0` and every actual 0 and the pmf highest at 0, `quantile` is 0, `mean_size` 1.0 and `coverage` 1.0 in every position (today the size is 10, because 0 reads the entry of 9)."
+      - "A number outside the range raises ValueError with `range` (today 0 with the default silently reads the last entry)."
+      - "The mini example of the old test is unchanged."
+    notes: >-
+      The T-5142 test uses only mini, whose smallest number is 1.
+  - id: T-5046
+    issue: 484
+    state: needs_red
+    title: Name the reference coverage after the draws it was measured on
+    depends_on: [T-5042, T-5044, T-5045]
+    edits: [src/loto/kpi_lab/state_machine.py, src/loto/kpi_lab/runner.py]
+    read: ["src/loto/kpi_lab/state_machine.py::KpiLab", "src/loto/kpi_lab/runner.py", "src/loto/kpi_lab/metrics.py", "tests/test_kpi_lab_ledger_schema.py"]
+    test: tests/test_kpi_lab_reference_label.py
+    regression: [tests/test_kpi_lab_state_machine.py, tests/test_kpi_lab_sealed_isolation.py, tests/test_kpi_lab_ledger_schema.py]
+    goal: A value measured on the `score` draws is never reported as sealed coverage.
+    cases:
+      - "In a finished run, the reference value exported with source `sealed` equals the coverage of the reference tickets on the sealed draws (today it is the value on the `score` draws)."
+      - "The report holds the `score` value of the reference as `search_coverage`."
+      - "Each successful experiment record has a `search_coverage` between 0 and 1."
+      - "The sealed window is still opened exactly once. When no experiment succeeded it stays closed, and no `sealed` value of the reference is exported."
+    notes: >-
+      Score the frozen reference tickets on the sealed draws in the same single opening as the best model.
+      Case 3 is needed because setting `search_coverage` to None is not noticed by any T-5044 test.
+
   # ---------------------------------------------------------------- 480
   - id: T-5001
     issue: 480
@@ -962,7 +1407,7 @@ tasks:
     state: needs_runtime
     owner: operator
     title: Commit the Chronos-3 lock file and run the GPU check
-    depends_on: [T-5011, T-5012, T-5013, T-5014]
+    depends_on: [T-5011, T-5012, T-5013, T-5014, T-5016]
     goal: Lock the environment, then run T-0607 on the real GPU.
     notes: >-
       The lock file is committed (67 packages audited, no known vulnerability on 2026-12-28).
@@ -2462,7 +2907,7 @@ tasks:
     state: needs_owner
     owner: operator
     title: Audit and update the isolated environments
-    depends_on: [T-5242]
+    depends_on: [T-5242, T-5244, T-5245]
     goal: Change CI, Dependabot and lock files one environment at a time.
     notes: >-
       Audit of 2026-12-28 with pip-audit 2.10.1, packages with a known vulnerability per lock: chronos3 0, timesfm3 0,
@@ -3000,7 +3445,7 @@ tasks:
     issue: 486
     state: needs_red
     title: TimesFM-3.0 runner
-    depends_on: [T-5061]
+    depends_on: [T-5061, T-5016]
     creates: [scripts/run_timesfm_3_provider.py]
     read: ["scripts/run_chronos_3_provider.py"]
     test: tests/scripts/test_run_timesfm_3_provider.py
@@ -3035,7 +3480,7 @@ tasks:
     issue: 487
     state: needs_red
     title: Timestral runner
-    depends_on: [T-5071]
+    depends_on: [T-5071, T-5016]
     creates: [scripts/run_timestral_provider.py]
     read: ["scripts/run_chronos_3_provider.py"]
     test: tests/scripts/test_run_timestral_provider.py
@@ -3059,7 +3504,7 @@ tasks:
     issue: 502
     state: needs_red
     title: Allow the four pinned Chronos-3 variants
-    depends_on: [T-5014, T-5033]
+    depends_on: [T-5014, T-5033, T-5016]
     edits: [scripts/run_chronos_3_provider.py]
     test: tests/scripts/test_chronos3_variants.py
     goal: Each variant has its own id, revision, hashes and training-data label.

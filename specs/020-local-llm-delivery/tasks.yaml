@@ -73,6 +73,170 @@ tasks:
     specs/020-local-llm-delivery/red/T-5142/tests/ensemble/test_position_sets.py: sha256:16712a3794dfaaf51c7c91c416abeb5dc30dae1fe046a746434df3bc2c16ae94
     tests/sdd/test_backlog.py: sha256:8c1d72ab0dfb05ff8a28f72ea10ffa3628ff5fb4b635a5bf53437ae5692b00e0
     tests/sdd/test_red.py: sha256:311eb6090d1a4b61ae1610701eee3af46b306ed66e573f0d46f90abbd86d064d
+- id: T-5016
+  title: Start the provider runners without loto installed, and repair the old Chronos-3 tests
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5014
+  - T-5242
+  card: cards/T-5016.md
+- id: T-5244
+  title: Let a correct snapshot pass the weight check
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5241
+  - T-5242
+  card: cards/T-5244.md
+- id: T-5245
+  title: Give the runners a stored weight ledger
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5244
+  card: cards/T-5245.md
+- id: T-5045
+  title: Ignore the window for point methods that do not use it, and repair the old test
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5043
+  - T-5044
+  card: cards/T-5045.md
+- id: T-5106
+  title: Confirm on the real second half in run_research
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5103
+  card: cards/T-5106.md
+- id: T-5107
+  title: Put the ranking loss in the protocol hash
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5101
+  - T-5105
+  card: cards/T-5107.md
+- id: T-5095
+  title: Catch partial leaks in run_research
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5094
+  - T-5101
+  card: cards/T-5095.md
+- id: T-5254
+  title: Allow for chance in the v2 drift thresholds
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5251
+  card: cards/T-5254.md
+- id: T-5255
+  title: Use the paired drift check in the AutoGluon scoring
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5253
+  card: cards/T-5255.md
+- id: T-5025
+  title: Read the documented LM Studio model list
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5021
+  card: cards/T-5025.md
+- id: T-5026
+  title: Treat a runtime without a busy check as unknown
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5022
+  card: cards/T-5026.md
+- id: T-5183
+  title: Choose the reference on legal draws
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5182
+  card: cards/T-5183.md
+- id: T-5184
+  title: Fill a short lattice with useful tickets and offer the full cover
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5181
+  - T-5183
+  card: cards/T-5184.md
+- id: T-5203
+  title: Correct ceiling and best guess for sorted and column games
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5201
+  - T-5151
+  card: cards/T-5203.md
+- id: T-5213
+  title: Fit the correction without the rows that choose the penalty
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5212
+  card: cards/T-5213.md
+- id: T-5035
+  title: Make the renormalise policy remove the outside mass
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5032
+  card: cards/T-5035.md
+- id: T-5154
+  title: Decode the frequency baselines for Hit@±1 too
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5152
+  card: cards/T-5154.md
+- id: T-5124
+  title: Holm correction and the detectable bias size in the fairness report
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5121
+  - T-5122
+  card: cards/T-5124.md
+- id: T-5113
+  title: Recommend future tickets, and only on a clear win
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5112
+  card: cards/T-5113.md
+- id: T-5235
+  title: Obey robots.txt in the real download path
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5233
+  card: cards/T-5235.md
+- id: T-5143
+  title: Correct number index in the prediction sets
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5142
+  card: cards/T-5143.md
+- id: T-5046
+  title: Name the reference coverage after the draws it was measured on
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5042
+  - T-5044
+  - T-5045
+  card: cards/T-5046.md
 - id: T-5001
   title: Shared integer rule for Hit@±1
   owner: local-llm
@@ -229,6 +393,7 @@ tasks:
   - T-5012
   - T-5013
   - T-5014
+  - T-5016
   card: cards/T-5015.md
 - id: T-5021
   title: LM Studio runtime adapter
@@ -453,6 +618,8 @@ tasks:
   status: BLOCKED
   depends_on:
   - T-5242
+  - T-5244
+  - T-5245
   card: cards/T-5243.md
 - id: T-5201
   title: Synthetic draws with a planted rule
@@ -569,6 +736,7 @@ tasks:
   status: PROPOSED
   depends_on:
   - T-5061
+  - T-5016
   card: cards/T-5062.md
 - id: T-5063
   title: TimesFM-3.0 provider class
@@ -590,6 +758,7 @@ tasks:
   status: PROPOSED
   depends_on:
   - T-5071
+  - T-5016
   card: cards/T-5072.md
 - id: T-5073
   title: Timestral provider class
@@ -605,6 +774,7 @@ tasks:
   depends_on:
   - T-5014
   - T-5033
+  - T-5016
   card: cards/T-5221.md
 - id: T-5222
   title: Paired comparison of real-data and synthetic-data training
