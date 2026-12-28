@@ -55,5 +55,6 @@ tasks:
   - id: T-1306
     title: Independent review and ledger entry
     owner: claude-reviewer
-    status: PROPOSED
+    status: VERIFIED
     depends_on: [T-1308]
+    evidence: "2026-12-28: separate Claude session, VERIFIED for c294d75 (ledger 20261228T034522Z-T1306-e25d2d); synthetic data only"
