@@ -9,21 +9,19 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .client import THINK_CLOSE, RawClient
+from .languages import LANGUAGES
 from .modes import Mode
 from .problems import CODE, Problem
 from .sandbox import RunResult
 
 ANSWER_RULE = "End your reply with one line `ANSWER: <value>` that holds only the final value."
-PROGRAM_RULE = (
-    "Reply with exactly one ```python code block. It must compute the result and print only the "
-    "final value on its last line."
-)
+PROGRAM_RULE = "Reply with exactly one ```{} code block. It must compute the result and {}."
 CODE_RULE = "Reply with exactly one ```python code block that holds the whole program."
 SELF_TEST_RULE = (
     " Below the function, add a few assert statements for normal and boundary cases; the program "
     "is executed and you see the error if one fails."
 )
-Runner = Callable[[str], RunResult]
+Runner = Callable[[str, str], RunResult]  # the program and its language
 
 
 @dataclass(frozen=True)
@@ -78,11 +76,6 @@ def final_answer(reply: str) -> str:
     return found[-1] if found else ""
 
 
-def code_block(reply: str) -> str:
-    found = re.findall(r"```(?:python|py)?[ \t]*\n(.*?)```", reply, re.DOTALL | re.IGNORECASE)
-    return found[-1] if found else ""
-
-
 def normalize(value: str) -> str:
     text = value.strip().strip("`*$ ").rstrip(".").strip("`*$ ").casefold()
     number = text.replace(",", "")
@@ -99,7 +92,10 @@ def _system(problem: Problem, mode: Mode) -> str:
     if problem.category == CODE:
         rule = CODE_RULE + (SELF_TEST_RULE if mode.executor else "")
     else:
-        rule = PROGRAM_RULE if mode.executor else ANSWER_RULE
+        rule = ANSWER_RULE
+        if mode.executor:
+            language = LANGUAGES[mode.executor]
+            rule = PROGRAM_RULE.format(language.fences[0], language.output)
     return f"{mode.system}\n\n{rule}".strip()
 
 
@@ -158,8 +154,10 @@ def solve(
         {"role": "user", "content": problem.prompt},
     ]
     attempt.reply = _generate(client, messages, mode, settings, seed, attempt)
+    if problem.category == CODE and mode.executor not in ("", "python"):
+        raise ValueError(f"{mode.id}: code problems ask for Python, not {mode.executor}")
     if mode.executor:
-        result = _execute(attempt, run)
+        result = _execute(attempt, mode.executor, run)
         if not result.ok:
             attempt.rounds = 2
             note = f"The program failed:\n{result.stderr[-1500:]}\nSend the corrected program."
@@ -168,16 +166,15 @@ def solve(
                 {"role": "user", "content": note},
             ]
             attempt.reply = _generate(client, messages, mode, settings, seed, attempt)
-            result = _execute(attempt, run)
-        lines = result.stdout.strip().splitlines()
-        attempt.answer = lines[-1] if result.ok and lines else ""
+            result = _execute(attempt, mode.executor, run)
+        attempt.answer = LANGUAGES[mode.executor].read(result.stdout) if result.ok else ""
     else:
         attempt.answer = final_answer(attempt.reply)
     attempt.seconds = attempt.llm_seconds + attempt.run_seconds
     attempt.prose = prose_share(attempt.thinking)
     if problem.category == CODE:
         attempt.answer = ""
-        attempt.correct = _passes(code_block(attempt.reply), problem.tests, run)
+        attempt.correct = _passes(LANGUAGES["python"].block(attempt.reply), problem.tests, run)
     else:
         attempt.correct = is_right(attempt.answer, problem.answer)
     return attempt
@@ -186,15 +183,20 @@ def solve(
 def _passes(code: str, tests: str, run: Runner) -> bool:
     """The mark is printed after the last test, so a program that exits early does not pass."""
     mark = secrets.token_hex(8)
-    result = run(f"{code}\n\n{tests}\nprint({mark!r})\n") if code else None
+    result = run(f"{code}\n\n{tests}\nprint({mark!r})\n", "python") if code else None
     return result is not None and result.ok and result.stdout.rstrip().endswith(mark)
 
 
-def _execute(attempt: Attempt, run: Runner) -> RunResult:
-    code = code_block(attempt.reply)
+def _execute(attempt: Attempt, name: str, run: Runner) -> RunResult:
+    language = LANGUAGES[name]
+    code = language.block(attempt.reply)
     if not code:
-        return RunResult(False, "", "there was no ```python code block", 0.0)
+        return RunResult(False, "", f"there was no ```{language.fences[0]} code block", 0.0)
     started = time.monotonic()
-    result = run(code)
+    result = run(code, name)
     attempt.run_seconds += time.monotonic() - started
+    if result.ok and not language.read(result.stdout):
+        return RunResult(False, "", f"it printed no answer; it must {language.output}", 0.0)
+    if not result.ok and not result.stderr:  # Lean and Z3 report errors on the standard output
+        return RunResult(False, "", result.stdout[:1400], 0.0)
     return result

@@ -19,6 +19,7 @@ from loto.harness.thinking import __main__ as cli
 from loto.harness.thinking import problems as sets
 from loto.harness.thinking import sandbox
 from loto.harness.thinking.client import RawClient, ServerError
+from loto.harness.thinking.languages import LANGUAGES, tools_dir
 from loto.harness.thinking.modes import DEFAULT_CONFIG, load_modes
 from loto.harness.thinking.problems import CODE, Problem
 from loto.harness.thinking.report import markdown, summarize
@@ -98,7 +99,7 @@ def attempt(fake: Fake, mode: str, problem: Problem | None = None) -> Any:
         MODES.modes[mode],
         Settings(close_id=CLOSE_ID),
         1,
-        lambda code: sandbox.run_python(code, isolated=False),
+        lambda code, language: sandbox.run_program(code, language, isolated=False),
     )
 
 
@@ -295,9 +296,9 @@ def test_report_compares_the_same_problems() -> None:
 
 @pytest.fixture
 def quick(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cli, "available", lambda: "")
+    monkeypatch.setattr(cli, "available", lambda language: "")
     monkeypatch.setattr(cli.run_all, "__kwdefaults__", {
-        "run": lambda code: sandbox.run_python(code, isolated=False)
+        "run": lambda code, language: sandbox.run_program(code, language, isolated=False)
     })  # fmt: skip
 
 
@@ -338,12 +339,47 @@ def test_time_limit_and_repeated_errors_stop_the_run(
 
 
 def test_check_names_what_is_missing(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cli, "available", lambda: "no bwrap")
+    monkeypatch.setattr(cli, "available", lambda language: "no bwrap")
     fake.grammar = False
     fake.script = lambda body: ("no mark here", "stop")
     bad = cli.check(RawClient(fake.url, "m"), MODES.select(["g04"]), lambda text: None)
     assert len(bad) == 3
     assert "見えない" in bad[0] and "--gbnf-grammar on" in bad[1] and "no bwrap" in bad[2]
+
+
+@pytest.mark.parametrize("name", [n for n in LANGUAGES if n != "python"])
+def test_language_runs_isolated(name: str) -> None:
+    if not tools_dir().is_dir() or sandbox.available():
+        pytest.skip("needs scripts/harness/thinking_tools.sh and bwrap")
+    assert sandbox.available(name) == ""
+    broken = sandbox.run_program("this is ( not a program", name)
+    assert not broken.ok and broken.stdout + broken.stderr
+
+
+def test_answers_of_solvers_and_code_blocks() -> None:
+    smt, datalog = LANGUAGES["smt"], LANGUAGES["datalog"]
+    assert smt.read('sat\n((answer "Fumi"))\n') == "Fumi" and smt.read("unsat\n") == ""
+    assert smt.read("sat\n((answer (- 5)))\n") == "-5"
+    assert LANGUAGES["haskell"].read('"Fumi"\n') == "Fumi"
+    assert datalog.read("answer(42)\nSATISFIABLE\n") == "42"
+    assert smt.block("```smt2\n(check-sat)\n```") == "(check-sat)\n"
+    assert LANGUAGES["go"].block("```python\nprint(1)\n```") == ""
+
+
+def test_program_in_another_language(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake.script = lambda body: ("plan</think>\n```lua\nprint(2+3)\n```", "stop")
+    ran = []
+
+    def run(code: str, language: str) -> sandbox.RunResult:
+        ran.append((code, language))
+        return sandbox.RunResult(True, "5\n", "", 0.1)
+
+    mode, problem = MODES.modes["r18x"], Problem("p-0", "calc", "2+3?", "5")
+    client, settings = RawClient(fake.url, "m"), Settings(close_id=CLOSE_ID)
+    assert solve(client, problem, mode, settings, 1, run).correct
+    assert ran == [("print(2+3)\n", "lua")]
+    with pytest.raises(ValueError, match="code problems"):
+        solve(client, Problem("c-0", "code", "add", "", "pass"), mode, settings, 1, run)
 
 
 @pytest.mark.skipif(bool(sandbox.available()), reason="bwrap cannot run here")
@@ -354,6 +390,6 @@ def test_sandbox_has_no_network_no_home_and_a_time_limit() -> None:
         "try:\n    socket.create_connection(('1.1.1.1', 53), 2)\n"
         "except OSError:\n    print('offline')\n"
     )
-    result = sandbox.run_python(code)
+    result = sandbox.run_program(code)
     assert result.stdout.split()[0] == "False" and "offline" in result.stdout
-    assert "stopped" in sandbox.run_python("while True: pass", timeout=1).stderr
+    assert "stopped" in sandbox.run_program("while True: pass", timeout=1).stderr

@@ -18,8 +18,8 @@ from . import problems as sets
 from .client import THINK_CLOSE, RawClient, ServerError
 from .modes import DEFAULT_CONFIG, Mode, load_modes
 from .report import markdown, summarize
-from .sandbox import RunResult, available, run_python
-from .solve import Attempt, Settings, final_answer, is_right, solve
+from .sandbox import available, run_program
+from .solve import Attempt, Runner, Settings, final_answer, is_right, solve
 
 Say = Callable[[str], None]
 MAX_ERRORS_IN_A_ROW = 5
@@ -49,8 +49,9 @@ def check(client: RawClient, modes: list[Mode], say: Say) -> list[str]:
             say(f"{mode.id}: 文法を使える({done.completion_tokens}トークン)")
         except ServerError as exc:
             bad.append(f"{mode.id}: 文法を使えない: {exc}")
-    if reason := available():
-        bad.append(f"プログラムを隔離して実行できない: {reason}")
+    for language in dict.fromkeys(["python", *(m.executor for m in modes if m.executor)]):
+        if reason := available(language):
+            bad.append(f"{language} のプログラムを隔離して実行できない: {reason}")
     return bad
 
 
@@ -74,7 +75,7 @@ def run_all(
     repeats: int,
     deadline: float,
     say: Say,
-    run: Callable[[str], RunResult] = run_python,
+    run: Runner = run_program,
 ) -> bool:
     """Every mode solves a problem before the next problem starts, so a run that is stopped
     early still compares the modes on the same problems. Returns False when it stopped early."""

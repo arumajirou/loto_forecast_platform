@@ -12,6 +12,7 @@ scripts/harness/thinking.sh run --modes core --out artifacts/harness/thinking/RU
 scripts/harness/thinking.sh report --out artifacts/harness/thinking/RUN
 ```
 
+進み具合は `python3 scripts/harness/thinking_progress.py .` で見られる(記録を読むだけ)。
 途中で止めても、同じ `run` で続きから始まる。設定か方式を変えたら `--out` も変える。
 公開問題は `--public gsm8k=20 --public math500=20 --public code=20` で足せる(取得時に中身を照合する)。
 
@@ -24,7 +25,16 @@ scripts/harness/thinking.sh report --out artifacts/harness/thinking/RUN
 | `core` | 今のまま、思考なし、短いメモ、数式、疑似コード、Python実行、Rust |
 | `prompt` | `core` に、詳しい自然言語、圧縮英語、JSON、論理式、Z3実行、Lean風、アセンブリを加えたもの |
 | `grammar` | 数式と疑似コードを文法で強制したもの |
+| `lang-think` | 10言語で考えるだけ(`r14a` など) |
+| `lang-run` | 10言語でプログラムを書き、実行した出力を答えにする(`r14x` など) |
 
+10言語は Go、Lua、Haskell、Common Lisp、Forth、Lean 4、Prolog、Datalog、SMT-LIB、LLVM IR。
+`lang-run` の前に、`scripts/harness/thinking_tools.sh` で処理系を1つのフォルダに入れる
+(管理者権限なし、約8GB。場所は `THINKING_TOOLS` で変えられる)。
+
+- Datalog は clingo、SMT-LIB は Z3 で実行する。Lean 4 は型検査と `#eval` までで、問題と
+  プログラムが合っていることの証明ではない。Mathlib は使わない。
+- `code` の問題は Python の関数を求めるので、`lang-run` とは一緒に使えない。
 - 指示だけの方式も、思考の最初の1行をこちらで書いてから続きを書かせる。
 - 文法の方式は、Basalt を `--gbnf-grammar on` で起動したときだけ動く。
 - `r10`(Lean風)は書き方だけで、Lean では検証しない。`r09` は使う Python に `z3-solver` が要る。

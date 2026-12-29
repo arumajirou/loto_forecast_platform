@@ -7,6 +7,8 @@ baseline = "r00"
 core = ["r00", "n00", "r03", "r04", "r05", "r06", "r11"]
 prompt = ["r00", "n00", "r01", "r02", "r03", "r04", "r05", "r06", "r07", "r08", "r09", "r10", "r11", "r12"]
 grammar = ["r00", "g04", "g05"]
+lang-think = ["r14a", "r18a", "r21a", "r23a", "r24a", "r27a", "r28a", "r29a", "r30a", "r39a"]
+lang-run = ["r14x", "r18x", "r21x", "r23x", "r24x", "r27x", "r28x", "r29x", "r30x", "r39x"]
 
 [[mode]]
 id = "r00"
@@ -101,3 +103,66 @@ id = "g05"
 title = "疑似コード(文法で強制)"
 system = "While thinking, write only short pseudocode with the values it computes. No sentences."
 grammar_file = "pseudo.gbnf"
+
+# Each language gives two modes: ID + "a" only thinks in it, ID + "x" writes a program in it that
+# is executed (needs scripts/harness/thinking_tools.sh).
+
+[[language]]
+id = "r14"
+name = "Go"
+title = "Go"
+executor = "go"
+
+[[language]]
+id = "r18"
+name = "Lua"
+title = "Lua"
+executor = "lua"
+
+[[language]]
+id = "r21"
+name = "Haskell"
+title = "Haskell"
+executor = "haskell"
+
+[[language]]
+id = "r23"
+name = "Common Lisp"
+title = "Lisp"
+executor = "lisp"
+
+[[language]]
+id = "r24"
+name = "Forth"
+title = "Forth"
+executor = "forth"
+
+[[language]]
+id = "r27"
+name = "Lean 4"
+title = "Lean 4"
+executor = "lean"
+
+[[language]]
+id = "r28"
+name = "Prolog"
+title = "Prolog"
+executor = "prolog"
+
+[[language]]
+id = "r29"
+name = "Datalog"
+title = "Datalog"
+executor = "datalog"
+
+[[language]]
+id = "r30"
+name = "SMT-LIB"
+title = "SMT-LIB"
+executor = "smt"
+
+[[language]]
+id = "r39"
+name = "LLVM IR"
+title = "LLVM IR"
+executor = "llvm"

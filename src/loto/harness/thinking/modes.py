@@ -6,10 +6,12 @@ import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from .languages import LANGUAGES
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[4] / "configs/harness/thinking/modes.toml"
 CLOSE_TOKEN = "@CLOSE@"
-EXECUTORS = ("", "python")
 
 
 @dataclass(frozen=True)
@@ -47,10 +49,35 @@ class ModeSet:
         return [self.modes[name] for name in dict.fromkeys(wanted)]
 
 
+def _pair(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """One language, two modes: `a` only thinks in it, `x` writes a program that is executed."""
+    name = row["name"]
+    think = f"While thinking, write only short {name} code with the values it computes as comments."
+    plan = (
+        "Do not work out results in your head. Think only about which program solves the task, in "
+        f"a few short lines, then write it in {name}. The program will be executed for you."
+    )
+    return [
+        {
+            "id": f"{row['id']}a",
+            "title": f"{row['title']}で考える",
+            "system": f"{think} No sentences.",
+            "seed": f"{name} only.\n",
+        },
+        {
+            "id": f"{row['id']}x",
+            "title": f"{row['title']}を書いて実行",
+            "system": plan,
+            "seed": "Plan the program, do not compute by hand.\n",
+            "executor": row["executor"],
+        },
+    ]
+
+
 def load_modes(path: Path = DEFAULT_CONFIG) -> ModeSet:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     modes: dict[str, Mode] = {}
-    for raw in data["mode"]:
+    for raw in [*data["mode"], *(m for row in data["language"] for m in _pair(row))]:
         entry = dict(raw)
         grammar_file = entry.pop("grammar_file", None)
         if grammar_file:
@@ -58,7 +85,7 @@ def load_modes(path: Path = DEFAULT_CONFIG) -> ModeSet:
         mode = Mode(**entry)
         if mode.id in modes:
             raise ValueError(f"duplicate mode {mode.id}")
-        if mode.executor not in EXECUTORS:
+        if mode.executor and mode.executor not in LANGUAGES:
             raise ValueError(f"{mode.id}: unknown executor {mode.executor!r}")
         if mode.grammar and CLOSE_TOKEN not in mode.grammar:
             raise ValueError(f"{mode.id}: the grammar must end the thinking with {CLOSE_TOKEN}")
