@@ -49,14 +49,23 @@ class ModeSet:
         return [self.modes[name] for name in dict.fromkeys(wanted)]
 
 
-def _pair(row: dict[str, Any]) -> list[dict[str, Any]]:
-    """One language, two modes: `a` only thinks in it, `x` writes a program that is executed."""
+def _of_language(row: dict[str, Any], folder: Path) -> list[dict[str, Any]]:
+    """One language, three modes: `a` only thinks in it, `x` writes a program that is executed, `s`
+    does the same after reading the skill, a short how-to text for that language."""
     name = row["name"]
     think = f"While thinking, write only short {name} code with the values it computes as comments."
     plan = (
         "Do not work out results in your head. Think only about which program solves the task, in "
         f"a few short lines, then write it in {name}. The program will be executed for you."
     )
+    run = {
+        "id": f"{row['id']}x",
+        "title": f"{row['title']}を書いて実行",
+        "system": plan,
+        "seed": "Plan the program, do not compute by hand.\n",
+        "executor": row["executor"],
+    }
+    skill = (folder / "skills" / f"{row['executor']}.md").read_text(encoding="utf-8")
     return [
         {
             "id": f"{row['id']}a",
@@ -64,12 +73,12 @@ def _pair(row: dict[str, Any]) -> list[dict[str, Any]]:
             "system": f"{think} No sentences.",
             "seed": f"{name} only.\n",
         },
+        run,
         {
-            "id": f"{row['id']}x",
-            "title": f"{row['title']}を書いて実行",
-            "system": plan,
-            "seed": "Plan the program, do not compute by hand.\n",
-            "executor": row["executor"],
+            **run,
+            "id": f"{row['id']}s",
+            "title": f"{row['title']}+スキル",
+            "system": f"{plan}\n\n{skill.strip()}",
         },
     ]
 
@@ -77,11 +86,17 @@ def _pair(row: dict[str, Any]) -> list[dict[str, Any]]:
 def load_modes(path: Path = DEFAULT_CONFIG) -> ModeSet:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     modes: dict[str, Mode] = {}
-    for raw in [*data["mode"], *(m for row in data["language"] for m in _pair(row))]:
+    for raw in [
+        *data["mode"],
+        *(m for row in data["language"] for m in _of_language(row, path.parent)),
+    ]:
         entry = dict(raw)
         grammar_file = entry.pop("grammar_file", None)
         if grammar_file:
             entry["grammar"] = (path.parent / grammar_file).read_text(encoding="utf-8")
+        if name := entry.pop("skill", None):
+            text = (path.parent / "skills" / f"{name}.md").read_text(encoding="utf-8")
+            entry["system"] = f"{entry['system']}\n\n{text.strip()}"
         mode = Mode(**entry)
         if mode.id in modes:
             raise ValueError(f"duplicate mode {mode.id}")

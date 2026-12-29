@@ -163,7 +163,7 @@ def _prepare(args: argparse.Namespace, out: Path) -> list[sets.Problem]:
         "public": args.public,
         "seed": args.seed,
         "modes_sha256": hashlib.sha256(
-            b"".join(p.read_bytes() for p in sorted(args.config.parent.glob("*.*")))
+            b"".join(p.read_bytes() for p in sorted(args.config.parent.rglob("*.*")))
         ).hexdigest(),
     }
     if meta_path.exists():

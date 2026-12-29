@@ -26,6 +26,7 @@ scripts/harness/thinking.sh report --out artifacts/harness/thinking/RUN
 | `prompt` | `core` に、詳しい自然言語、圧縮英語、JSON、論理式、Z3実行、Lean風、アセンブリを加えたもの |
 | `grammar` | 数式と疑似コードを文法で強制したもの |
 | `lang-think` | 10言語で考えるだけ(`r14a` など) |
+| `lang-skill` | `lang-run` と Python 実行に、言語ごとの手順書(`skills/*.md`)を渡したもの(`r14s` など) |
 | `lang-run` | 10言語でプログラムを書き、実行した出力を答えにする(`r14x` など) |
 
 10言語は Go、Lua、Haskell、Common Lisp、Forth、Lean 4、Prolog、Datalog、SMT-LIB、LLVM IR。
@@ -34,6 +35,7 @@ scripts/harness/thinking.sh report --out artifacts/harness/thinking/RUN
 
 - Datalog は clingo、SMT-LIB は Z3 で実行する。Lean 4 は型検査と `#eval` までで、問題と
   プログラムが合っていることの証明ではない。Mathlib は使わない。
+- 手順書は一般的な書き方だけで、測定に使う問題の答えや例は入れない。長さの分、入力の処理も増える。
 - `code` の問題は Python の関数を求めるので、`lang-run` とは一緒に使えない。
 - 指示だけの方式も、思考の最初の1行をこちらで書いてから続きを書かせる。
 - 文法の方式は、Basalt を `--gbnf-grammar on` で起動したときだけ動く。

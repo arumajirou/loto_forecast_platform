@@ -47,6 +47,7 @@ def screen(root: Path, now: float) -> str:
     for row in config.get("language", []):
         titles[row["id"] + "a"] = row["title"] + "で考える"
         titles[row["id"] + "x"] = row["title"] + "を書いて実行"
+        titles[row["id"] + "s"] = row["title"] + "+スキル"
     out = []
     for path in runs:
         rows = read(path)

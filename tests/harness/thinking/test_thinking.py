@@ -356,6 +356,25 @@ def test_language_runs_isolated(name: str) -> None:
     assert not broken.ok and broken.stdout + broken.stderr
 
 
+@pytest.mark.parametrize("name", LANGUAGES)
+def test_skill_example_runs(name: str) -> None:
+    text = (DEFAULT_CONFIG.parent / "skills" / f"{name}.md").read_text(encoding="utf-8")
+    code = LANGUAGES[name].block(text)
+    assert code and len(text) < 3000
+    if name != "python" and not tools_dir().is_dir() or sandbox.available():
+        pytest.skip("needs scripts/harness/thinking_tools.sh and bwrap")
+    result = sandbox.run_program(code, name)
+    assert result.ok and LANGUAGES[name].read(result.stdout), result.stderr
+
+
+def test_skill_is_the_only_difference() -> None:
+    for run, skilled in zip(MODES.groups["lang-run"], MODES.groups["lang-skill"][1:], strict=True):
+        a, b = MODES.modes[run], MODES.modes[skilled]
+        assert (a.seed, a.executor) == (b.seed, b.executor)
+        assert b.system.startswith(a.system) and "# Skill" in b.system
+    assert MODES.modes["r06s"].system.startswith(MODES.modes["r06"].system)
+
+
 def test_answers_of_solvers_and_code_blocks() -> None:
     smt, datalog = LANGUAGES["smt"], LANGUAGES["datalog"]
     assert smt.read('sat\n((answer "Fumi"))\n') == "Fumi" and smt.read("unsat\n") == ""
