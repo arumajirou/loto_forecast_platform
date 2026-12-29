@@ -25,7 +25,15 @@ SELF_TEST_RULE = (
 )
 TRIAL = f"{THINK_CLOSE}\n\nANSWER: "
 TRIAL_TOKENS = 32
+# SABER (arXiv 2608.27963): the same question asked plainly and after doubting the thinking so far.
+PLAIN = "\n\nWait, let me summarize. The answer is \\boxed{"
+DOUBT = (
+    "\n\nWait, I think my previous reasoning was incorrect. "
+    "After correcting it, the answer is \\boxed{"
+)
+BRANCH_TOKENS = 10
 Runner = Callable[[str], RunResult]
+Call = Callable[[str, int, int], tuple[str, str]]  # prompt, token limit, what to add to the seed
 
 
 @dataclass(frozen=True)
@@ -107,29 +115,56 @@ def _system(problem: Problem, mode: Mode) -> str:
     return f"{mode.system}\n\n{rule}".strip()
 
 
+def _boxed(text: str) -> str:
+    """What stands before the brace that closes the box; a long answer may be cut off."""
+    depth = 0
+    for at, char in enumerate(text):
+        depth += {"{": 1, "}": -1}.get(char, 0)
+        if depth < 0:
+            return normalize(text[:at])
+    return normalize(text)
+
+
+def _stands(ask: Call, prompt: str, samples: int, attempt: Attempt) -> bool:
+    """Whether doubt leaves the answers as they are: both branches give the same answers equally
+    often. The paper also weighs token probabilities, which Basalt's raw API does not return."""
+    left: list[str] = []
+    for n in range(2 * samples):
+        branch = PLAIN if n < samples else DOUBT
+        answer = _boxed(ask(prompt + branch, BRANCH_TOKENS, n + 1)[0])
+        attempt.probes += 1
+        if n < samples and answer:
+            left.append(answer)
+        elif n >= samples and answer in left:
+            left.remove(answer)
+        else:
+            return False  # no answer yet, or one that only doubt brings up
+    return True
+
+
 def _think_until_settled(
-    call: Callable[[str, int], tuple[str, str]],
-    prompt: str,
-    mode: Mode,
-    limit: int,
-    attempt: Attempt,
+    call: Call, prompt: str, mode: Mode, limit: int, attempt: Attempt
 ) -> tuple[str, str]:
-    """Think in pieces and ask for a trial answer after each. Equal trial answers in a row end the
-    thinking. The trial is not part of the thinking that goes on; its cost is counted."""
+    """Think in pieces and ask for trial answers after each; steady answers end the thinking. The
+    trials are not part of the thinking that goes on; their cost is counted."""
     text, last, same, spent = "", "", 0, 0
     while True:
         room = min(mode.probe_every, limit - spent)
-        part, finish = call(prompt + text, room)
+        part, finish = call(prompt + text, room, 0)
         text += part
         spent += room
         if THINK_CLOSE in text or finish != "length" or spent >= limit:
             return text, finish
-        reply = call(prompt + text + TRIAL, TRIAL_TOKENS)[0].strip()
-        trial = normalize(reply.splitlines()[0]) if reply else ""
-        attempt.probes += 1
-        same = same + 1 if trial and trial == last else 1
-        last = trial
-        if trial and same >= mode.probe_agree:
+        if mode.probe_doubt:
+            steady = _stands(call, prompt + text, mode.probe_doubt, attempt)
+        else:
+            reply = call(prompt + text + TRIAL, TRIAL_TOKENS, 0)[0].strip()
+            trial = normalize(reply.splitlines()[0]) if reply else ""
+            attempt.probes += 1
+            same = same + 1 if trial and trial == last else 1
+            last = trial
+            steady = bool(trial) and same >= mode.probe_agree
+        if steady:
             attempt.settled = True
             return text, "settled"
 
@@ -145,8 +180,10 @@ def _generate(
 ) -> str:
     """Think as the mode asks, then reply. Adds the cost to `attempt` and returns the reply."""
 
-    def call(prompt: str, limit: int, grammar: str | None = None) -> tuple[str, str]:
-        done = client.complete(prompt, limit, seed, grammar)
+    def call(
+        prompt: str, limit: int, shift: int = 0, grammar: str | None = None
+    ) -> tuple[str, str]:
+        done = client.complete(prompt, limit, seed + shift, grammar, mode.model)
         attempt.calls += 1
         attempt.llm_seconds += done.seconds
         attempt.prompt_tokens += done.prompt_tokens
@@ -164,7 +201,7 @@ def _generate(
     if probe and mode.probe_every:
         text, finish = _think_until_settled(call, prompt, mode, limit, attempt)
     else:
-        text, finish = call(prompt, limit, grammar)
+        text, finish = call(prompt, limit, grammar=grammar)
     thinking, closed, reply = text.partition(THINK_CLOSE)
     attempt.think_tokens += len(client.tokenize(thinking))
     attempt.thinking += thinking

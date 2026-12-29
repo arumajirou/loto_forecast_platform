@@ -49,6 +49,11 @@ def check(client: RawClient, modes: list[Mode], say: Say) -> list[str]:
             say(f"{mode.id}: 文法を使える({done.completion_tokens}トークン)")
         except ServerError as exc:
             bad.append(f"{mode.id}: 文法を使えない: {exc}")
+    for mode in (m for m in modes if m.model):
+        try:
+            client.complete(prompt, 4, 1, model=mode.model)
+        except ServerError as exc:
+            bad.append(f"{mode.id}: サーバーに {mode.model} がない: {exc}")
     if reason := available():
         bad.append(f"プログラムを隔離して実行できない: {reason}")
     return bad

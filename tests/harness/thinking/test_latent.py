@@ -23,7 +23,7 @@ from loto.harness.thinking.problems import Problem  # noqa: E402
 
 VOCAB, CLOSE, NEWLINE, EOS = 40, 7, 8, 9
 PROMPT = [1, 2, 3, 4]
-ALL = list(KINDS.values())
+ALL = [kind for kind in KINDS.values() if kind != "steer"]
 
 
 @pytest.fixture(scope="module", params=["qwen2", "qwen3_5"])
@@ -124,3 +124,17 @@ def test_attempts_are_graded_after_the_thinking(model: Any) -> None:
     [result] = attempts([row], problem, 4, 0.5, lambda ids: text)
     assert result.correct and result.thinking == "ANSWER: 4"
     assert result.seconds == len(row.ids) * 0.5
+
+
+def test_selar_mixes_only_when_in_doubt() -> None:
+    table = torch.eye(4)
+    s = Sampling(temperature=1.0, top_p=1.0, top_k=4, selar_k=3)
+    rng = torch.Generator().manual_seed(0)
+    token, vector, _ = step(torch.tensor([9.0, 1.0, 0.0, 0.0]), "selar", table, s, rng)
+    assert torch.equal(vector, table[token])
+    logits = torch.tensor([1.0, 0.8, 0.6, -50.0])
+    top = torch.softmax(logits, -1)[:3]
+    doubt = float(-(top * top.log()).sum() / torch.tensor(3.0).log())
+    want = torch.cat([top, torch.zeros(1)])
+    want = want + doubt * (want - table[0])
+    assert torch.allclose(step(logits, "selar", table, s, rng)[1], want, atol=1e-4)

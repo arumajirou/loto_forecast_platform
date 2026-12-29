@@ -383,6 +383,40 @@ def test_equal_trial_answers_end_the_thinking(fake: Fake) -> None:
     assert result.calls == 7 and result.output_tokens == 3 + 4 + 2
 
 
+def _doubted(rounds: list[tuple[list[str], list[str]]]) -> Script:
+    """For each round, the answers asked plainly and the ones asked with doubt."""
+    plain = iter([a for p, _ in rounds for a in p])
+    doubt = iter([a for _, d in rounds for a in d])
+
+    def script(body: dict[str, Any]) -> tuple[str, str]:
+        if body["prompt"].endswith("boxed{"):
+            doubted = "was incorrect" in body["prompt"]
+            return next(doubt if doubted else plain), "length"
+        if "</think>" in body["prompt"]:
+            return "ANSWER: 5", "stop"
+        return "a ", "length"
+
+    return script
+
+
+def test_answers_that_survive_doubt_end_the_thinking(fake: Fake) -> None:
+    four = ["5}.", "**5**} so", "6}", "5"]
+    fake.script = _doubted([(four, ["7}"]), (four, ["6}", "5} x", "5}", "5}"])])
+    result = attempt(fake, "a04")
+    assert result.settled and result.correct and result.thinking == "a a "
+    assert result.probes == 5 + 8  # an answer only doubt brings up ends the first round early
+    asked = [r for r in fake.requests if r["prompt"].endswith("boxed{")]
+    assert {r["max_tokens"] for r in asked} == {10}
+    assert len({r["seed"] for r in asked}) == 8  # or every sample would be the same
+    assert fake.requests[-1]["prompt"].endswith("a a </think>\n\n")
+
+
+def test_a_boxed_answer_may_hold_braces(fake: Fake) -> None:
+    fake.script = _doubted([(["\\frac{1}{2}} is"], ["\\frac{1}{3}}"]), (["x_{1}}"], ["x_{1}}."])])
+    result = attempt(fake, "a01")
+    assert (result.settled, result.probes, result.thinking) == (True, 4, "a a ")
+
+
 def test_empty_trial_answers_never_settle(fake: Fake) -> None:
     fake.script = _probing(["", " ", ""], [("a ", "length")] * 3 + [("b</think>ANSWER: 5", "stop")])
     result = attempt(fake, "e02")
@@ -415,3 +449,9 @@ def test_think_cap_closes_the_thinking(fake: Fake) -> None:
 
 def no_run(code: str) -> sandbox.RunResult:
     raise AssertionError("nothing to run")
+
+
+def test_a_mode_can_name_an_adapter_of_the_server(fake: Fake) -> None:
+    attempt(fake, "s05")
+    attempt(fake, "r00")
+    assert [r["model"] for r in fake.requests] == ["qwen4-steered", "m"]

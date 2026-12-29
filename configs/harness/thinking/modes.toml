@@ -7,7 +7,8 @@ baseline = "r00"
 core = ["r00", "n00", "r03", "r04", "r05", "r06", "r11"]
 prompt = ["r00", "n00", "r01", "r02", "r03", "r04", "r05", "r06", "r07", "r08", "r09", "r10", "r11", "r12"]
 grammar = ["r00", "g04", "g05"]
-early = ["r00", "p01", "b05", "b10", "e02", "e03"]
+early = ["r00", "p01", "b05", "b10", "e02", "e03", "a01", "a04"]
+steer = ["r00", "s05"]
 
 [[mode]]
 id = "r00"
@@ -130,3 +131,23 @@ id = "e03"
 title = "仮の答えが3回続けて同じなら終える"
 probe_every = 256
 probe_agree = 3
+
+# SABER without its probability part. The paper asks where the model writes "Wait", which
+# Swift-Qwen4 hardly does, so these ask at fixed steps.
+[[mode]]
+id = "a01"
+title = "疑っても答えが変わらなければ終える(各1回)"
+probe_every = 256
+probe_doubt = 1
+
+[[mode]]
+id = "a04"
+title = "疑っても答えが変わらなければ終える(各4回、SABER)"
+probe_every = 256
+probe_doubt = 4
+
+# Needs a Basalt config with an adapter entry of this alias (docs/harness/THINKING_MODES.md).
+[[mode]]
+id = "s05"
+title = "確かめ直しを弱める(活性値の制御)"
+model = "qwen4-steered"

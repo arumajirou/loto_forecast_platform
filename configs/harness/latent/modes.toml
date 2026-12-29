@@ -3,7 +3,8 @@
 baseline = "l00"
 
 [groups]
-latent = ["l00", "l01", "l02", "l03"]
+latent = ["l00", "l01", "l02", "l03", "l04"]
+steer = ["l00", "l05"]
 
 [[mode]]
 id = "l00"
@@ -20,3 +21,11 @@ title = "Soft Thinking + Gumbelの乱数"
 [[mode]]
 id = "l03"
 title = "CoTS(迷った分だけ混ぜる)"
+
+[[mode]]
+id = "l04"
+title = "SeLaR(迷った所だけ混ぜる)"
+
+[[mode]]
+id = "l05"
+title = "確かめ直しを弱める(活性値の制御)"

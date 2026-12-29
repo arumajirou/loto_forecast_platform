@@ -24,7 +24,8 @@ scripts/harness/thinking.sh report --out artifacts/harness/thinking/RUN
 | `core` | 今のまま、思考なし、短いメモ、数式、疑似コード、Python実行、Rust |
 | `prompt` | `core` に、詳しい自然言語、圧縮英語、JSON、論理式、Z3実行、Lean風、アセンブリを加えたもの |
 | `grammar` | 数式と疑似コードを文法で強制したもの |
-| `early` | 書き方は変えず、思考を早く終えるもの(指示、512/1024トークンで打ち切り、仮の答えの一致) |
+| `early` | 書き方は変えず、思考を早く終えるもの(指示、512/1024トークンで打ち切り、仮の答えの一致、SABER) |
+| `steer` | 確かめ直しを弱めるベクトルを付けた、Basalt の別名モデル(下の「活性値の制御」) |
 
 - 指示だけの方式も、思考の最初の1行をこちらで書いてから続きを書かせる。
 - 文法の方式は、Basalt を `--gbnf-grammar on` で起動したときだけ動く。
@@ -32,6 +33,10 @@ scripts/harness/thinking.sh report --out artifacts/harness/thinking/RUN
 
 - `e02` と `e03` は、256トークン考えるごとに仮の答えを短く書かせ、2回または3回続けて同じなら思考を
   終える。仮の答えにかかった時間とトークンも含めて測る。`code` の問題では仮の答えを聞かない。
+- `a01` と `a04` は SABER(arXiv 2608.27963)。同じ所で「まとめると答えは」と「今までの推論は誤りだった、
+  直すと答えは」の2通りを1回または4回ずつ聞き、答えの集まりが同じなら思考を終える。論文との違いは2つ。
+  Basalt の生の API は確率を返さないので、確率の項がない。Swift-Qwen4 は「Wait」をほとんど書かないので、
+  「Wait」の所ではなく256トークンごとに聞く。
 
 ## 測り方
 
@@ -66,3 +71,29 @@ python -m loto.harness.thinking report --config configs/harness/latent/modes.tom
 - 1問につき4方式を4回ずつ、同じ入力の16行としてまとめて動かす。
 - 「秒」は、トークン数に1手の実測時間を掛けた値。方式どうしの長さの比であり、Basalt の速さではない。
 - `l03`(CoTS)は論文の式から書いた。論文が別に守っている数学記号の一覧は入れていない。
+- `l04`(SeLaR)は、上位3候補の迷いが大きい所だけ混ぜる。長さはほとんど変わらず、正答率を上げる方式。
+
+## 活性値の制御(steer)
+
+モデルの内部で「もう一度確かめよう」に当たる向きを見つけ、思考中だけ弱める(Reflection Steering、
+arXiv 2608.25542)。再学習は要らない。向きは3段階で確かめる。
+
+```bash
+# 1. 小型モデルの普通の思考(l00)から向きを作る
+python -m loto.harness.thinking.steer --model Qwen/Qwen3.5-4B --revision SHA \
+  --records artifacts/harness/thinking/latent-1 --mode l00 --out reflection.gguf
+# 2. 別の seed の問題で、弱めた場合と比べる
+python -m loto.harness.thinking.latent run --model Qwen/Qwen3.5-4B --revision SHA \
+  --modes steer --steer reflection.gguf --seed 2 --out artifacts/harness/thinking/steer-1
+```
+
+3. 効果があれば、Swift-Qwen4 の BF16 の重み(約111GB)で向きを作り直し(`--records` に `r00` の記録、
+   `--offload` に空きのあるフォルダ)、Basalt の設定に別名を足す。
+
+```json
+{ "alias": "qwen4-steered", "base": "今の別名",
+  "adapter": { "file": "reflection.gguf", "mode": "project", "decode-only": true } }
+```
+
+設定を足すには Basalt の再起動が要る。その後 `scripts/harness/thinking.sh run --modes steer` で比べる。
+向きのファイルは作ったモデルにしか使えない。強さは `--strength`(既定0.3)で、論文の α=0.7 に当たる。

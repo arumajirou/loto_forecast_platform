@@ -7,15 +7,18 @@ All modes and repeats of a problem run as one batch with the same prompt, so the
 step. `seconds` is tokens times the measured time of one step: it compares lengths, not engines.
 
 Sources: Soft Thinking (arXiv 2505.15778), its Gumbel variant (arXiv 2508.03440), CoTS
-(arXiv 2610.20642, without its list of protected math symbols).
+(arXiv 2610.20642) and SeLaR (arXiv 2604.08299), both without their lists of protected math symbols.
+`steer` writes ordinary tokens and changes the activations instead (see steer.py).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import time
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -25,9 +28,17 @@ import torch
 from . import problems as sets
 from .modes import DEFAULT_CONFIG, load_modes
 from .solve import ANSWER_RULE, Attempt, final_answer, is_right
+from .steer import Steer, read_gguf
 
 LATENT_CONFIG = DEFAULT_CONFIG.parents[1] / "latent/modes.toml"
-KINDS = {"l00": "token", "l01": "soft", "l02": "gumbel", "l03": "cots"}
+KINDS = {
+    "l00": "token",
+    "l01": "soft",
+    "l02": "gumbel",
+    "l03": "cots",
+    "l04": "selar",
+    "l05": "steer",
+}
 CLOSE = "</think>"
 
 
@@ -38,6 +49,8 @@ class Sampling:
     top_p: float = 0.95
     soft_k: int = 10  # candidates Soft Thinking mixes
     cots_k: int = 3  # the CoTS paper's value for Qwen3.5-4B
+    selar_k: int = 3
+    selar_gate: float = 0.5  # share of the largest entropy above which SeLaR mixes
     gumbel_t: float = 0.5
     calm_entropy: float = 0.01  # Soft Thinking stops after calm_steps steps below this entropy
     calm_steps: int = 256
@@ -88,6 +101,13 @@ def step(
         top, ids = probs.topk(min(s.cots_k, probs.shape[-1]))
         mixed = (top / top.sum()).to(table.dtype) @ table[ids]
         vector = (1 - weight) * vector + weight * mixed
+    if kind == "selar":
+        top, ids = probs.topk(min(s.selar_k, probs.shape[-1]))
+        top = top / top.sum()
+        doubt = float(-(top * top.clamp_min(1e-12).log()).sum() / math.log(max(2, s.selar_k)))
+        if doubt > s.selar_gate:
+            mixed = top.to(table.dtype) @ table[ids]
+            vector = mixed + doubt * (mixed - table[ids[0]])  # away from the likeliest token
     return token, vector, entropy
 
 
@@ -103,9 +123,12 @@ def generate(
     answer_limit: int,
     sampling: Sampling,
     seed: int,
+    steer: Steer | None = None,
 ) -> tuple[list[Row], float]:
     """One row per kind, all from the same prompt. `close` is `</think>` and what follows it.
     Returns the rows and the mean seconds of one step."""
+    if "steer" in kinds and steer is None:
+        raise ValueError("the kind steer needs a direction")
     table = model.get_input_embeddings().weight
     rows = [Row(kind, []) for kind in kinds]
     rngs = [torch.Generator(table.device).manual_seed(seed * 1009 + i) for i in range(len(rows))]
@@ -126,7 +149,10 @@ def generate(
         if all(row.done for row in rows):
             return rows, (time.monotonic() - started) / max(1, steps)
         batch = torch.stack(vectors).unsqueeze(1)
-        out = model(inputs_embeds=batch, cache=out.past_key_values, use_cache=True)
+        if steer:  # the prompt was read without it, as with Basalt's decode-only
+            steer.rows = [r.kind == "steer" and r.thinking and not r.done for r in rows]
+        with steer.on(model) if steer else nullcontext():
+            out = model(inputs_embeds=batch, cache=out.past_key_values, use_cache=True)
         steps += 1
 
 
@@ -198,6 +224,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--think-tokens", type=int, default=2_048)
     parser.add_argument("--answer-tokens", type=int, default=512)
     parser.add_argument("--minutes", type=float, default=90.0)
+    parser.add_argument("--modes", default="latent", help="mode and group ids, comma separated")
+    parser.add_argument("--steer", type=Path, help="the direction for l05, from steer.py")
     args = parser.parse_args(argv)
     if (args.out / "attempts.jsonl").exists():
         parser.error(f"{args.out} already holds a run")
@@ -212,7 +240,8 @@ def main(argv: list[str] | None = None) -> int:
     for name, count in (item.split("=") for item in args.public):
         problems += sets.public(name, int(count), args.seed)
     problems = [p for p in problems if p.category != sets.CODE]
-    modes = load_modes(LATENT_CONFIG).select(["latent"])
+    modes = load_modes(LATENT_CONFIG).select(args.modes.split(","))
+    steer = Steer(read_gguf(args.steer)) if args.steer else None
     kinds = [KINDS[m.id] for m in modes for _ in range(args.repeats)]
     close = tokenizer.encode(CLOSE + "\n\n", add_special_tokens=False)
     if tokenizer.decode(close[:1]) != CLOSE:
@@ -251,6 +280,7 @@ def main(argv: list[str] | None = None) -> int:
                 answer_limit=args.answer_tokens,
                 sampling=Sampling(),
                 seed=args.seed + n,
+                steer=steer,
             )
             tries = attempts(rows, problem, len(prompt), step_s, tokenizer.decode)
             for i, attempt in enumerate(tries):
