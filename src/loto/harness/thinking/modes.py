@@ -23,6 +23,7 @@ class Mode:
     grammar: str = ""
     executor: str = ""
     think: bool = True
+    optional: bool = False  # the model may answer directly instead of writing a program
 
     def grammar_for(self, close_id: int) -> str:
         """The GBNF text; the thinking can only end with the model's real </think> token."""

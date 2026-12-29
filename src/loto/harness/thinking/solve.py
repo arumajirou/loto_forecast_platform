@@ -16,6 +16,7 @@ from .sandbox import RunResult
 
 ANSWER_RULE = "End your reply with one line `ANSWER: <value>` that holds only the final value."
 PROGRAM_RULE = "Reply with exactly one ```{} code block. It must compute the result and {}."
+CHOICE_RULE = "If you write a program: {} If you solve it yourself: {}"
 CODE_RULE = "Reply with exactly one ```python code block that holds the whole program."
 SELF_TEST_RULE = (
     " Below the function, add a few assert statements for normal and boundary cases; the program "
@@ -84,6 +85,10 @@ def normalize(value: str) -> str:
     return text
 
 
+def answered_directly(reply: str, mode: Mode) -> bool:
+    return not LANGUAGES[mode.executor].block(reply) and bool(final_answer(reply))
+
+
 def is_right(answer: str, expected: str) -> bool:
     return normalize(answer) == normalize(expected)
 
@@ -96,6 +101,8 @@ def _system(problem: Problem, mode: Mode) -> str:
         if mode.executor:
             language = LANGUAGES[mode.executor]
             rule = PROGRAM_RULE.format(language.fences[0], language.output)
+            if mode.optional:
+                rule = CHOICE_RULE.format(rule, ANSWER_RULE)
     return f"{mode.system}\n\n{rule}".strip()
 
 
@@ -156,7 +163,7 @@ def solve(
     attempt.reply = _generate(client, messages, mode, settings, seed, attempt)
     if problem.category == CODE and mode.executor not in ("", "python"):
         raise ValueError(f"{mode.id}: code problems ask for Python, not {mode.executor}")
-    if mode.executor:
+    if mode.executor and not (mode.optional and answered_directly(attempt.reply, mode)):
         result = _execute(attempt, mode.executor, run)
         if not result.ok:
             attempt.rounds = 2

@@ -19,7 +19,7 @@ from .client import THINK_CLOSE, RawClient, ServerError
 from .modes import DEFAULT_CONFIG, Mode, load_modes
 from .report import markdown, summarize
 from .sandbox import available, run_program
-from .solve import Attempt, Runner, Settings, final_answer, is_right, solve
+from .solve import Attempt, Runner, Settings, answered_directly, final_answer, is_right, solve
 
 Say = Callable[[str], None]
 MAX_ERRORS_IN_A_ROW = 5
@@ -127,7 +127,8 @@ def regrade(record: dict[str, Any], mode: Mode) -> dict[str, Any]:
     """Grade the stored reply again, so that a fix of the grading reaches finished attempts."""
     if record["error"] or record["category"] == sets.CODE:
         return record
-    answer = record["answer"] if mode.executor else final_answer(record["reply"])
+    ran = mode.executor and not (mode.optional and answered_directly(record["reply"], mode))
+    answer = record["answer"] if ran else final_answer(record["reply"])
     return {**record, "answer": answer, "correct": is_right(answer, record["expected"])}
 
 

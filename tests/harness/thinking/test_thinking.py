@@ -158,6 +158,15 @@ def test_program_output_is_the_answer(fake: Fake) -> None:
     assert result.correct and result.answer == "5" and result.run_seconds > 0
 
 
+def test_optional_program(fake: Fake) -> None:
+    fake.script = lambda body: ("own</think>\nANSWER: 5", "stop")
+    result = attempt(fake, "r13")
+    assert result.correct and result.calls == 1 and result.run_seconds == 0
+    fake.script = lambda body: ("program</think>\n```python\nprint(2+3)\n```", "stop")
+    result = attempt(fake, "r13")
+    assert result.correct and result.run_seconds > 0
+
+
 def test_failed_program_gets_one_correction(fake: Fake) -> None:
     fake.script = lambda body: (
         ("fix</think>\n```python\nprint(5)\n```", "stop")

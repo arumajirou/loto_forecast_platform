@@ -1,6 +1,7 @@
 # Thinking modes. `system` tells the model how to think, `seed` is written for it as the first
 # words of its thinking, `grammar_file` makes other text impossible (needs a server started with
-# --gbnf-grammar on), `skill` adds skills/NAME.md to `system`, `executor = "python"` runs the program it answers with.
+# --gbnf-grammar on), `skill` adds skills/NAME.md to `system`, `executor = "python"` runs the
+# program it answers with; with `optional = true` it may also answer without a program.
 baseline = "r00"
 
 [groups]
@@ -63,6 +64,14 @@ system = "Do not work out results in your head. Think only about which program s
 seed = "Plan the program, do not compute by hand.\n"
 executor = "python"
 skill = "python"
+
+[[mode]]
+id = "r13"
+title = "Pythonか普通の思考を自動で選ぶ"
+system = "First decide how to solve the task. If a short program can compute the answer from the given data (dates, counting, checking rules on rows, following code step by step, trying all combinations), do not work it out in your head: write that program and it will be executed for you. If the task needs insight, algebra or logic that is hard to program, think as usual and answer yourself."
+seed = "Program or own reasoning?"
+executor = "python"
+optional = true
 
 [[mode]]
 id = "r07"

@@ -33,6 +33,7 @@ scripts/harness/thinking.sh report --out artifacts/harness/thinking/RUN
 `lang-run` の前に、`scripts/harness/thinking_tools.sh` で処理系を1つのフォルダに入れる
 (管理者権限なし、約8GB。場所は `THINKING_TOOLS` で変えられる)。
 
+- `r13` は、問題を見てPythonを書くか自分で考えるかをモデルが選ぶ。思考方式を使い分ける案。
 - Datalog は clingo、SMT-LIB は Z3 で実行する。Lean 4 は型検査と `#eval` までで、問題と
   プログラムが合っていることの証明ではない。Mathlib は使わない。
 - 手順書は一般的な書き方だけで、測定に使う問題の答えや例は入れない。長さの分、入力の処理も増える。
