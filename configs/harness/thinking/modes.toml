@@ -1,6 +1,6 @@
 # Thinking modes. `system` tells the model how to think, `seed` is written for it as the first
 # words of its thinking, `grammar_file` makes other text impossible (needs a server started with
-# --gbnf-grammar on), `executor = "python"` runs the program it answers with.
+# --gbnf-grammar on), `skill` adds skills/NAME.md to `system`, `executor = "python"` runs the program it answers with.
 baseline = "r00"
 
 [groups]
@@ -9,6 +9,9 @@ prompt = ["r00", "n00", "r01", "r02", "r03", "r04", "r05", "r06", "r07", "r08", 
 grammar = ["r00", "g04", "g05"]
 early = ["r00", "p01", "b05", "b10", "e02", "e03", "a01", "a04"]
 steer = ["r00", "s05"]
+lang-think = ["r14a", "r18a", "r21a", "r23a", "r24a", "r27a", "r28a", "r29a", "r30a", "r39a"]
+lang-run = ["r14x", "r18x", "r21x", "r23x", "r24x", "r27x", "r28x", "r29x", "r30x", "r39x"]
+lang-skill = ["r06s", "r14s", "r18s", "r21s", "r23s", "r24s", "r27s", "r28s", "r29s", "r30s", "r39s"]
 
 [[mode]]
 id = "r00"
@@ -54,6 +57,14 @@ title = "Pythonを書いて実行"
 system = "Do not work out results in your head. Think only about which program solves the task, in a few short lines, then write it. The program will be executed for you."
 seed = "Plan the program, do not compute by hand.\n"
 executor = "python"
+
+[[mode]]
+id = "r06s"
+title = "Python+スキル"
+system = "Do not work out results in your head. Think only about which program solves the task, in a few short lines, then write it. The program will be executed for you."
+seed = "Plan the program, do not compute by hand.\n"
+executor = "python"
+skill = "python"
 
 [[mode]]
 id = "r07"
@@ -151,3 +162,66 @@ probe_doubt = 4
 id = "s05"
 title = "確かめ直しを弱める(活性値の制御)"
 model = "qwen4-steered"
+
+# Each language gives two modes: ID + "a" only thinks in it, ID + "x" writes a program in it that
+# is executed (needs scripts/harness/thinking_tools.sh), ID + "s" does so with skills/EXECUTOR.md.
+
+[[language]]
+id = "r14"
+name = "Go"
+title = "Go"
+executor = "go"
+
+[[language]]
+id = "r18"
+name = "Lua"
+title = "Lua"
+executor = "lua"
+
+[[language]]
+id = "r21"
+name = "Haskell"
+title = "Haskell"
+executor = "haskell"
+
+[[language]]
+id = "r23"
+name = "Common Lisp"
+title = "Lisp"
+executor = "lisp"
+
+[[language]]
+id = "r24"
+name = "Forth"
+title = "Forth"
+executor = "forth"
+
+[[language]]
+id = "r27"
+name = "Lean 4"
+title = "Lean 4"
+executor = "lean"
+
+[[language]]
+id = "r28"
+name = "Prolog"
+title = "Prolog"
+executor = "prolog"
+
+[[language]]
+id = "r29"
+name = "Datalog"
+title = "Datalog"
+executor = "datalog"
+
+[[language]]
+id = "r30"
+name = "SMT-LIB"
+title = "SMT-LIB"
+executor = "smt"
+
+[[language]]
+id = "r39"
+name = "LLVM IR"
+title = "LLVM IR"
+executor = "llvm"

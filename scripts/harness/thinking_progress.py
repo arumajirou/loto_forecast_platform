@@ -44,6 +44,10 @@ def screen(root: Path, now: float) -> str:
         return "まだ記録がありません。測定が始まるのを待っています。"
     config = tomllib.loads((root / "configs/harness/thinking/modes.toml").read_text("utf-8"))
     titles = {m["id"]: m["title"] for m in config["mode"]}
+    for row in config.get("language", []):
+        titles[row["id"] + "a"] = row["title"] + "で考える"
+        titles[row["id"] + "x"] = row["title"] + "を書いて実行"
+        titles[row["id"] + "s"] = row["title"] + "+スキル"
     out = []
     for path in runs:
         rows = read(path)

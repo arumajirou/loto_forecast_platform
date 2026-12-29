@@ -6,10 +6,12 @@ import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from .languages import LANGUAGES
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[4] / "configs/harness/thinking/modes.toml"
 CLOSE_TOKEN = "@CLOSE@"
-EXECUTORS = ("", "python")
 
 
 @dataclass(frozen=True)
@@ -52,18 +54,58 @@ class ModeSet:
         return [self.modes[name] for name in dict.fromkeys(wanted)]
 
 
+def _of_language(row: dict[str, Any], folder: Path) -> list[dict[str, Any]]:
+    """One language, three modes: `a` only thinks in it, `x` writes a program that is executed, `s`
+    does the same after reading the skill, a short how-to text for that language."""
+    name = row["name"]
+    think = f"While thinking, write only short {name} code with the values it computes as comments."
+    plan = (
+        "Do not work out results in your head. Think only about which program solves the task, in "
+        f"a few short lines, then write it in {name}. The program will be executed for you."
+    )
+    run = {
+        "id": f"{row['id']}x",
+        "title": f"{row['title']}を書いて実行",
+        "system": plan,
+        "seed": "Plan the program, do not compute by hand.\n",
+        "executor": row["executor"],
+    }
+    skill = (folder / "skills" / f"{row['executor']}.md").read_text(encoding="utf-8")
+    return [
+        {
+            "id": f"{row['id']}a",
+            "title": f"{row['title']}で考える",
+            "system": f"{think} No sentences.",
+            "seed": f"{name} only.\n",
+        },
+        run,
+        {
+            **run,
+            "id": f"{row['id']}s",
+            "title": f"{row['title']}+スキル",
+            "system": f"{plan}\n\n{skill.strip()}",
+        },
+    ]
+
+
 def load_modes(path: Path = DEFAULT_CONFIG) -> ModeSet:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     modes: dict[str, Mode] = {}
-    for raw in data["mode"]:
+    for raw in [
+        *data["mode"],
+        *(m for row in data.get("language", []) for m in _of_language(row, path.parent)),
+    ]:
         entry = dict(raw)
         grammar_file = entry.pop("grammar_file", None)
         if grammar_file:
             entry["grammar"] = (path.parent / grammar_file).read_text(encoding="utf-8")
+        if name := entry.pop("skill", None):
+            text = (path.parent / "skills" / f"{name}.md").read_text(encoding="utf-8")
+            entry["system"] = f"{entry['system']}\n\n{text.strip()}"
         mode = Mode(**entry)
         if mode.id in modes:
             raise ValueError(f"duplicate mode {mode.id}")
-        if mode.executor not in EXECUTORS:
+        if mode.executor and mode.executor not in LANGUAGES:
             raise ValueError(f"{mode.id}: unknown executor {mode.executor!r}")
         if mode.grammar and CLOSE_TOKEN not in mode.grammar:
             raise ValueError(f"{mode.id}: the grammar must end the thinking with {CLOSE_TOKEN}")
