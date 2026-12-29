@@ -5,6 +5,8 @@
 # 失敗したカードは、新しい会話でカードを直してから、もう一度だけ試す（scripts/sdd/repair.py。目的と確認項目は変えられない）。
 # 合格したカードごとに、終わったカードのテストも流す。最後に全体テストを1回流し、始める前になかった失敗だけを知らせる。
 # 最後の全体テストを省く場合: QWEN4_FULL=no bash scripts/sdd/qwen4-auto.sh
+# 失敗を覚えて同じ失敗でやり直しをやめる場合（harness-optimization-platform の経験記憶。省略すると今までどおり）:
+#   QWEN4_MEMORY=/path/to/scripts/experience_memory/experience.sh bash scripts/sdd/qwen4-auto.sh
 # 飛ばしたいカードがある場合: QWEN4_SKIP="T-5092 T-5093" bash scripts/sdd/qwen4-auto.sh
 # 2つが違うときは切り替えを減らすため、作れるテストをまとめて作ってから実装に移る。
 set -uo pipefail
@@ -50,6 +52,8 @@ found=$(leftovers)
   done <<< "$found"
   exit 1
 }
+memory=${QWEN4_MEMORY:-}
+[[ -z $memory || -x $memory ]] || { echo "QWEN4_MEMORY が実行できるファイルではありません: $memory"; exit 1; }
 command -v opencode > /dev/null || { echo "opencode が見つかりません"; exit 1; }
 export QWEN4_RED_MODEL=${QWEN4_RED_MODEL:-} QWEN4_GREEN_MODEL=${QWEN4_GREEN_MODEL:-}
 known=$([[ -n $QWEN4_RED_MODEL$QWEN4_GREEN_MODEL ]] && opencode models 2> /dev/null)
@@ -190,24 +194,43 @@ llm() { # llm ログ 制限時間 表題 プロンプト 指示 考える深さ 
   ! grep -qE 'retrying \(attempt 5\): generation failed|^Error: generation failed' <(tail -n 5 "$log")
 }
 
+remember() { # remember 名前 試行 秒 [--passed] : 前と同じ失敗なら 0。記憶が壊れていても一括実行は止めない
+  local name=$1 try=$2 seconds=$3 used=$QWEN4_GREEN_MODEL; shift 3
+  [[ -n $memory && $name =~ ^(T-[0-9]{4})-(red|green)$ ]] || return 1
+  [[ ${BASH_REMATCH[2]} == red ]] && used=$QWEN4_RED_MODEL
+  "$memory" record "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" --given "$logs/$name.md" --run "${logs##*/}" \
+    --attempt "$try" --report "$logs/$name-check.txt" --seconds "$seconds" --model "$used" "$@" \
+    >> "$logs/memory.txt" 2>&1
+  (($? == 10))
+}
+
 ask() { # ask 名前 制限時間 指示 検査コマンド... : 最大2回（1回目を短く考えるときは3回）。合格なら 0、不合格なら 1、LLM側のエラーが続いたら 2
   local name=$1 seconds=$2 order=$3 try=1 run=0 broken=0 healthy head fast=$fast_green level most=2; shift 3
   [[ $name == *-red ]] && fast=$fast_red
   [[ $name == *-repair-* ]] && fast=$fast_repair
   [[ -n $fast ]] && most=3
   thought=0
-  local prompt="$logs/$name.md"
+  local prompt="$logs/$name.md" spent=0
+  if [[ -n $memory && $name =~ ^(T-[0-9]{4})-(red|green)$ ]]; then # 前の実行での失敗を最初の指示に添える
+    "$memory" recall "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" --given "$prompt" \
+      > "$logs/$name-recall.md" 2>> "$logs/memory.txt" && [[ -s $logs/$name-recall.md ]] &&
+      { cat "$prompt" "$logs/$name-recall.md" > "$logs/$name-first.md"; prompt="$logs/$name-first.md"; }
+  fi
   head=$(git rev-parse HEAD)
   while ((try <= most)); do
     run=$((run + 1)); healthy=yes; level=""
     ((try == 1)) && level=$fast
     echo "== $name ($try 回目${level:+、考える深さ $level})"
+    spent=$thought
     llm "$logs/$name-$run.log" "$seconds" "$name-$run" "$prompt" "$order" "$level" || healthy=no
     [[ $(git rev-parse HEAD) == "$head" && $(git branch --show-current) == "$branch" ]] ||
       { echo "モデルが git の履歴を変えたので止めました"; exit 1; }
     tries="$try${level:+($level)}"
     checked=$(changes) # この一覧は次の検査が調べる。検査の途中で増えたファイルは save が見つける
-    "$@" > "$logs/$name-check.txt" 2>&1 && return 0
+    if "$@" > "$logs/$name-check.txt" 2>&1; then
+      remember "$name" "$try" "$((thought - spent))" --passed
+      return 0
+    fi
     tail -n 40 "$logs/$name-check.txt"
     if [[ $healthy == no ]]; then # カードの失敗には数えない
       broken=$((broken + 1))
@@ -215,6 +238,11 @@ ask() { # ask 名前 制限時間 指示 検査コマンド... : 最大2回（1�
       echo "LLM側のエラーです。新しい会話でやり直します"
       sleep "${QWEN4_PAUSE:-30}"
     else
+      # 打ち切った会話は何も書いていないだけなので、同じ失敗には数えない
+      if [[ ! -f $logs/$name-$run.log.stalled ]] && remember "$name" "$try" "$((thought - spent))"; then
+        note "$name 同じ失敗が続いたので、やり直しをやめてカードの点検に回す（$try 回目）"
+        return 1
+      fi
       try=$((try + 1))
     fi
     [[ -f $logs/$name-$run.log.stalled ]] && note "$name $run 回目の会話を打ち切り（${stall}秒間ファイルの変更なし）"

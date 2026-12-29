@@ -40,6 +40,9 @@ QWEN4_RED_MODEL=提供元/テスト用 QWEN4_GREEN_MODEL=提供元/実装用 bas
 全部のカードが終わると、全体テストを1回流します。省くときは `QWEN4_FULL=no` を付けます。
 どちらも、データベースの接続先を渡さず、GPU とダウンロードを使わずに動かします。
 
+同じ失敗が続いたときにやり直しをやめるには、[経験記憶](https://github.com/arumajirou/harness-optimization-platform/blob/main/docs/operations/EXPERIENCE_MEMORY.md)を
+`QWEN4_MEMORY=/path/to/harness-optimization-platform/scripts/experience_memory/experience.sh` で指定します。指定しなければ今までどおりです。
+
 整形はスクリプトが行います。失敗した変更はログのフォルダーに `.patch` で残ります。同じカードは次の実行でもう一度試します。
 途中で止めるときは Ctrl+C を押します。会話のプロセスがすべて終わったことを確かめ、途中の変更をパッチに残してから戻すので、同じコマンドで続きから始められます。
 「前の一括実行がまだ動いています」と出たら、表示された番号のプロセスが終わるのを待つか、`kill 番号` で止めます。手で開いた OpenCode は対象になりません。
