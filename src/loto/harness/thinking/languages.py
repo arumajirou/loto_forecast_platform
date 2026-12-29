@@ -83,6 +83,7 @@ LANGUAGES = {
             "GOTOOLCHAIN": "local",
             "GOFLAGS": "-p=2",
             "GOTELEMETRY": "off",
+            "GODEBUG": "goindex=0",  # its index of the standard library needs a writable cache
         },
         probe='package main\n\nimport "fmt"\n\nfunc main() { fmt.Println(6 * 7) }',
     ),
