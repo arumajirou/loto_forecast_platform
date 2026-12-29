@@ -24,6 +24,7 @@ from loto.harness.thinking.modes import DEFAULT_CONFIG, load_modes
 from loto.harness.thinking.problems import CODE, Problem
 from loto.harness.thinking.report import markdown, summarize
 from loto.harness.thinking.solve import Settings, final_answer, normalize, prose_share, solve
+from loto.harness.thinking.wording import language_of
 
 CLOSE_ID = 7
 MODES = load_modes()
@@ -158,6 +159,15 @@ def test_program_output_is_the_answer(fake: Fake) -> None:
     assert result.correct and result.answer == "5" and result.run_seconds > 0
 
 
+def test_optional_program(fake: Fake) -> None:
+    fake.script = lambda body: ("own</think>\nANSWER: 5", "stop")
+    result = attempt(fake, "r13")
+    assert result.correct and result.calls == 1 and result.run_seconds == 0
+    fake.script = lambda body: ("program</think>\n```python\nprint(2+3)\n```", "stop")
+    result = attempt(fake, "r13")
+    assert result.correct and result.run_seconds > 0
+
+
 def test_failed_program_gets_one_correction(fake: Fake) -> None:
     fake.script = lambda body: (
         ("fix</think>\n```python\nprint(5)\n```", "stop")
@@ -267,6 +277,24 @@ def test_sandbox_shows_every_directory_python_links_through(tmp_path: Path) -> N
     assert str(alias) in sandbox._python_roots(venv / "bin/python")
 
 
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [
+        ("We need the sum, so it is 5 and that is the answer.", "英語"),
+        ("まず合計を求めます。total は 5 です。", "日本語"),
+        ("先计算总数,然后得到答案 x = 5。", "中国語"),
+        ("먼저 합계를 구합니다. 답은 5입니다.", "韓国語"),
+        ("Primero la suma de los números es 5, por lo que no es par.", "スペイン語"),
+        ("Zuerst ist die Summe der Zahlen 5, also ist das nicht gerade.", "ドイツ語"),
+        ("n = 5\nx = n*2 = 10\nACCEPT", "記号だけ"),
+        ("x + y = 7, y = 3, y > 2: no, no, y = 4", "記号だけ"),
+        ("The name is 東京 and we need the length of it, so that is 2.", "英語"),
+    ],
+)
+def test_language_of_the_thinking(text: str, language: str) -> None:
+    assert language_of(text) == language
+
+
 def test_answers_and_prose() -> None:
     assert normalize(" **1,234.0** ") == "1234" == normalize("1234.")
     assert normalize("Aki") == normalize("aki.")
@@ -314,6 +342,10 @@ def test_run_resumes_and_reports(fake: Fake, tmp_path: Path, quick: None, capsys
     assert len(log.read_text().splitlines()) == 12
     assert len(fake.requests) - before == 2  # the probe and the one lost attempt
     assert "数式・記号" in (tmp_path / "report.md").read_text()
+    both = tmp_path / "both.html"
+    assert cli.main(["html", "--runs", str(tmp_path), str(tmp_path), "--html", str(both)]) == 0
+    text = both.read_text()
+    assert text.count("<section>") == 2 and "数式・記号" in text and "http" not in text
     with pytest.raises(SystemExit, match="別の設定"):
         cli.main([*args, "--effort", "high"])
     assert cli.main([*args[:-1], "1", "--minutes", "0"]) == 0  # nothing left to do

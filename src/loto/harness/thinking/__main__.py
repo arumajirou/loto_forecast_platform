@@ -1,4 +1,4 @@
-"""python -m loto.harness.thinking check | run | report"""
+"""python -m loto.harness.thinking check | run | report | html"""
 
 from __future__ import annotations
 
@@ -16,10 +16,11 @@ from typing import Any
 
 from . import problems as sets
 from .client import THINK_CLOSE, RawClient, ServerError
+from .html_report import Run, page
 from .modes import DEFAULT_CONFIG, Mode, load_modes
 from .report import markdown, summarize
 from .sandbox import available, run_program
-from .solve import Attempt, Runner, Settings, final_answer, is_right, solve
+from .solve import Attempt, Runner, Settings, answered_directly, final_answer, is_right, solve
 
 Say = Callable[[str], None]
 MAX_ERRORS_IN_A_ROW = 5
@@ -132,11 +133,12 @@ def regrade(record: dict[str, Any], mode: Mode) -> dict[str, Any]:
     """Grade the stored reply again, so that a fix of the grading reaches finished attempts."""
     if record["error"] or record["category"] == sets.CODE:
         return record
-    answer = record["answer"] if mode.executor else final_answer(record["reply"])
+    ran = mode.executor and not (mode.optional and answered_directly(record["reply"], mode))
+    answer = record["answer"] if ran else final_answer(record["reply"])
     return {**record, "answer": answer, "correct": is_right(answer, record["expected"])}
 
 
-def write_report(out: Path, config: Path) -> str:
+def summary_of(out: Path, config: Path) -> Run:
     # An attempt that failed and was run again counts once, with its last result.
     latest = {(r["problem"], r["mode"], r["repeat"]): r for r in _read(out / "attempts.jsonl")}
     mode_set = load_modes(config)
@@ -144,7 +146,13 @@ def write_report(out: Path, config: Path) -> str:
     meta = json.loads((out / "run.json").read_text(encoding="utf-8"))
     summary = summarize(good, mode_set.baseline)
     summary["left_out_errors"] = len(latest) - len(good)
-    text = markdown(summary, {m.id: m.title for m in mode_set.modes.values()}, meta)
+    return Run(out.name, summary, {m.id: m.title for m in mode_set.modes.values()}, meta)
+
+
+def write_report(out: Path, config: Path) -> str:
+    run = summary_of(out, config)
+    summary = run.summary
+    text = markdown(summary, run.titles, run.meta)
     if summary["left_out_errors"]:
         text += (
             f"\nサーバーのエラーで終わった{summary['left_out_errors']}回は、表に入れていない。\n"
@@ -153,6 +161,7 @@ def write_report(out: Path, config: Path) -> str:
         json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8"
     )
     (out / "report.md").write_text(text, encoding="utf-8")
+    (out / "report.html").write_text(page([run]), encoding="utf-8")
     return text
 
 
@@ -196,12 +205,16 @@ def _prepare(args: argparse.Namespace, out: Path) -> list[sets.Problem]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="thinking", description=__doc__)
-    parser.add_argument("command", choices=["check", "run", "report"])
+    parser.add_argument("command", choices=["check", "run", "report", "html"])
     parser.add_argument("--base-url", default=os.getenv("THINKING_URL", "http://127.0.0.1:8080"))
     parser.add_argument("--model", default=os.getenv("THINKING_MODEL", ""))
     parser.add_argument("--modes", default="core", help="mode and group ids, comma separated")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--out", type=Path, default=Path("artifacts/harness/thinking/default"))
+    parser.add_argument(
+        "--runs", type=Path, nargs="+", default=[], help="html: folders of finished runs"
+    )
+    parser.add_argument("--html", type=Path, default=Path("report.html"), help="html: the page")
     parser.add_argument("--per-category", type=int, default=5)
     parser.add_argument(
         "--public",
@@ -219,6 +232,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "report":
         print(write_report(args.out, args.config))
+        return 0
+    if args.command == "html":
+        runs = [summary_of(folder, args.config) for folder in args.runs or [args.out]]
+        args.html.write_text(page(runs), encoding="utf-8")
+        print(args.html)
         return 0
     modes = load_modes(args.config).select(args.modes.split(","))
     client = RawClient(args.base_url, args.model)

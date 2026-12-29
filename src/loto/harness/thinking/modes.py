@@ -28,6 +28,7 @@ class Mode:
     probe_every: int = 0  # asks for a trial answer each time this many tokens were thought
     probe_agree: int = 2  # equal trial answers in a row that end the thinking
     probe_doubt: int = 0  # instead: samples of each branch, asked plainly and asked with doubt
+    optional: bool = False  # the model may answer directly instead of writing a program
 
     def grammar_for(self, close_id: int) -> str:
         """The GBNF text; the thinking can only end with the model's real </think> token."""

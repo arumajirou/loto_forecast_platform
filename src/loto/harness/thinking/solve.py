@@ -13,9 +13,11 @@ from .languages import LANGUAGES
 from .modes import Mode
 from .problems import CODE, Problem
 from .sandbox import RunResult
+from .wording import language_of
 
 ANSWER_RULE = "End your reply with one line `ANSWER: <value>` that holds only the final value."
 PROGRAM_RULE = "Reply with exactly one ```{} code block. It must compute the result and {}."
+CHOICE_RULE = "If you write a program: {} If you solve it yourself: {}"
 CODE_RULE = "Reply with exactly one ```python code block that holds the whole program."
 SELF_TEST_RULE = (
     " Below the function, add a few assert statements for normal and boundary cases; the program "
@@ -58,6 +60,7 @@ class Attempt:
     probes: int = 0
     settled: bool = False
     prose: float = 0.0
+    language: str = ""  # of the thinking, or of the reply when there was none
     thinking: str = ""
     reply: str = ""
     error: str = ""
@@ -96,6 +99,10 @@ def normalize(value: str) -> str:
     return text
 
 
+def answered_directly(reply: str, mode: Mode) -> bool:
+    return not LANGUAGES[mode.executor].block(reply) and bool(final_answer(reply))
+
+
 def is_right(answer: str, expected: str) -> bool:
     return normalize(answer) == normalize(expected)
 
@@ -108,6 +115,8 @@ def _system(problem: Problem, mode: Mode) -> str:
         if mode.executor:
             language = LANGUAGES[mode.executor]
             rule = PROGRAM_RULE.format(language.fences[0], language.output)
+            if mode.optional:
+                rule = CHOICE_RULE.format(rule, ANSWER_RULE)
     return f"{mode.system}\n\n{rule}".strip()
 
 
@@ -231,7 +240,7 @@ def solve(
     # A program has no short trial answer to compare, so code problems think as usual.
     probe = problem.category != CODE
     attempt.reply = _generate(client, messages, mode, settings, seed, attempt, probe)
-    if mode.executor:
+    if mode.executor and not (mode.optional and answered_directly(attempt.reply, mode)):
         result = _execute(attempt, mode.executor, run)
         if not result.ok:
             attempt.rounds = 2
@@ -247,6 +256,7 @@ def solve(
         attempt.answer = final_answer(attempt.reply)
     attempt.seconds = attempt.llm_seconds + attempt.run_seconds
     attempt.prose = prose_share(attempt.thinking)
+    attempt.language = language_of(attempt.thinking or attempt.reply)
     if problem.category == CODE:
         attempt.answer = ""
         attempt.correct = _passes(LANGUAGES["python"].block(attempt.reply), problem.tests, run)
