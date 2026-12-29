@@ -175,12 +175,13 @@ def _advance(
             row.calm = row.calm + 1 if entropy < s.calm_entropy else 0
             if row.calm >= s.calm_steps:
                 row.forced = list(close)
+    if token in eos:  # not kept: its text would become part of the answer
+        row.done = True
+        return table[token]
     row.ids.append(token)
     if token == close[0] and row.thinking:
         row.thinking, row.forced = False, row.forced if vector is None else None
         return table[token]
-    if token in eos:
-        row.done = True
     row.think_tokens += row.thinking
     return table[token] if vector is None else vector
 
@@ -234,8 +235,9 @@ def main(argv: list[str] | None = None) -> int:
 
     tokenizer: Any = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
     model: Any = AutoModelForCausalLM.from_pretrained(
-        args.model, revision=args.revision, dtype=torch.bfloat16, device_map="cuda"
-    ).eval()
+        args.model, revision=args.revision, dtype=torch.bfloat16
+    )
+    model = model.to("cuda").eval()  # device_map would need accelerate
     problems = sets.generate(args.per_category, args.seed)
     for name, count in (item.split("=") for item in args.public):
         problems += sets.public(name, int(count), args.seed)

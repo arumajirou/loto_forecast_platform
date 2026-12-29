@@ -239,7 +239,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--texts", type=int, default=60)
     parser.add_argument("--max-tokens", type=int, default=4096)
     parser.add_argument(
-        "--offload", type=Path, help="folder for weights that fit neither GPU nor RAM"
+        "--offload",
+        type=Path,
+        help="folder for weights that fit neither GPU nor RAM; needs accelerate",
     )
     args = parser.parse_args(argv)
 
@@ -253,9 +255,9 @@ def main(argv: list[str] | None = None) -> int:
         args.model,
         revision=args.revision,
         dtype=torch.bfloat16,
-        device_map="auto" if args.offload else "cuda",
-        offload_folder=args.offload,
-    ).eval()
+        **({"device_map": "auto", "offload_folder": args.offload} if args.offload else {}),
+    )
+    model = (model if args.offload else model.to("cuda")).eval()
     width = model.get_input_embeddings().weight.shape[1]
     problems = sorted({r["problem"] for r in records})
     parts, labels, groups = [], [], []

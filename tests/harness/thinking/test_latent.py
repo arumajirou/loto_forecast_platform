@@ -86,6 +86,13 @@ def test_limit_closes_the_thinking_and_the_answer(model: Any) -> None:
             assert row.ids[12:14] == [CLOSE, NEWLINE] and len(row.ids) == 12 + 2 + 5
 
 
+def test_the_end_token_is_not_part_of_the_reply(model: Any) -> None:
+    free = run(model, ["token"], Sampling(), eos=set())[0].ids
+    end = free[-1]
+    row = run(model, ["token"], Sampling(), eos={end})[0]
+    assert row.done and row.ids == free[: free.index(end)]
+
+
 def test_calm_soft_thinking_is_closed(model: Any) -> None:
     calm = Sampling(calm_entropy=99.0, calm_steps=3)
     rows = run(model, ["soft", "token"], calm, eos=set())
