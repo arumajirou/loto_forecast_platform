@@ -834,14 +834,12 @@ tasks:
       F(-0.5)). For case 3 keep the tails of `clip` when no mass is outside.
   - id: T-5154
     issue: 495
-    state: needs_red
+    state: ready
     title: Decode the frequency baselines for Hit@±1 too
     depends_on: [T-5152]
     edits: [src/loto/probabilistic/subset_evaluation.py]
-    read: ["src/loto/probabilistic/subset_evaluation.py::_baseline_state", "src/loto/probabilistic/subset_evaluation.py::evaluate_cutoff", "src/loto/probabilistic/subset_evaluation.py::_prospective_prediction", "src/loto/probabilistic/math/position_marginals.py", "src/loto/probabilistic/decoder.py::decode_select_distribution"]
     test: tests/probabilistic/test_subset_baselines_within_tau.py
     updates_tests: [tests/probabilistic/test_subset_within_tau_decoding.py]
-    regression: [tests/probabilistic/test_ppl02_subset_evaluation.py]
     goal: "`frequency`, `statistical_shrinkage` and the prediction for the next draw use the exact position probabilities and `within_tau`."
     cases:
       - "Trained on rows in which every number was chosen equally often, `frequency` predicts (2, 8, 16, 24, 30) for mini (today the five most frequent numbers)."
@@ -854,6 +852,36 @@ tasks:
       not the weights. Do not rewrite old artifacts. Case 1 needs all 31 cyclic mini rows before the cutoff.
       Case 3 needs only the 16 balanced toy rows, because the next draw trains on every row. Several
       predictions can be equally good, so case 3 compares the expected rate, never one prediction.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k, corrected by claude"
+    read: ["src/loto/probabilistic/subset_evaluation.py:1-34", "src/loto/probabilistic/subset_evaluation.py::_baseline_state", "src/loto/probabilistic/subset_evaluation.py::evaluate_cutoff", "src/loto/probabilistic/subset_evaluation.py::_prospective_prediction"]
+    regression: ["tests/probabilistic/test_ppl02_subset_evaluation.py", "tests/probabilistic/test_ppl02_experiment_tracking.py"]
+    body: |
+      # Change
+      1. `subset_evaluation._baseline_state` and `evaluate_cutoff`: `frequency` and
+         `statistical_shrinkage` select through exact position probabilities under
+         `within_tau` instead of `_point_from_marginals` top-k, and their rows record
+         `decoder_objective: "within_tau"`.
+      2. `subset_evaluation._prospective_prediction`: compute position probabilities per
+         posterior draw (`averaged_position_marginals(posterior.logit_draws, geometry.positions)`),
+         decode with `decode_select_distribution(..., objective="within_tau")`, and record
+         `decoder_objective: "within_tau"` in the payload.
+
+      # Rules
+      - Never average the weights first and never use MAP for these rows (issue #495 task 1).
+      - All other baselines keep their current prediction and `decoder_objective: "none"`.
+      - Do not rewrite existing artifacts.
+
+      # Assumptions
+      - The issue does not say how the baselines obtain position probabilities: apply
+        `position_marginals` to each baseline's existing log weights, then
+        `decode_select_distribution(objective="within_tau")` (smallest reading).
+      - Case 1 trains on 31 cyclic rows (each number five times): fewer of these rows give unequal weights.
+      - Case 3 trains on 16 rows (each number six times). For 3 of 8 numbers, 4 and 5 are equally good in the
+        middle, so [2, 4, 7] and [2, 5, 7] both reach the ceiling 0.75 and both are correct. The random
+        posterior draws decide between them; do not add a tie rule for this.
+      - T-5152's `test_inclusion_only_model_is_labelled_top_k_inclusion` expected
+        `top_k_inclusion` for `frequency`; the RED step changed only that expected value
+        to `within_tau`.
   - id: T-5124
     issue: 492
     state: needs_red
