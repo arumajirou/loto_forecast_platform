@@ -3,13 +3,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from scipy import stats
 
 from loto.evaluation.theory_guard import TheoryAwareThreshold, ThresholdSemantics
 from loto.sktime_campaign.benchmark import (
@@ -453,6 +454,7 @@ class DriftPolicyV2(BaseModel):
     critical_hit_drop: float = Field(default=0.10, ge=0.0, le=1.0)
     warning_mae_increase: float = Field(default=0.50, ge=0.0)
     critical_mae_increase: float = Field(default=1.00, ge=0.0)
+    alpha: float = Field(default=0.05, gt=0.0, lt=1.0)
 
     @model_validator(mode="after")
     def validate_thresholds(self) -> DriftPolicyV2:
@@ -478,6 +480,46 @@ class DriftPolicyV2(BaseModel):
     @property
     def implied_hit_at_1_target(self) -> float:
         return float(self._theory_threshold().assessment()["implied_absolute_target"])
+
+
+def _v2_chance_allowance(values: Sequence[float], alpha: float) -> float:
+    array = np.asarray(values, dtype=float)
+    count = int(array.size)
+    if count < 2:
+        return 0.0
+    return float(
+        stats.t.ppf(1.0 - alpha / 2.0, count - 1) * float(array.std(ddof=1)) / np.sqrt(count)
+    )
+
+
+def v2_drift_level(
+    hit_rates: Sequence[float],
+    absolute_errors: Sequence[float],
+    reference_hit_mean: float,
+    reference_mae_mean: float,
+    policy: DriftPolicyV2,
+) -> str:
+    if len(hit_rates) < 20:
+        return "INSUFFICIENT_DATA"
+    hit_allowance = _v2_chance_allowance(hit_rates, policy.alpha)
+    mae_allowance = _v2_chance_allowance(absolute_errors, policy.alpha)
+    mean_hit = float(np.mean(np.asarray(hit_rates, dtype=float)))
+    mean_mae = float(np.mean(np.asarray(absolute_errors, dtype=float)))
+    if mean_hit > policy.null_ceiling + hit_allowance:
+        return "SUSPICIOUS_ABOVE_CEILING"
+    hit_drop = reference_hit_mean - mean_hit
+    mae_increase = mean_mae - reference_mae_mean
+    if (
+        hit_drop >= policy.critical_hit_drop + hit_allowance
+        or mae_increase >= policy.critical_mae_increase + mae_allowance
+    ):
+        return "CRITICAL"
+    if (
+        hit_drop >= policy.warning_hit_drop + hit_allowance
+        or mae_increase >= policy.warning_mae_increase + mae_allowance
+    ):
+        return "WARNING"
+    return "STABLE"
 
 
 class ProspectiveMonitoringRequest(BaseModel):
@@ -566,6 +608,24 @@ def _leaderboard(aggregates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     )
 
 
+def _shadow_per_draw_rates(
+    rows: list[dict[str, Any]],
+    actual: np.ndarray,
+    shadow_id: str,
+    tau: float,
+) -> tuple[list[float], list[float]]:
+    hit_rates: list[float] = []
+    errors: list[float] = []
+    for row in rows:
+        if row["candidate_id"] != shadow_id or row.get("status") != "PASS":
+            continue
+        prediction = np.asarray(row["predictions"], dtype=float)
+        gap = np.abs(prediction - actual)
+        hit_rates.extend((gap <= tau).mean(axis=1).tolist())
+        errors.extend(gap.mean(axis=1).tolist())
+    return hit_rates, errors
+
+
 def monitor_prospective(
     request: ProspectiveMonitoringRequest,
 ) -> dict[str, Any]:
@@ -617,38 +677,51 @@ def monitor_prospective(
         reference_mae = float(reference["mae"]["mean"])
         hit_drop = reference_hit - current_hit
         mae_increase = current_mae - reference_mae
+        hit_allowance = 0.0
+        mae_allowance = 0.0
         suspicious_above_ceiling = False
+        insufficient_data = False
         if isinstance(request.policy, DriftPolicyV2):
-            ceiling = request.policy.null_ceiling
-            if current_hit > ceiling:
-                suspicious_above_ceiling = True
-                level = "SUSPICIOUS_ABOVE_CEILING"
-                alerts.append(
-                    {
-                        "code": "SUSPICIOUS_ABOVE_CEILING",
-                        "severity": "CRITICAL",
-                        "value": current_hit,
-                        "ceiling": ceiling,
-                    }
-                )
-        if not suspicious_above_ceiling:
+            policy = request.policy
+            per_draw_hit, per_draw_mae = _shadow_per_draw_rates(
+                rows, actual, shadow_id, float(policy.tau)
+            )
+            if len(per_draw_hit) < 20:
+                insufficient_data = True
+                level = "INSUFFICIENT_DATA"
+            else:
+                hit_allowance = _v2_chance_allowance(per_draw_hit, policy.alpha)
+                mae_allowance = _v2_chance_allowance(per_draw_mae, policy.alpha)
+                ceiling = policy.null_ceiling
+                if current_hit > ceiling + hit_allowance:
+                    suspicious_above_ceiling = True
+                    level = "SUSPICIOUS_ABOVE_CEILING"
+                    alerts.append(
+                        {
+                            "code": "SUSPICIOUS_ABOVE_CEILING",
+                            "severity": "CRITICAL",
+                            "value": current_hit,
+                            "ceiling": ceiling,
+                        }
+                    )
+        if not insufficient_data and not suspicious_above_ceiling:
             target = (
                 request.policy.implied_hit_at_1_target
                 if isinstance(request.policy, DriftPolicyV2)
                 else request.policy.hit_at_1_target
             )
             if (
-                current_hit < target
-                or hit_drop >= request.policy.critical_hit_drop
-                or mae_increase >= request.policy.critical_mae_increase
+                current_hit < target - hit_allowance
+                or hit_drop >= request.policy.critical_hit_drop + hit_allowance
+                or mae_increase >= request.policy.critical_mae_increase + mae_allowance
             ):
                 level = "CRITICAL"
             elif (
-                hit_drop >= request.policy.warning_hit_drop
-                or mae_increase >= request.policy.warning_mae_increase
+                hit_drop >= request.policy.warning_hit_drop + hit_allowance
+                or mae_increase >= request.policy.warning_mae_increase + mae_allowance
             ):
                 level = "WARNING"
-            if current_hit < target:
+            if current_hit < target - hit_allowance:
                 alerts.append(
                     {
                         "code": "HIT_AT_1_BELOW_TARGET",
@@ -657,25 +730,25 @@ def monitor_prospective(
                         "target": target,
                     }
                 )
-            if hit_drop >= request.policy.warning_hit_drop:
+            if hit_drop >= request.policy.warning_hit_drop + hit_allowance:
                 alerts.append(
                     {
                         "code": "HIT_AT_1_DROP",
                         "severity": (
                             "CRITICAL"
-                            if hit_drop >= request.policy.critical_hit_drop
+                            if hit_drop >= request.policy.critical_hit_drop + hit_allowance
                             else "WARNING"
                         ),
                         "value": hit_drop,
                     }
                 )
-            if mae_increase >= request.policy.warning_mae_increase:
+            if mae_increase >= request.policy.warning_mae_increase + mae_allowance:
                 alerts.append(
                     {
                         "code": "MAE_INCREASE",
                         "severity": (
                             "CRITICAL"
-                            if mae_increase >= request.policy.critical_mae_increase
+                            if mae_increase >= request.policy.critical_mae_increase + mae_allowance
                             else "WARNING"
                         ),
                         "value": mae_increase,
@@ -687,6 +760,7 @@ def monitor_prospective(
         "WARNING": "CONTINUE_SHADOW_REVIEW_REQUIRED",
         "CRITICAL": "BLOCK_PROMOTION_RETRAIN_REVIEW_REQUIRED",
         "SUSPICIOUS_ABOVE_CEILING": "LEAK_CHECK_REQUIRED",
+        "INSUFFICIENT_DATA": "HOLD_PROMOTION_MORE_DATA_REQUIRED",
     }[level]
     all_pass = bool(rows) and all(row.get("status") == "PASS" for row in rows)
     status = "PASS" if all_pass else "PARTIAL"

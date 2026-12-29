@@ -1,0 +1,29 @@
+spec: 016-llm-autosearch
+# Implementation cards T-5052 to T-5059 are tracked in specs/020-local-llm-delivery/model/backlog.yaml.
+# Issue 485 has no free card number left, so the acceptance runs are tracked here. All use synthetic data only.
+tasks:
+  - id: T-1601
+    title: ACC-01 false IMPROVED rate on no-signal data, Random and TPE (stage 2 only if stage 1 is open)
+    owner: operator
+    status: EXECUTION_PENDING
+    depends_on: [T-5059]
+  - id: T-1602
+    title: ACC-02 discovery rate on signal data with 50 and 400 Confirmation draws, Random and TPE
+    owner: operator
+    status: EXECUTION_PENDING
+    depends_on: [T-5059]
+  - id: T-1603
+    title: ACC-03 leak detection for all six games
+    owner: operator
+    status: EXECUTION_PENDING
+    depends_on: [T-5059]
+  - id: T-1604
+    title: ACC-01 stage 1 for LLM and hybrid (the model server must be free of other work)
+    owner: operator
+    status: EXECUTION_PENDING
+    depends_on: [T-1601]
+  - id: T-1605
+    title: ACC-04, ACC-05 and ACC-06 comparison of the four proposers with 20 paired seeds, then the default
+    owner: operator
+    status: EXECUTION_PENDING
+    depends_on: [T-1602, T-1603, T-1604]

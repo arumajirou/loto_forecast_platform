@@ -7,6 +7,29 @@ tasks:
   status: EXECUTED
   depends_on: []
   test_hash:
+    specs/020-local-llm-delivery/red/T-5016/tests/scripts/test_provider_runner_isolated_import.py: sha256:07b353382dc988c2c8e325ef65d233fe5067c20331506a880ab718d2d991d9de
+    specs/020-local-llm-delivery/red/T-5016/tests/scripts/test_chronos3_inference_settings.py: sha256:17c37dff9f711401ccf07dc07721ff2366f1354b90033daebb792ca44299b1d6
+    specs/020-local-llm-delivery/red/T-5244/tests/provider_sandbox/test_weight_manifest_real_layout.py: sha256:0f529d25b4bdf92f8d1f2a2f5e4f89e851a8c5228bc5dd3e9d7460da99d76c3f
+    specs/020-local-llm-delivery/red/T-5245/tests/provider_sandbox/test_weight_ledger.py: sha256:f522387d3dcc3eb3206e8571239aeda3ec339f9996acc620df2add835dd65425
+    specs/020-local-llm-delivery/red/T-5045/tests/test_kpi_lab_window_identity.py: sha256:86d87576bb9726a514a6a7912c5b0d56c52ebfda56b43e57571655b58fcbff78
+    specs/020-local-llm-delivery/red/T-5045/tests/test_kpi_lab_select_score_split.py: sha256:a024e6371c26f93eff9132db11b2170c3a0ce3fdf7c1bd0e38dc42401dca939a
+    specs/020-local-llm-delivery/red/T-5106/tests/test_research_v3_confirmation_draws.py: sha256:b58b0856c95483d9b23111ed3aba33862420665a1142a7153242ab81f1045695
+    specs/020-local-llm-delivery/red/T-5107/tests/test_protocol_loss_name.py: sha256:7b4d1d8761b1856859e0e80fbc152734b8632548000b0aea1b804eab2e524c39
+    specs/020-local-llm-delivery/red/T-5095/tests/test_research_v3_partial_leak.py: sha256:bad4716e607ae71836f28bc80d31a8be97a6b047118ad60be380c7ed3b99ea86
+    specs/020-local-llm-delivery/red/T-5254/tests/sktime_campaign/test_drift_v2_false_alarms.py: sha256:a99e756ed906f98a4349f34a4f7c8813b63bf2f3fd56fdda06903c6f19623cb6
+    specs/020-local-llm-delivery/red/T-5254/tests/sktime_campaign/test_prospective_theory_threshold.py: sha256:65d9091f8408fab53f1e212065eb2b48502720fa3cd648fed90cef41608f92b0
+    specs/020-local-llm-delivery/red/T-5255/tests/autogluon_campaign/test_paired_drift_wired.py: sha256:5270d2d36abb2a52857c2394aaf4d34f51940b5cb7b555ee1d94dd38f186ae62
+    specs/020-local-llm-delivery/red/T-5025/tests/gpu_exclusive/test_lmstudio_documented_api.py: sha256:574d4ded606be381a92283967d5c6d9a174b5f0e4d58a22ed0b75f5364922bb7
+    specs/020-local-llm-delivery/red/T-5025/tests/gpu_exclusive/test_lmstudio_runtime.py: sha256:f75a37433d1db9bdd7842b0a33ac15fdacd874a6a14bfca8febc2db4039470c6
+    specs/020-local-llm-delivery/red/T-5026/tests/gpu_exclusive/test_llm_busy_unknown.py: sha256:a00082f7d7ca7831d60b21a39a7874ac35dcddcffdcce99d636a765daf1babc5
+    specs/020-local-llm-delivery/red/T-5026/tests/gpu_exclusive/test_supervisor.py: sha256:1fc2cfc8c785ed5fdf35f24871f6ebe54ee8e124d1b5258a9fe87bcc0fbe7483
+    specs/020-local-llm-delivery/red/T-5026/tests/gpu_exclusive/test_shared_supervisor_lease.py: sha256:5583038f0d37767290cbca2942762104ab6ec8cafa9be7fa14ed1d081cb09c6e
+    specs/020-local-llm-delivery/red/T-5026/tests/gpu_exclusive/test_llm_restore.py: sha256:cdbb647d180a5dbe0f0f3602cc6b828d75503e3e88fb1fa9d5095f1644ce7b03
+    specs/020-local-llm-delivery/red/T-5183/tests/test_kpi_lab_reference_legal_sample.py: sha256:6648de6e488c53f87a3ae2a2a9e22061dc1ec8aaa0c0b5853812c9667aefe8e5
+    specs/020-local-llm-delivery/red/T-5184/tests/test_reference_design_filler.py: sha256:b47c066fdc54181d02ccbce7d54c99cdfd9e3fe7bb3393cc2de721814e9dd72f
+    specs/020-local-llm-delivery/red/T-5154/tests/probabilistic/test_subset_baselines_within_tau.py: sha256:656c5c161747cb33da537a7e874d25653e01885ffc4940a2b6139a14f2bc946a
+    specs/020-local-llm-delivery/red/T-5154/tests/probabilistic/test_subset_within_tau_decoding.py: sha256:1b12f39907bad62600fe8f3e3edd4872fcc6db1a2985f14e1335aad0953ced77
+    specs/020-local-llm-delivery/red/T-5046/tests/test_kpi_lab_reference_label.py: sha256:0ab8feca9b2d2b710f42eec330a6f8a99142eaade40705ce705700e496744211
     specs/020-local-llm-delivery/red/test_hit_pm1.py: sha256:2ceddb1597db9a342d3a88ccb8820ce46b813d5d2f3746eafd4eff7e0f71a585
     specs/020-local-llm-delivery/red/test_hit_pm1_evaluation_scores.py: sha256:aad82ee0192f06cd654180a5bc7afe7f20161505d3a8080a8f24c5050c620e01
     specs/020-local-llm-delivery/red/test_hit_pm1_campaign_scores.py: sha256:56129afbf95305ecdf6a8aa11b8973aaf931e48a1246935f603cd8f533900fd9
@@ -72,7 +95,178 @@ tasks:
     specs/020-local-llm-delivery/red/T-5141/tests/ensemble/test_pmf_pool.py: sha256:06b2a30b86b275c1a5c1785f830abbdda7e91bb9e706ac621c8e765f4a816200
     specs/020-local-llm-delivery/red/T-5142/tests/ensemble/test_position_sets.py: sha256:16712a3794dfaaf51c7c91c416abeb5dc30dae1fe046a746434df3bc2c16ae94
     tests/sdd/test_backlog.py: sha256:8c1d72ab0dfb05ff8a28f72ea10ffa3628ff5fb4b635a5bf53437ae5692b00e0
-    tests/sdd/test_red.py: sha256:8fbb2d39870c96808285d012a3306dd9db130ba639d32cf5cd0cb3df8764fc7e
+    tests/sdd/test_red.py: sha256:3202456587f96ff32c2c5084ffb36f500aba0cabf975e163ea958d704d630f74
+- id: T-5027
+  title: Check that the LLM is idle in the adaptive supervisor too
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5026
+  card: cards/T-5027.md
+- id: T-5016
+  title: Start the provider runners without loto installed, and repair the old Chronos-3 tests
+  owner: local-llm
+  status: EXECUTED
+  depends_on:
+  - T-5014
+  - T-5242
+  card: cards/T-5016.md
+- id: T-5244
+  title: Let a correct snapshot pass the weight check
+  owner: local-llm
+  status: EXECUTED
+  depends_on:
+  - T-5241
+  - T-5242
+  card: cards/T-5244.md
+- id: T-5245
+  title: Give the runners a stored weight ledger
+  owner: local-llm
+  status: EXECUTED
+  depends_on:
+  - T-5244
+  card: cards/T-5245.md
+- id: T-5045
+  title: Ignore the window for point methods that do not use it, and repair the old test
+  owner: local-llm
+  status: EXECUTED
+  depends_on:
+  - T-5043
+  - T-5044
+  card: cards/T-5045.md
+- id: T-5106
+  title: Confirm on the real second half in run_research
+  owner: local-llm
+  status: EXECUTED
+  depends_on:
+  - T-5103
+  card: cards/T-5106.md
+- id: T-5107
+  title: Put the ranking loss in the protocol hash
+  owner: local-llm
+  status: EXECUTED
+  depends_on:
+  - T-5101
+  - T-5105
+  card: cards/T-5107.md
+- id: T-5095
+  title: Catch partial leaks in run_research
+  owner: local-llm
+  status: EXECUTED
+  depends_on:
+  - T-5094
+  - T-5101
+  card: cards/T-5095.md
+- id: T-5254
+  title: Allow for chance in the v2 drift thresholds
+  owner: local-llm
+  status: EXECUTED
+  depends_on:
+  - T-5251
+  card: cards/T-5254.md
+- id: T-5255
+  title: Use the paired drift check in the AutoGluon scoring
+  owner: local-llm
+  status: EXECUTED
+  depends_on:
+  - T-5253
+  card: cards/T-5255.md
+- id: T-5025
+  title: Read the documented LM Studio model list
+  owner: local-llm
+  status: EXECUTED
+  depends_on:
+  - T-5021
+  card: cards/T-5025.md
+- id: T-5026
+  title: Treat a runtime without a busy check as unknown
+  owner: local-llm
+  status: EXECUTED
+  depends_on:
+  - T-5022
+  card: cards/T-5026.md
+- id: T-5183
+  title: Choose the reference on legal draws
+  owner: local-llm
+  status: EXECUTED
+  depends_on:
+  - T-5182
+  card: cards/T-5183.md
+- id: T-5184
+  title: Fill a short lattice with useful tickets and offer the full cover
+  owner: local-llm
+  status: EXECUTED
+  depends_on:
+  - T-5181
+  - T-5183
+  card: cards/T-5184.md
+- id: T-5203
+  title: Correct ceiling and best guess for sorted and column games
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5201
+  - T-5151
+  card: cards/T-5203.md
+- id: T-5213
+  title: Fit the correction without the rows that choose the penalty
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5212
+  card: cards/T-5213.md
+- id: T-5035
+  title: Make the renormalise policy remove the outside mass
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5032
+  card: cards/T-5035.md
+- id: T-5154
+  title: Decode the frequency baselines for Hit@±1 too
+  owner: local-llm
+  status: EXECUTION_PENDING
+  depends_on:
+  - T-5152
+  card: cards/T-5154.md
+- id: T-5124
+  title: Holm correction and the detectable bias size in the fairness report
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5121
+  - T-5122
+  card: cards/T-5124.md
+- id: T-5113
+  title: Recommend future tickets, and only on a clear win
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5112
+  card: cards/T-5113.md
+- id: T-5235
+  title: Obey robots.txt in the real download path
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5233
+  card: cards/T-5235.md
+- id: T-5143
+  title: Correct number index in the prediction sets
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5142
+  card: cards/T-5143.md
+- id: T-5046
+  title: Name the reference coverage after the draws it was measured on
+  owner: local-llm
+  status: EXECUTION_PENDING
+  depends_on:
+  - T-5042
+  - T-5044
+  - T-5045
+  card: cards/T-5046.md
 - id: T-5001
   title: Shared integer rule for Hit@±1
   owner: local-llm
@@ -229,6 +423,7 @@ tasks:
   - T-5012
   - T-5013
   - T-5014
+  - T-5016
   card: cards/T-5015.md
 - id: T-5021
   title: LM Studio runtime adapter
@@ -453,6 +648,8 @@ tasks:
   status: BLOCKED
   depends_on:
   - T-5242
+  - T-5244
+  - T-5245
   card: cards/T-5243.md
 - id: T-5201
   title: Synthetic draws with a planted rule
@@ -497,14 +694,21 @@ tasks:
 - id: T-5123
   title: Run the fairness tests on real development draws
   owner: human
-  status: BLOCKED
+  status: EXECUTED
   depends_on:
   - T-5122
   card: cards/T-5123.md
+- id: T-5125
+  title: Use the right null for BINGO5 sections and a stronger overlap statistic
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5122
+  card: cards/T-5125.md
 - id: T-5131
   title: Pin Optuna 4 in every extra
   owner: human
-  status: BLOCKED
+  status: EXECUTED
   depends_on: []
   card: cards/T-5131.md
 - id: T-5132
@@ -552,7 +756,7 @@ tasks:
 - id: T-5061
   title: Write spec 007 and lock the TimesFM-3.0 environment
   owner: human
-  status: BLOCKED
+  status: EXECUTED
   depends_on:
   - T-5031
   card: cards/T-5061.md
@@ -562,6 +766,7 @@ tasks:
   status: PROPOSED
   depends_on:
   - T-5061
+  - T-5016
   card: cards/T-5062.md
 - id: T-5063
   title: TimesFM-3.0 provider class
@@ -573,7 +778,7 @@ tasks:
 - id: T-5071
   title: Write spec 008 and lock the Timestral environment
   owner: human
-  status: BLOCKED
+  status: EXECUTED
   depends_on:
   - T-5031
   card: cards/T-5071.md
@@ -583,6 +788,7 @@ tasks:
   status: PROPOSED
   depends_on:
   - T-5071
+  - T-5016
   card: cards/T-5072.md
 - id: T-5073
   title: Timestral provider class
@@ -598,6 +804,7 @@ tasks:
   depends_on:
   - T-5014
   - T-5033
+  - T-5016
   card: cards/T-5221.md
 - id: T-5222
   title: Paired comparison of real-data and synthetic-data training
@@ -640,9 +847,66 @@ tasks:
 - id: T-5051
   title: Write and approve spec 016
   owner: human
-  status: BLOCKED
+  status: EXECUTED
   depends_on:
   - T-5042
   - T-5043
   - T-5103
   card: cards/T-5051.md
+- id: T-5052
+  title: Search space and synthetic series
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5051
+  card: cards/T-5052.md
+- id: T-5053
+  title: Forecast from one setting
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5052
+  card: cards/T-5053.md
+- id: T-5054
+  title: Fixed evaluator and noise-aware gate
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5053
+  card: cards/T-5054.md
+- id: T-5055
+  title: Resumable runner with budgets and ledger
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5054
+  card: cards/T-5055.md
+- id: T-5056
+  title: Random and TPE proposers
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5055
+  card: cards/T-5056.md
+- id: T-5057
+  title: LLM client, LLM proposer and hybrid proposer
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5056
+  card: cards/T-5057.md
+- id: T-5058
+  title: Search process without Confirmation and the single final test
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5056
+  card: cards/T-5058.md
+- id: T-5059
+  title: Final decision, comparison report and CLI
+  owner: local-llm
+  status: PROPOSED
+  depends_on:
+  - T-5057
+  - T-5058
+  card: cards/T-5059.md

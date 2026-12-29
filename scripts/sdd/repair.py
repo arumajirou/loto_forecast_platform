@@ -85,8 +85,9 @@ def pack(backlog: Backlog, task: Task, stage: str, reports: list[Path]) -> str:
     problem = refusal(backlog, task, stage)
     if problem:
         raise BacklogError(problem)
-    keys = ("id", "title", "goal", "cases", "creates", "edits", "test", "updates_tests", "notes")
-    card = {key: task[key] for key in (*keys, "repairs") if task.get(key)}
+    keys = ("id", "title", "goal", "cases", "creates", "edits", "test", "updates_tests")
+    extra = ("test_names", "notes", "repairs")
+    card = {key: task[key] for key in (*keys, *extra) if task.get(key)}
     card["proposal"] = proposal_path(task)
     card["done_when"] = f"uv run --no-sync python scripts/sdd/repair.py check {task['id']} {stage}"
     parts = [

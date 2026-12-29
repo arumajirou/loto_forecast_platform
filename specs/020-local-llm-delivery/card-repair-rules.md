@@ -19,6 +19,7 @@ or whether the hint below shows that it will fail. You write one small proposal 
    `change` names only the top-level functions, fixtures, classes or constants that must change. Everything else in
    that file stays locked. `line` is one whole line, copied exactly, inside one of them, that shows the contradiction.
    If the old behaviour can stay beside the new one, prefer a `note` that says so. Do not open an old test.
+   Lines with `BROKEN:` in a report name tests of older cards that the code broke; this rule holds for them too.
 7. `edits`: an existing file under `src/loto/` that must change too. The card may have at most 3 files in total.
 8. `note`: at most 1,500 characters. Make unclear words exact: names, signatures, error types, result keys, what must
    stay as it is. State facts that you checked. Do not add new requirements.

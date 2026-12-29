@@ -36,6 +36,981 @@ issues:
   - {number: 485, priority: P1, wave: 5, context: ticket-search, depends_on: [480, 484, 489, 490], title: "LLM 自動探索"}
 
 tasks:
+  # ---------------------------------------------------------------- follow-up cards
+  # Found by the independent review of qwen4/batch-4 (d2948757). They stand first because
+  # `next` offers cards in file order: first what breaks a forecast or an old test, then
+  # wrong judgements, then gaps. Each target was checked against the old tests.
+  - id: T-5027
+    issue: 482
+    state: needs_red
+    title: Check that the LLM is idle in the adaptive supervisor too
+    depends_on: [T-5026]
+    edits: [src/loto/gpu_exclusive/adaptive.py, src/loto/gpu_exclusive/supervisor.py]
+    read: ["src/loto/gpu_exclusive/adaptive.py:35-41", "src/loto/gpu_exclusive/adaptive.py:193-272", "src/loto/gpu_exclusive/adaptive.py::AdaptiveGpuSupervisor._finalize_run", "src/loto/gpu_exclusive/supervisor.py::ExclusiveGpuSupervisor.__init__", "src/loto/gpu_exclusive/supervisor.py:465-505"]
+    test: tests/gpu_residency/test_adaptive_llm_busy.py
+    updates_tests: [tests/gpu_residency/test_adaptive.py]
+    regression: [tests/gpu_residency/test_fail_closed.py, tests/gpu_exclusive/test_llm_busy.py, tests/gpu_exclusive/test_llm_busy_unknown.py, tests/gpu_exclusive/test_supervisor.py]
+    goal: "`AdaptiveGpuSupervisor` stops the LLM only when it is known to be idle or the user allowed the interruption, in both ways to a handoff."
+    cases:
+      - "Mode `auto` that falls back to a handoff, runtime with `busy()` True, None or an exception, or without `busy`: status FAILED, the failure contains BLOCKED_LLM_BUSY, and neither stop nor start is called (today the LLM is stopped)."
+      - "The same with `busy()` False: PASS, one stop and one start."
+      - "`AdaptiveGpuSupervisor(config, allow_interrupt=True)` with a runtime without `busy`: PASS, one stop and one start, in mode `auto` and in mode `handoff` (today TypeError)."
+      - "Mode `handoff` with a runtime without `busy` and no permission: FAILED with BLOCKED_LLM_BUSY and no stop."
+    notes: >-
+      `_run_handoff_forecast` in adaptive.py stops the LLM without asking `busy`; the check of T-5022 exists only in
+      `_run_handoff_locked`. Move that check into one method of `ExclusiveGpuSupervisor` and call it in both places, before the state
+      QWEN_STOPPING. In the old test only add `busy` returning False to `FakeRuntime`: `test_forced_handoff_preserves_stop_restore_path`
+      fails since T-5026 because the fake has no `busy`.
+  - id: T-5016
+    issue: 481
+    state: done
+    title: Start the provider runners without loto installed, and repair the old Chronos-3 tests
+    depends_on: [T-5014, T-5242]
+    edits: [scripts/run_chronos_3_provider.py, scripts/run_granite_ttm_provider.py, scripts/run_tirex_provider.py]
+    test: tests/scripts/test_provider_runner_isolated_import.py
+    updates_tests: [tests/scripts/test_chronos3_inference_settings.py]
+    goal: Each runner finds the repository's `src` folder by itself, because the isolated environments do not install `loto`.
+    cases:
+      - "A subprocess that cannot import an installed `loto` (`sys.executable -S -E`, no PYTHONPATH, started in a temporary folder) imports `scripts/run_chronos_3_provider.py` by path and exits 0 (today ModuleNotFoundError: No module named 'loto')."
+      - "In the same kind of subprocess, after importing each of the other two runner files, `import loto.models.weight_manifest` works (today ModuleNotFoundError)."
+    notes: >-
+      Before any `loto` import, put `Path(__file__).resolve().parents[1] / "src"` first on `sys.path`. The granite and
+      tirex runners import numpy or pandas at the top, which `-S` hides; the test may put stub modules in `sys.modules`.
+      `tests/scripts/test_chronos3_inference_settings.py` fails since T-5014 filled the two hashes; only its `snapshot`
+      or `runner` fixture may change, so that both `EXPECTED_*_SHA256` constants are patched to the hashes of the fake
+      files, exactly as `test_chronos3_six_games.py` does.
+      `scripts/run_lag_llama_provider.py` has the same import but stays blocked until its
+      weights are converted; leave it out here.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["scripts/run_chronos_3_provider.py:1-27", "scripts/run_granite_ttm_provider.py:1-14", "scripts/run_tirex_provider.py:1-14", "tests/scripts/test_chronos3_inference_settings.py:49-64", "tests/scripts/test_chronos3_six_games.py:134-142"]
+    regression: ["tests/scripts/test_chronos3_weight_hash.py", "tests/scripts/test_run_chronos_3_provider.py", "tests/scripts/test_chronos3_six_games.py", "tests/provider_sandbox/test_runner_weight_check.py"]
+    body: |
+      # Change
+      1. `scripts/run_chronos_3_provider.py`: at module top, before `from loto.game.geometry import geometry_for`, insert `sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))`. `sys` and `Path` are already imported in that file.
+      2. `scripts/run_granite_ttm_provider.py` and `scripts/run_tirex_provider.py`: insert the same line `sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))` at module top, before the module-level `import numpy` / `import pandas` (and `import torch` in the tirex runner). Both files already import `Path`; add `import sys` where it is missing.
+      3. `tests/scripts/test_chronos3_inference_settings.py`: change only the `snapshot` fixture (already done in this RED step, keep it): it also takes `runner` and `monkeypatch` and patches both `EXPECTED_WEIGHT_SHA256` and `EXPECTED_CONFIG_SHA256` to `runner._sha256(...)` of the fake files, exactly as `tests/scripts/test_chronos3_six_games.py` does. No test function or assertion changes.
+
+      # Rules
+      - The only behaviour change is the `sys.path` insert; do not change any function body, constant, result key or error message of the three runners.
+      - The insert must happen at import time, before any `loto` import, so that after the runner module loads, `import loto.models.weight_manifest` works in a process that cannot see an installed `loto`.
+      - Do not touch `scripts/run_lag_llama_provider.py` (same import problem, but still blocked until its weights are converted).
+      - The granite and tirex runners import `numpy`/`pandas` (`torch` for tirex) at module top; the test stubs those in `sys.modules`, so no real dependency is needed.
+
+      # Assumptions
+      - Case 2 checks `loto.models.weight_manifest` because the card names it; that module imports only stdlib, so the stubbed environment suffices.
+      - The subprocess stdout markers (`CHRONOS3-IMPORT-OK`, `WM-OK`) are test-internal strings, not product output.
+      - `tests/scripts/test_chronos3_inference_settings.py` failed today only because T-5014 filled the two real hashes; with the fixture patch it passes (verified in this RED step).
+  - id: T-5244
+    issue: 504
+    state: done
+    title: Let a correct snapshot pass the weight check
+    depends_on: [T-5241, T-5242]
+    edits: [src/loto/models/weight_manifest.py]
+    test: tests/provider_sandbox/test_weight_manifest_real_layout.py
+    goal: Configuration files are allowed beside safetensors, sub-folders are checked, and the revision is compared with the wanted one.
+    cases:
+      - "`config.json` plus `model.safetensors`, both listed with the right hashes, calls the loader once (today ValueError `safetensors required`). The same for `model-config.yaml`."
+      - "`model.safetensors` plus a listed `model.bin`, `model.ckpt`, `model.pt`, `model.pth` or `model.pkl` still raises ValueError `safetensors`."
+      - "A file `sub/extra.py` that is not listed raises ValueError `unknown file` (today it passes). A listed `sub/part.safetensors` is checked by its hash."
+      - "With `expected_revision` and `expected_model_id` given, another well-formed 40-character revision or another model id raises ValueError before the loader runs (today no such argument)."
+    notes: >-
+      Name files by their POSIX path relative to the snapshot. Hugging Face snapshots contain symbolic links
+      to files; follow them. The rule "only safetensors" is about weight files, not about configuration.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/models/weight_manifest.py"]
+    regression: ["tests/provider_sandbox/test_weight_manifest.py"]
+    body: |
+      # Change
+      In `src/loto/models/weight_manifest.py`, `verify_weights(snapshot, manifest, loader)`:
+
+      1. Configuration files are allowed beside safetensors. `config.json` or
+         `model-config.yaml` listed in `files` with the right sha256 no longer triggers the
+         `safetensors required` error; with `model.safetensors` present the loader runs once.
+      2. The "only safetensors" rule stays for weight files: `model.safetensors` plus a listed
+         `model.bin`, `model.ckpt`, `model.pt`, `model.pth` or `model.pkl` still raises
+         ValueError containing `safetensors`, before the loader runs.
+      3. Files are named by their POSIX path relative to the snapshot and sub-folders are
+         walked (Hugging Face snapshots contain symbolic links to files; follow them).
+         An unlisted file in a sub-folder such as `sub/extra.py` raises ValueError containing
+         `unknown file`. A listed `sub/part.safetensors` is hash-checked like a top-level
+         file: wrong hash raises ValueError containing `sha256`; right hash lets the loader
+         run once.
+      4. New optional manifest keys `expected_revision` and `expected_model_id`: when given
+         and different from the manifest `revision` / `model_id`, raise ValueError (message
+         contains `revision` / `model_id`) before the loader runs. When absent, behaviour is
+         unchanged.
+
+      # Rules
+      - Keep the signature `verify_weights(snapshot, manifest, loader)` and the existing
+        messages `model_id`, `revision`, `missing file`, `unknown file`, `sha256 mismatch`.
+      - Do not change any other function or file.
+
+      # Assumptions
+      - `expected_revision` / `expected_model_id` are read from the manifest (smallest
+        reading of "argument"); the function signature stays the same.
+      - Symlink following is required by the card notes but the tests use regular files only.
+      - Weight-file extensions are exactly `.safetensors` plus the listed legacy weight
+        extensions; every other listed/unlisted file counts as configuration for the
+        safetensors rule.
+  - id: T-5245
+    issue: 504
+    state: done
+    title: Give the runners a stored weight ledger
+    depends_on: [T-5244]
+    creates: [src/loto/models/weight_ledger.py]
+    edits: [src/loto/models/providers/granite_ttm.py, src/loto/models/providers/tirex.py]
+    test: tests/provider_sandbox/test_weight_ledger.py
+    goal: The provider puts the stored ledger entry in `request["manifest"]`; without an entry it stops before the subprocess.
+    cases:
+      - "`load_ledger(path, repo_id)` returns the entry with `model_id`, `revision` and `files`; an unknown repo id raises KeyError."
+      - "With an entry, the request file written by each provider has `manifest` equal to that entry (today the key is missing, so `verify_weights` always fails with `model_id must be a non-empty string`)."
+      - "With an entry, `request[\"revision\"]` is the revision of the entry for Granite, which sends none today. For TiRex an entry whose revision is not `TiRexProvider.revision` counts as no entry."
+      - "Without an entry, each provider raises FoundationProviderError with status `MODEL_WEIGHTS_UNVERIFIED` and `subprocess.run` is never called."
+    repairs: [{"stage": "green", "reason": "The frozen test's `_fake_run` stub response lacks `artifact_reference`, `properties`, and `gpu_evidence`, which `validate_provider_response` in `contract.py` requires, so `predict` raises before the test can assert on the captured request. No correct code within the card's scope can pass.", "note": "The stub response written by `_fake_run` in tests/provider_sandbox/test_weight_ledger.py is missing `artifact_reference`, `properties`, and `gpu_evidence`. `validate_provider_response` in src/loto/models/providers/subprocess/contract.py requires all three: `artifact_reference` must be a dict, `properties` must be a dict containing `license`, `weight_sha256`, and `config_sha256`, and `gpu_evidence` must be a dict. Without them, `predict` raises `FoundationProviderError` before the test can assert on the captured request. The next test author must add these fields to the stub response so that `predict` completes and the request manifest can be checked.", "frozen_line": "                    \"predictions\": [1.0] * 7,"}]
+    notes: "Default ledger path `configs/weights/ledger.json`; a missing file means no entries. Do not invent hashes and do not download anything. The real hashes are recorded later by the owner, as in T-0606. Tests replace `subprocess.run` and `validate_environment`, and pass their own ledger file.\n\nAdded by a card repair (green): The stub response written by `_fake_run` in tests/provider_sandbox/test_weight_ledger.py is missing `artifact_reference`, `properties`, and `gpu_evidence`. `validate_provider_response` in src/loto/models/providers/subprocess/contract.py requires all three: `artifact_reference` must be a dict, `properties` must be a dict containing `license`, `weight_sha256`, and `config_sha256`, and `gpu_evidence` must be a dict. Without them, `predict` raises `FoundationProviderError` before the test can assert on the captured request. The next test author must add these fields to the stub response so that `predict` completes and the request manifest can be checked."
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/models/providers/granite_ttm.py", "src/loto/models/providers/tirex.py", "src/loto/models/providers/base.py::FoundationProviderError", "src/loto/models/providers/subprocess/contract.py::validate_provider_request", "src/loto/models/providers/subprocess/contract.py::validate_provider_response", "src/loto/models/weight_manifest.py::verify_weights"]
+    regression: ["tests/provider_sandbox/test_runner_weight_check.py", "tests/runtime_validation/test_runtime_validation_contracts.py"]
+    body: |
+      # Interface (do not change)
+
+      New file `src/loto/models/weight_ledger.py`:
+
+          def load_ledger(path: Path, repo_id: str) -> dict[str, Any]: ...
+
+      The ledger JSON is an object keyed by repo id. Each value has exactly the keys
+      `model_id` (str), `revision` (40-character lowercase hex commit id) and `files`
+      (mapping of file name to sha256 hex). `load_ledger` returns that entry dict. An
+      unknown repo id raises `KeyError`. A missing file means no entries (empty mapping).
+
+      # Change
+
+      1. `granite_ttm.GraniteTTMProvider._run_provider` and `tirex.TiRexProvider._run_provider`:
+         resolve the entry with
+         `load_ledger(Path(self.params.get("ledger_path", ROOT / "configs" / "weights" / "ledger.json")), self.repo_id)`.
+         Without an entry, raise `FoundationProviderError("MODEL_WEIGHTS_UNVERIFIED", ...)` before
+         writing the request file and before any `subprocess.run` call.
+      2. With an entry, set `request["manifest"] = entry`. Granite additionally sets
+         `request["revision"] = entry["revision"]` (it sends no revision today). TiRex first checks
+         `entry["revision"] == TiRexProvider.revision`; a different revision counts as no entry and
+         follows step 1.
+      3. Keep the request valid for `validate_provider_request`: its required key set is unchanged;
+         `manifest` and `revision` are additional keys.
+
+      # Rules
+
+      - Do not change `subprocess/contract.py`, `weight_manifest.py`, response handling, prediction
+        shape checks, or any other provider or function.
+      - The error status must be exactly `MODEL_WEIGHTS_UNVERIFIED`; the message is free text.
+      - Do not invent hashes and do not download anything. Default ledger path
+        `configs/weights/ledger.json`; a missing file means no entries. The real hashes are recorded
+        later by the owner, as in T-0606.
+
+      # Assumptions
+
+      - The issue does not fix the ledger on-disk format; the smallest reading is chosen: a JSON
+        object keyed by repo id, each entry with `model_id`/`revision`/`files` as in case 1.
+      - Providers take the ledger path from `params["ledger_path"]` (tests pass their own ledger
+        file); the fallback is `ROOT / "configs" / "weights" / "ledger.json"`.
+      - A TiRex entry whose revision differs from `TiRexProvider.revision` follows exactly the
+        no-entry path (case 4): raise `MODEL_WEIGHTS_UNVERIFIED` and never call `subprocess.run`.
+  - id: T-5045
+    issue: 484
+    state: done
+    title: Ignore the window for point methods that do not use it, and repair the old test
+    depends_on: [T-5043, T-5044]
+    edits: [src/loto/kpi_lab/proposer.py]
+    test: tests/test_kpi_lab_window_identity.py
+    updates_tests: [tests/test_kpi_lab_select_score_split.py]
+    goal: Only `rolling_mean` keeps `window` in its identity, because only `rolling_mean` reads it, and the grid gives each identity once.
+    cases:
+      - "`canonical_parameters` is equal for `last` with window 5 and 100, and the same for `mean`, `median` and `drift` (today different)."
+      - "It differs for `rolling_mean` with window 5 and 100."
+      - "For each point method and windows 5 and 100: `point_forecast` on 300 random rows gives equal arrays exactly when the identities are equal."
+      - "The whole grid of `GridProposer` gives each identity once, so its first 12 proposals still have 12 different identities (with the new identity and the old grid only 3)."
+    notes: >-
+      `tests/test_kpi_lab_select_score_split.py` line 112 fails since T-5044 renamed the record field: read
+      `search_coverage` instead of `sealed_coverage`, change nothing else there. `propose` skips a combination
+      whose identity it already gave, so tests/test_kpi_lab_duplicates.py stays valid without a change
+      (tried).
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/kpi_lab/proposer.py::canonical_parameters", "src/loto/kpi_lab/proposer.py:217-231", "src/loto/kpi_lab/proposer.py::GridProposer", "src/loto/kpi_lab/proposer.py::GridProposer.propose", "src/loto/kpi_lab/arms.py::point_forecast", "tests/test_kpi_lab_select_score_split.py::test_score_minus_unused_difference_interval_covers_zero"]
+    regression: ["tests/test_kpi_lab_duplicates.py"]
+    body: |
+      # Change
+      1. `src/loto/kpi_lab/proposer.py` `_POINT_METHOD_PARAMS` (lines 224-231): only
+         `rolling_mean` consumes `window`. Give `last`, `mean`, `median` and `drift` an empty
+         `frozenset()` so `canonical_parameters` drops `window` for them; keep
+         `ewm` -> `{"halflife"}` and `rolling_mean` -> `{"window"}`.
+      2. `GridProposer.propose`: skip a combination whose `canonical_parameters` identity this
+         proposer already gave, so the grid gives each identity exactly once; the first 12
+         proposals then have 12 different identities (without the skip, the new identity over
+         the current grid yields only 3 in the first 12).
+
+      # Rules
+      - Do not change `PARAMETER_SPACE`, `validate_proposal`, the default grid space,
+        `_SYNONYMOUS_POINT_METHODS`, or any other function.
+      - `canonical_parameters` must still return the sha256 hex digest of the sorted-key
+        canonical dict.
+      - In `tests/test_kpi_lab_select_score_split.py` change only
+        `sealed_coverage` -> `search_coverage` in
+        `test_score_minus_unused_difference_interval_covers_zero` (already applied here:
+        T-5044 renamed the record field); nothing else.
+
+      # Assumptions
+      - Case 3 "each point method" = the window-free `last`, `mean`, `median`, `ewm`, `drift`
+        plus `rolling_mean` for the window-keeping side.
+      - The skip keeps the first combination per identity in grid order; the whole grid then
+        yields 243 identities = 675 combinations with `window` collapsed for 4 of the 5
+        methods (4x27 + 5x27).
+      - The `search_coverage` rename is already in `state_machine.py`; the old test only reads
+        the new key.
+  - id: T-5106
+    issue: 490
+    state: done
+    title: Confirm on the real second half in run_research
+    depends_on: [T-5103]
+    edits: [src/loto/orchestration/research_v3.py]
+    test: tests/test_research_v3_confirmation_draws.py
+    goal: The candidate is chosen on the first half of the test draws only, and PACE gets one update for each draw of the second half.
+    cases:
+      - "`confirm_frozen_candidate` with 2-D hits (40 draws, 5 positions), candidate all hits in draws 0-19 and none in 20-39, champion the reverse, selection ids 0-19, confirmation ids 20-39: `n` is 20 and `e_value` is below 1, also with the default `chunk_size`. (Today `run_research` flattens the matrix; the same data gives n 2 and e-value 1.56, because cells 20-39 belong to draws 4-7.)"
+      - "`run_research` with a spy on `confirm_frozen_candidate`: the hits passed for each confirmation id are the rows of that draw."
+      - "Two extra models, one hits every draw of the first half and none of the second, the other the reverse: the first one is the frozen candidate."
+      - "The result's PACE entry has `candidate`, `selection_draws`, `confirmation_draws`, `candidate_sha256` and `protocol_hash`."
+    notes: >-
+      For 2-D hits call `gate.update` once per draw with that draw's row and ignore `chunk_size`; a 1-D input
+      stays one value per draw in chunks, so the old test stays valid. Choose among the models that did not
+      fail, without the comparison model `baseline_model_id`: highest mean Hit@±1 on the selection half, ties
+      by model id. The full leaderboard may still report all draws, but it must not choose the frozen
+      candidate. `candidate_sha256` is the hash of the candidate id plus its predictions on the selection
+      half, computed before the confirmation half is read.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/orchestration/research_v3.py::confirm_frozen_candidate", "src/loto/orchestration/research_v3.py::run_research", "src/loto/evaluation/pace_gate.py::PaceGate.update", "src/loto/evaluation/hit_pm1.py::hit_pm1_matrix", "src/loto/evaluation/selection.py::select_by_primary_metric"]
+    regression: ["tests/test_selection_confirmation_split.py", "tests/test_research_v3.py", "tests/test_research_v3_hit_loss.py", "tests/test_research_v3_model_audit.py"]
+    body: |
+      # Change
+
+      Only `src/loto/orchestration/research_v3.py`.
+
+      1. `confirm_frozen_candidate`: when `candidate_hits` and `champion_hits` are 2-D (one row per
+         draw), call `PaceGate.update` once per confirmation draw with that draw's row
+         (`candidate[draw_id]`, `champion[draw_id]`) and ignore `chunk_size`. A 1-D input keeps the
+         current chunked behaviour (one value per draw), so the existing chunk test stays valid. The
+         returned state still carries `n` and `e_value` from `PaceGate.state()`.
+      2. `run_research` stage 8: hand `confirm_frozen_candidate` the hits as the 2-D matrix
+         `(n_draws, positions)`; do not `.ravel()` `candidate_hits` or `champion_hits`.
+      3. Frozen-candidate choice: among the models that did not fail, excluding `baseline_model_id`,
+         take the one with the highest mean Hit@±1 on the selection half (the first `n_rows // 2`
+         draws); break ties by model id. The full leaderboard may still report all draws, but it must
+         not choose the frozen candidate.
+      4. Before the confirmation half is read, compute `candidate_sha256` as the sha256 hex digest
+         (64 characters) of the candidate id together with its predictions on the selection half.
+      5. The `pace` result entry must contain `candidate`, `selection_draws`, `confirmation_draws`,
+         `candidate_sha256` and `protocol_hash`. `selection_draws` are the first-half draw ids and
+         `confirmation_draws` the second-half draw ids.
+
+      # Rules
+      - Do not change `PaceGate`, the hit rule, or any existing result key; only add `selection_draws`,
+        `confirmation_draws` and `candidate_sha256` to the `pace` entry.
+      - `chunk_size` keeps applying to 1-D input only.
+      - Keep the disjoint-ids guard in `confirm_frozen_candidate` unchanged.
+
+      # Assumptions
+      - Draw ids are 0-based positions inside the test set, so for 2-D hits the row index equals the
+        draw id.
+      - `candidate_sha256` is a sha256 hex digest (64 characters); the test only fixes its length.
+      - "ties by model id" means the smallest model id wins.
+  - id: T-5107
+    issue: 490
+    state: done
+    title: Put the ranking loss in the protocol hash
+    depends_on: [T-5101, T-5105]
+    edits: [src/loto/orchestration/research_v3.py, src/loto/evaluation/protocol.py]
+    test: tests/test_protocol_loss_name.py
+    goal: "`ProtocolSpec` has `loss_name`, and `run_research` records the loss it really ranks by."
+    cases:
+      - "`ProtocolSpec` has `loss_name`; changing only this value changes `hash` (today the field does not exist)."
+      - "`run_research` on small synthetic mini data returns `protocol[\"loss_name\"] == \"per_draw_hit_pm1_loss\"` and `objective_primary` is `hit_pm1` (today `position_mae`)."
+      - "In that result the first ranked model is the one with the higher Hit@±1 although its MAE is worse."
+    notes: >-
+      Case 3 must call `run_research` with two predictors; the T-5101 test builds the results by hand, so
+      going back to MAE inside `run_research` is not noticed. Give `loss_name` a default (empty text) so that
+      other callers of `ProtocolSpec` keep working. Do not rewrite old artifacts.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/evaluation/protocol.py", "src/loto/orchestration/research_v3.py::run_research", "src/loto/orchestration/research_v3.py:99-137"]
+    regression: ["tests/test_research_v3.py", "tests/test_protocol_hash.py", "tests/test_research_v3_confirmation_draws.py", "tests/test_research_v3_model_audit.py"]
+    body: |
+      # Change
+      1. `src/loto/evaluation/protocol.py`: add the field `loss_name: str = ""` to `ProtocolSpec` (after `hit_rounding`) and add `"loss_name"` to `HASHED_FIELDS`, so `canonical()` and `hash` include it.
+      2. `src/loto/orchestration/research_v3.py`: change the `ResearchConfig.objective_primary` default from `"position_mae"` to `"hit_pm1"`, and pass `loss_name="per_draw_hit_pm1_loss"` in the `ProtocolSpec(...)` construction inside `run_research` (the same string the `build_leaderboard` call already passes).
+
+      # Rules
+      - `loss_name` defaults to the empty text `""` so existing `ProtocolSpec` callers keep working; do not rewrite old artifacts.
+      - Do not change any other hashed field, any result key, or any other function. The leaderboard keys `point_estimate` and `metrics` keep their current meaning (`point_estimate` stays the mean per-draw loss `1 - mean Hit@±1`).
+      - The loss name is exactly `per_draw_hit_pm1_loss`; the primary objective is exactly `hit_pm1`.
+
+      # Assumptions
+      - Case 3 passes today: `run_research` already scores each draw with `1 - mean Hit@±1` (`hit_pm1_matrix`) and the leaderboard ranks by that loss; the test pins this against a regression to MAE inside `run_research`, per the card note.
+      - The issue's "change the `run_research` default" is read as changing the `ResearchConfig.objective_primary` default to `hit_pm1`; no existing test pins the old default.
+  - id: T-5095
+    issue: 489
+    state: done
+    title: Catch partial leaks in run_research
+    depends_on: [T-5094, T-5101]
+    edits: [src/loto/orchestration/research_v3.py]
+    test: tests/test_research_v3_partial_leak.py
+    goal: A model whose Hit@±1 on the test draws is above the fair ceiling by more than three standard errors is tripped.
+    cases:
+      - "mini, 60 test draws, a model that copies the real answer in 40 % of the draws and else returns [3, 9, 16, 23, 29]: SENTINEL_TRIPPED (today CLEAN; Hit@±1 between 0.5 and 0.6, fair ceiling 0.2941)."
+      - "The constant (2, 8, 16, 24, 30) on fair draws is CLEAN for 20 seeds with at most 1 exception."
+      - "A model that copies every answer is still tripped, and `promotion_allowed` is false."
+    notes: >-
+      Standard error = standard deviation of the per-draw hit rates divided by sqrt(draws); the unit is the
+      draw. Keep the present swapped-history check and add the ceiling check; either one trips. The verdict
+      detail names the check.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/orchestration/research_v3.py:1-60", "src/loto/orchestration/research_v3.py::_audit_predictor", "src/loto/orchestration/research_v3.py:555-588", "src/loto/orchestration/research_v3.py::ResearchOutcome", "src/loto/evaluation/sentinel.py::SentinelVerdict", "src/loto/evaluation/theory_general.py::theoretical_bounds"]
+    regression: ["tests/test_research_v3.py", "tests/test_research_v3_confirmation_draws.py"]
+    body: |
+      # Change
+      1. `_audit_predictor` (`src/loto/orchestration/research_v3.py`): keep the existing swapped-history
+         check (`real_mean < 0.5 * ctrl_mean`) and add a ceiling check on the real test draws:
+         - the per-draw Hit@±1 on the real test draws is `1.0 - loss` for each entry of `real_losses`;
+         - `mean_hit` is the mean of those per-draw hit rates;
+         - `se` is the population standard deviation (ddof=0) of the per-draw hit rates divided by
+           `sqrt(number of draws)`; the unit is the draw;
+         - `ceiling` is `theoretical_bounds(geometry, tau=tau).within_tau_ceiling`;
+         - the ceiling check trips when `mean_hit > ceiling + 3 * se`;
+         - either check tripping trips the verdict (`tripped=True`).
+      2. In `run_research`, every entry of `sentinel["model_audit"]` carries a `detail` key naming the
+         check that tripped: the ceiling check's `detail` contains the word `ceiling`; the swapped-history
+         check's `detail` keeps its current text. `model_id`, `verdict` and `promotion_allowed` keep
+         their current meaning; `promotion_allowed` stays False when any entry is not `SENTINEL_CLEAN`.
+
+      # Rules
+      - Change only `src/loto/orchestration/research_v3.py`.
+      - Do not change `permutation_sentinel`, `time_shift_sentinel`, `run_sentinel_suite`, the causality
+        check, the leaderboard, PACE, conformal, or any other function.
+      - Do not change the result keys `model_id`, `verdict`, `promotion_allowed`; only add `detail`.
+      - The ceiling check uses only `real_losses`, `geometry` and `tau`; no new data plumbing.
+
+      # Assumptions
+      - Population standard deviation (ddof=0) is the smallest reading of "standard deviation" of the
+        per-draw hit rates.
+      - The ceiling check runs whenever a model is audited (every leaderboard model, `run_sentinel=True`).
+      - `detail` is only asserted by the test when the verdict is `SENTINEL_TRIPPED`.
+  - id: T-5254
+    issue: 505
+    state: done
+    title: Allow for chance in the v2 drift thresholds
+    depends_on: [T-5251]
+    edits: [src/loto/sktime_campaign/prospective.py]
+    test: tests/sktime_campaign/test_drift_v2_false_alarms.py
+    updates_tests: [tests/sktime_campaign/test_prospective_theory_threshold.py]
+    goal: A normal model on fair draws raises an alarm in at most `alpha` of the cases.
+    cases:
+      - "`DriftPolicyV2` has `alpha` with default 0.05."
+      - "1,000 seeds, numbers3, 50 fair draws, constant forecast 5: CRITICAL plus SUSPICIOUS_ABOVE_CEILING together in at most 8 % (today about 91 %, because the target and the ceiling are the same number)."
+      - "The same for mini with (2, 8, 16, 24, 30) (today every seed alarms)."
+      - "Hit@±1 0.10 over 200 numbers3 draws is still CRITICAL, and 0.60 is still SUSPICIOUS_ABOVE_CEILING."
+      - "Fewer than 20 scored draws gives `INSUFFICIENT_DATA`, never STABLE or CRITICAL."
+    notes: >-
+      Allowance = Student t quantile for alpha/2 (draws - 1 degrees of freedom) times the standard error of
+      the per-draw hit rates. The unit is the draw, not the cell. Test the level decision in a small pure
+      function so that 1,000 seeds are fast. In v2 the drops against the reference (`critical_hit_drop`,
+      `warning_hit_drop` and the MAE limits) alarm only when they also exceed the limit plus the allowance of
+      that metric, else they alarm by chance too. The v1 path stays unchanged. The old v2 test scores only 10
+      draws, too few for case 5: there change only the data to 20 draws (`DRAW_NO` 1031 to 1050 and
+      `FAIR_ACTUALS` twice); this was tried and passes today.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/sktime_campaign/prospective.py::DriftPolicyV2", "src/loto/sktime_campaign/prospective.py::monitor_prospective", "src/loto/sktime_campaign/prospective.py:1-26", "tests/sktime_campaign/test_prospective_theory_threshold.py"]
+    regression: ["tests/sktime_campaign/test_prospective.py"]
+    body: |
+      # Interface (do not change)
+
+      New pure function in `src/loto/sktime_campaign/prospective.py`:
+
+      ```python
+      def v2_drift_level(
+          hit_rates: Sequence[float],
+          absolute_errors: Sequence[float],
+          reference_hit_mean: float,
+          reference_mae_mean: float,
+          policy: DriftPolicyV2,
+      ) -> str:
+      ```
+
+      `hit_rates[i]` is the Hit@±tau rate of scored draw `i` and `absolute_errors[i]` is its mean
+      absolute error; the unit is the draw, not the cell. Return value is exactly one of
+      `INSUFFICIENT_DATA`, `STABLE`, `WARNING`, `CRITICAL`, `SUSPICIOUS_ABOVE_CEILING`.
+
+      # Change
+      1. `DriftPolicyV2`: add `alpha: float = Field(default=0.05, gt=0.0, lt=1.0)`.
+      2. `v2_drift_level` decides the level:
+         - `n = len(hit_rates)`; `n < 20` returns `INSUFFICIENT_DATA` (never `STABLE`, `CRITICAL`
+           or `SUSPICIOUS_ABOVE_CEILING`).
+         - `allowance = t.ppf(1 - alpha / 2, n - 1) * sample_std(values, ddof=1) / sqrt(n)`
+           (Student t quantile times the standard error), computed per metric: `hit_rates` for the
+           hit side, `absolute_errors` for the MAE side.
+         - `mean_hit > policy.null_ceiling + hit_allowance` returns `SUSPICIOUS_ABOVE_CEILING`
+           (checked first, as today).
+         - `hit_drop = reference_hit_mean - mean(hit_rates)`;
+           `mae_increase = mean(absolute_errors) - reference_mae_mean`.
+           `hit_drop >= critical_hit_drop + hit_allowance` or
+           `mae_increase >= critical_mae_increase + mae_allowance` returns `CRITICAL`;
+           else the same comparison with `warning_hit_drop` / `warning_mae_increase` returns
+           `WARNING`; else `STABLE`.
+      3. `monitor_prospective`: in the `DriftPolicyV2` branch only, every threshold comparison
+         (the implied target, `critical_hit_drop`, `warning_hit_drop`, `critical_mae_increase`,
+         `warning_mae_increase`) alarms only when the observed gap exceeds the limit plus the
+         allowance of that metric, otherwise it is chance. `n < 20` scored draws returns
+         `drift_status` `INSUFFICIENT_DATA` with no level recommendation crash; the
+         `recommendation` map gains the `INSUFFICIENT_DATA` key. Alert codes stay as today.
+      4. The `DriftPolicy` (v1) path is unchanged.
+      5. `tests/sktime_campaign/test_prospective_theory_threshold.py` (already updated in the
+         card step): `DRAW_NO` is `range(1031, 1051)` and `FAIR_ACTUALS` is the old ten rows
+         twice, so the old v2 tests score 20 draws (case 5 minimum). Do not change any test or
+         assertion there beyond that data change.
+
+      # Rules
+      - Edit only `src/loto/sktime_campaign/prospective.py`.
+      - Return strings exactly as spelled in the interface; `INSUFFICIENT_DATA` wins over every
+        other level when `n < 20`.
+      - v1 behaviour, alert codes and result keys stay unchanged.
+
+      # Assumptions
+      - Fair draws for the tests: numbers3 = 3 independent uniform digits 0-9 per draw with
+        constant forecast 4; mini = 5 independent uniform integers 1-37 per draw (distinctness
+        of a real mini draw is irrelevant to the false-alarm property tested) with constant
+        forecast (2, 8, 16, 24, 30). Reference means are hand-computed: 3/10 = 0.3 and 25/10 =
+        2.5 for numbers3; 3/37 and 455/37 for mini.
+      - In cases 2-5 the MAE input is held at the reference MAE (constant errors, zero
+        increase), so the measured alarm rate isolates the hit side; no numbered case constrains
+        MAE behaviour.
+      - The 8 % alarm bound (cases 2, 3) comes from the card, not from theory; with alpha = 0.05
+        the expected rate is about 2 x alpha/2 = 5 %, and 1000 seeds leave margin under 8 %.
+      - Case 5 additionally checks the boundary: exactly 20 draws is enough data (the test's
+        boundary assertion), since the case says "fewer than 20".
+  - id: T-5255
+    issue: 505
+    state: done
+    title: Use the paired drift check in the AutoGluon scoring
+    depends_on: [T-5253]
+    edits: [src/loto/autogluon_campaign/holdout_prospective.py, src/loto/autogluon_campaign/holdout_prospective_score.py]
+    test: tests/autogluon_campaign/test_paired_drift_wired.py
+    goal: A new v2 drift policy makes the scoring report take `drift_state` from `paired_drift_state`.
+    cases:
+      - "With a v2 policy, the scoring step calls `paired_drift_state` with the candidate's and the baseline's hits of the same draws in draw order (today nothing in `src` calls it)."
+      - "With a v2 policy and fewer than 20 paired draws, `drift_state` is INSUFFICIENT_DATA and the promotion rules do not treat it as STABLE."
+      - "With a v2 policy, 25 draws, a baseline that hits every position and a candidate that hits none: CRITICAL. A candidate equal to the baseline: STABLE."
+      - "With a v1 policy and a fixed `actual_observed_at` the output files are byte-identical to today."
+    notes: >-
+      Pass one 0/1 list per draw (`compute_metrics(...).position_hit_at_1`), not the mean of the draw, because
+      `PaceGate` turns 0.33 into True. Join the lists of all candidate seeds of a draw, and repeat the
+      baseline's list to the same length. The v2 policy names the baseline in advance in `baseline_id`
+      (default `baseline_median`, must be in `REQUIRED_BASELINES`). The v1 default stays. The action for
+      INSUFFICIENT_DATA is `CONTINUE_SHADOW`. Use synthetic score files only. Old evidence stays readable and
+      is not rewritten. Do not change `pace_gate.py`.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/autogluon_campaign/holdout_prospective.py::DriftPolicy", "src/loto/autogluon_campaign/holdout_prospective.py::compute_metrics", "src/loto/autogluon_campaign/holdout_prospective.py::build_baseline_predictions", "src/loto/autogluon_campaign/holdout_prospective.py::REQUIRED_BASELINES", "src/loto/autogluon_campaign/holdout_prospective_score.py:1-32", "src/loto/autogluon_campaign/holdout_prospective_score.py::_drift", "src/loto/autogluon_campaign/holdout_prospective_score.py::paired_drift_state", "src/loto/autogluon_campaign/holdout_prospective_score.py::score_prediction_lock"]
+    regression: ["tests/autogluon_campaign/test_holdout_prospective.py", "tests/autogluon_campaign/test_paired_drift.py"]
+    body: |
+      # Change
+
+      1. `holdout_prospective.py`: add a frozen dataclass `DriftPolicyV2` with exactly one
+         field `baseline_id: str = "baseline_median"`. In `score_prediction_lock` reject a
+         `baseline_id` not in `REQUIRED_BASELINES` with `HoldoutProspectiveError`. Widen the
+         `drift_policy` parameter to `DriftPolicy | DriftPolicyV2`; the default stays
+         `DriftPolicy()` (v1 unchanged).
+
+      2. `holdout_prospective_score.py` `score_prediction_lock`: when `drift_policy` is a
+         `DriftPolicyV2` and the lock stage is `prospective`, take `drift_state` from
+         `paired_drift_state` (called once, through its module-level name in this file)
+         instead of the absolute-threshold `_drift` rule. Build the two sequences in draw
+         order (order of `future_draw_ids`): for each draw join `compute_metrics(...)
+         .position_hit_at_1` of every seed of the selected candidate (raw 0/1 per position,
+         never the draw mean, because `PaceGate` turns 0.33 into True), and repeat the
+         `baseline_id` row's per-draw `position_hit_at_1` list to that joined length
+         (`baseline_median` has one seed-0 row; the candidate has 3 seeds x 3 positions = 9).
+         Map state to action: `INSUFFICIENT_DATA` -> `CONTINUE_SHADOW`; `STABLE` ->
+         `CONTINUE_SHADOW`; `CRITICAL` -> `BLOCK_PROMOTION_RETRAIN_REVIEW_REQUIRED`. Put the
+         state in the report `drift_state` and the action in `operational_state` as today, and
+         keep `DRIFT_REPORT.json` with `state`, `action`, `automatic_retraining: False`.
+
+      # Rules
+
+      - Do not change `_drift`, `DriftPolicy` defaults, `pace_gate.py`, any promotion file,
+        or any existing evidence file; v1 output must stay byte-identical.
+      - Old v1 evidence stays readable with unchanged hashes.
+      - `paired_drift_state` keeps its signature `(hits_candidate, hits_champion, alpha=0.05)`.
+
+      # Assumptions
+
+      - Case 3 "a candidate equal to the baseline" means an equal joined 0/1 hit list, not
+        equal prediction values: the test candidate predicts the actuals `(0, 3, 6)` and
+        baseline_median `(1, 4, 7)` hits the same positions (distance exactly 1), so both
+        lists are all hits -> `STABLE`; total degradation (candidate `(6, 7, 8)`, misses all)
+        over 25 draws -> `CRITICAL`.
+      - Case 2 "the promotion rules do not treat it as STABLE": `promotion_eligibility_rules.py`
+        is outside `edits`; its `ALL_WINDOWS_STABLE` rule compares `drift_state == "STABLE"`,
+        so emitting `INSUFFICIENT_DATA` keeps that rule failing. The test pins the emitted
+        state and the `CONTINUE_SHADOW` action at the scoring boundary.
+      - Case 4 "byte-identical to today": the test cannot embed today's bytes without copying
+        a printed value, so it pins v1 determinism (two runs with fixed `actual_observed_at`,
+        every file byte-equal, exact file set) plus the hand-computed v1 result
+        (`hit_at_1_drop` 1.0 -> `CRITICAL`).
+  - id: T-5025
+    issue: 482
+    state: done
+    title: Read the documented LM Studio model list
+    depends_on: [T-5021]
+    edits: [src/loto/gpu_exclusive/adapters.py]
+    test: tests/gpu_exclusive/test_lmstudio_documented_api.py
+    updates_tests: [tests/gpu_exclusive/test_lmstudio_runtime.py]
+    goal: The runtime uses `key` and `loaded_instances[].id`, and loads again exactly what it unloaded.
+    cases:
+      - "For `{\"models\": [{\"type\": \"llm\", \"key\": \"qwen/m\", \"loaded_instances\": [{\"id\": \"qwen/m\", \"config\": {\"context_length\": 4096}}]}]}` `running()` is true (today false)."
+      - "`stop()` sends one POST `/api/v1/models/unload` with `{\"instance_id\": \"qwen/m\"}` (today no request); a model whose key is not in `allowed_models` is not unloaded."
+      - "`start()` after that `stop()` sends POST `/api/v1/models/load` with `model` `qwen/m` and `context_length` 4096 (today an empty body)."
+      - "`start()` without an earlier `stop()` raises AdapterError and sends nothing."
+      - "An entry with `loaded_instances` `[]` is not loaded."
+    notes: >-
+      The fields `identifier` and `state` do not exist in the documented API
+      (lmstudio.ai/docs/developer/rest/list, read 2026-12-28); `model` is the only required load field. In the
+      old test change only the fake responses of the first two tests from `identifier` and `state` to `key`
+      and `loaded_instances`.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/gpu_exclusive/adapters.py::LmStudioRuntime", "src/loto/gpu_exclusive/adapters.py::AdapterError", "src/loto/gpu_exclusive/models.py::LmStudioConfig"]
+    regression: ["tests/gpu_exclusive/test_supervisor.py", "tests/gpu_exclusive/test_preflight.py", "tests/gpu_exclusive/test_nvidia_probe_safety.py"]
+    body: |
+      # Change
+      1. `LmStudioRuntime.identity_snapshot` / `running`: read the documented list shape. An entry is
+         loaded exactly when its `loaded_instances` is a non-empty list; `key` is the model identity.
+         The fields `identifier` and `state` do not exist in the documented API — stop reading them.
+      2. `LmStudioRuntime.stop`: for every entry whose `key` is in `allowed_models`, for each instance
+         in `loaded_instances`, record that instance's `id` and its `config` (including
+         `context_length`), then POST `/api/v1/models/unload` with body `{"instance_id": <instance id>}`.
+         An entry whose `key` is not in `allowed_models` must not be unloaded.
+      3. `LmStudioRuntime.start`: if `stop()` has not run before it, raise `AdapterError` and send no
+         request at all. Otherwise POST `/api/v1/models/load` with body `{"model": <recorded key>,
+         "context_length": <recorded context_length>}`.
+
+      # Rules
+      - Change only `src/loto/gpu_exclusive/adapters.py`.
+      - Do not change `HttpRuntime`, `LmStudioConfig` (`endpoint`, `allowed_models`, token and timeout
+        fields), `_models`, the token handling, or the loopback check.
+      - `stop()` sends exactly one unload POST per allowed loaded instance; `instance_id` comes from
+        `loaded_instances[].id`.
+      - The load body must set `model` and `context_length` to the recorded values; extra optional
+        fields are allowed.
+
+      # Assumptions
+      - `running()` is true exactly when at least one entry has a non-empty `loaded_instances` (case 1);
+        an entry with `loaded_instances: []` is not loaded and `stop()` sends no request for it
+        (case 5 — this one already passes today because the current code keys off `state`).
+      - Allowed-ness is decided by `key`; the unload `instance_id` is taken from `loaded_instances[].id`
+        (the card's examples keep the two equal).
+      - `start()` without an earlier `stop()` sends nothing, not even the GET (case 4).
+      - The load body is checked for the `model` and `context_length` values only; the test does not
+        require an exact whole-dict match.
+  - id: T-5026
+    issue: 482
+    state: done
+    title: Treat a runtime without a busy check as unknown
+    depends_on: [T-5022]
+    edits: [src/loto/gpu_exclusive/supervisor.py, src/loto/gpu_exclusive/adapters.py, src/loto/gpu_exclusive/models.py]
+    test: tests/gpu_exclusive/test_llm_busy_unknown.py
+    updates_tests: [tests/gpu_exclusive/test_supervisor.py, tests/gpu_exclusive/test_shared_supervisor_lease.py, tests/gpu_exclusive/test_llm_restore.py]
+    goal: No LLM is stopped unless it is known to be idle or the user gave `--allow-interrupt`.
+    cases:
+      - "A runtime object without `busy` gives BLOCKED_LLM_BUSY and gets no stop request (today it is stopped)."
+      - "The same runtime with `--allow-interrupt` is stopped."
+      - "`HttpRuntime.busy()` with `busy_url` set reads a JSON list of slots with `is_processing`: any true gives True, all false gives False."
+      - "`HttpRuntime.busy()` without `busy_url`, or with an HTTP error or an unreadable body, gives None."
+    notes: >-
+      The issue says that an unknown state must stop and must not be guessed as idle. In the old tests only
+      add `busy` returning False to the fake runtimes; in `test_llm_restore.py` also to the `Runtime` class
+      inside the script text. All three files need it (tried).
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/gpu_exclusive/supervisor.py::ExclusiveGpuSupervisor._run_handoff_locked", "src/loto/gpu_exclusive/adapters.py::HttpRuntime", "src/loto/gpu_exclusive/adapters.py::_request", "src/loto/gpu_exclusive/models.py::HttpRuntimeConfig"]
+    regression: ["tests/gpu_exclusive/test_llm_busy.py", "tests/gpu_exclusive/test_supervisor.py"]
+    body: |
+      # Change
+      1. `supervisor._run_handoff_locked`: in the `if qwen_initially_running:` block, initialize
+         `busy_state` to `None` instead of `False`, so a runtime without a callable `busy`
+         attribute is unknown. Keep the guard
+         `if busy_state is not False and not self._allow_interrupt: raise ExclusiveGpuError("BLOCKED_LLM_BUSY: runtime busy or state unknown")` unchanged.
+      2. `models.HttpRuntimeConfig`: add `busy_url: str | None = None`.
+      3. `adapters.HttpRuntime`: add `busy()`. With `busy_url` set, GET it (via `_request`); the
+         JSON body must be a list of slot objects each with a boolean `is_processing`: any `True`
+         returns `True`, all `False` returns `False`. Without `busy_url`, on a non-2xx status, an
+         unparseable body, or a body that is not a list of such slots, return `None`. `busy()`
+         must never raise.
+
+      # Rules
+      - Do not change the `BLOCKED_LLM_BUSY` message, the `allow_interrupt` constructor argument
+        (`--allow-interrupt`), or any existing T-5022 busy/raise path.
+      - Do not change other runtime methods, config fields, or result keys.
+
+      # Assumptions
+      - A runtime object without a `busy` attribute is treated as unknown (`None`), the same as a
+        `busy()` that raises.
+      - An empty slot list counts as all-false and returns `False`; the issue does not decide it.
+  - id: T-5183
+    issue: 498
+    state: done
+    title: Choose the reference on legal draws
+    depends_on: [T-5182]
+    edits: [src/loto/kpi_lab/arms.py]
+    test: tests/test_kpi_lab_reference_legal_sample.py
+    goal: The selection sample comes from `uniform_outcomes`, so it follows the rules of each game.
+    cases:
+      - "bingo5 with 256 tickets: the recorded score of the chosen construction is 1.0 (today every candidate scores 0.0). Do not test its name, because T-5184 adds a second construction with score 1.0."
+      - "loto6 with 1,000 tickets chooses `lattice`, and its recorded score is between 0.10 and 0.14 (today `random_legal` with 0.0003)."
+      - "For all six games every row of the selection sample passes `geometry.validate_outcome`."
+      - "Changing `sealed_draws` changes neither the chosen construction nor the tickets."
+      - "The parameters hold `tickets_sha256`, and equal arguments give an equal hash."
+    notes: >-
+      Case 4 passes today; it is there because choosing on the sealed draws is not noticed by the T-5182 test.
+      One loto6 arm with 1,000 tickets takes about 20 s; build it once and reuse it.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/kpi_lab/arms.py", "src/loto/combinatorics/estimate.py::uniform_outcomes", "src/loto/game/geometry.py::GameGeometry.validate_outcome", "src/loto/combinatorics/designs.py::reference_pool"]
+    regression: ["tests/test_kpi_lab_best_reference.py"]
+    body: |
+      # Change
+      1. `build_reference_arm` in `src/loto/kpi_lab/arms.py`: replace the manual
+         `np.random.default_rng(selection_seed).integers(...)` selection sample with
+         `uniform_outcomes(game, n_samples=_SELECTION_SAMPLE_SIZE, seed=selection_seed)`
+         imported into the arms module namespace
+         (`from loto.combinatorics.estimate import uniform_outcomes`). The selection
+         sample must then follow each game's legal-outcome rules (sections, select,
+         digits) and every row passes `geometry.validate_outcome`.
+      2. Add `tickets_sha256` to `parameters`: a 64-character lowercase hex sha256
+         digest of the frozen tickets (canonical encoding of the rows in order).
+         Equal arguments give an equal hash.
+
+      # Rules
+      - Keep `selection_seed = seed * 2`, `report_seed = seed * 2 + 1`, the candidate
+        scoring loop, `candidate_coverage`, `chosen_construction`, and the sealed-draw
+        scoring untouched.
+      - Never use `sealed_draws` during construction or selection.
+      - Do not change `reference_pool`, any other function, or any result key.
+
+      # Assumptions
+      - "Recorded score" is `parameters["candidate_coverage"][chosen_construction]`,
+        measured on the selection sample: case 2's 0.10-0.14 band fits the 4000-row
+        selection sample (sd ~0.005), not a small sealed sample.
+      - Case 3 observes the selection sample by monkeypatching the module-level name
+        `uniform_outcomes` in `loto.kpi_lab.arms`; the change must import that name
+        into the arms namespace and call it.
+      - Case 4 passes today (sealed draws never reach construction); it is kept as a
+        guard because T-5182's test does not notice selection on sealed draws.
+      - `tickets_sha256` encoding is left to the implementer as long as it is a
+        deterministic sha256 hex digest of the frozen ticket rows.
+  - id: T-5184
+    issue: 498
+    state: done
+    title: Fill a short lattice with useful tickets and offer the full cover
+    depends_on: [T-5181, T-5183]
+    edits: [src/loto/combinatorics/designs.py, src/loto/kpi_lab/arms.py]
+    test: tests/test_reference_design_filler.py
+    goal: Added tickets cover combinations that are not covered yet, and the full cover is one of the reference candidates.
+    cases:
+      - "loto7 with 1,000 tickets covers at least 0.178 of 8,000 uniform legal draws (today 0.169, the same as with 792 tickets; 208 random tickets give 0.186)."
+      - "`reference_pool(\"numbers3\", n_tickets=64, construction=\"full_cover\")` has coverage 1.0, and `build_reference_arm` has `full_cover` in `candidate_coverage`; with 27 tickets it is not in there, and `reference_pool` raises ValueError for it."
+      - "`full_cover_pool(\"bingo5\")` has 256 tickets (2nd and 4th number of each column) and covers 4,000 uniform draws completely (today ValueError)."
+      - "Equal arguments give equal tickets."
+    notes: >-
+      Today the filler adds (1,2,3,4,5,6,7), (1,2,3,4,5,6,8) and so on. A greedy choice from a fixed-seed set
+      of legal candidates against a fixed-seed uniform sample is enough; never use real draws. Keep each
+      `lattice_pool` call under 10 s, also with `limit=6000` for loto7, which `greedy_uniform_pool` asks for:
+      after each pick update the gains only for the newly covered targets. When no candidate covers anything
+      new, fill up with any legal ticket. Do not add `full_cover` to `REFERENCE_CONSTRUCTIONS`, because an old
+      test builds every entry with 60 mini tickets; add a function `reference_constructions(game, n_tickets)`
+      and use it in `arms.py`.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+    read: ["src/loto/combinatorics/designs.py::lattice_pool", "src/loto/combinatorics/designs.py::_fill_lattice", "src/loto/combinatorics/designs.py::full_cover_pool", "src/loto/combinatorics/designs.py::reference_pool", "src/loto/combinatorics/designs.py:150-180", "src/loto/combinatorics/designs.py:405-435", "src/loto/kpi_lab/arms.py:1-60", "src/loto/kpi_lab/arms.py::build_reference_arm", "src/loto/game/geometry.py::GameGeometry.slot_values", "src/loto/combinatorics/estimate.py::uniform_outcomes"]
+    regression: ["tests/test_reference_designs.py", "tests/test_kpi_lab_reference_legal_sample.py", "tests/test_kpi_lab_best_reference.py"]
+    body: |
+      # Change
+      1. `designs._fill_lattice`: replace the sequential append with a greedy pick. Enumerate the same
+         legal candidates as today, score them against a fixed-seed uniform selection sample
+         (`estimate.uniform_outcomes`, seed fixed inside the function; never real draws), and repeatedly
+         append the candidate covering the most still-uncovered sample targets. After each pick update
+         the gains only for the newly covered targets so `lattice_pool("loto7", limit=6000)` (asked for
+         by `greedy_uniform_pool`) stays under 10 s. When no candidate covers anything new, fill up with
+         any legal ticket in the existing deterministic order. The cell-centre prefix (792 loto7
+         tickets), the returned length and legality/uniqueness stay unchanged. Target: loto7
+         `lattice_pool("loto7", limit=1000)` reaches at least 0.178 coverage on 8000 uniform draws
+         (today 0.169). `offset_lattice_pool` inherits the new filler through `lattice_pool`.
+      2. `designs.full_cover_pool`: keep the `COVER_DIGITS` product for numbers3/numbers4 unchanged
+         (`spec.construction == "full_cover"`), and add bingo5: one ticket per combination of the 2nd
+         and 4th value of each of the 8 columns (`geometry.slot_values(i)[1]` and `[3]`, i.e. 2 and 4,
+         7 and 9, ..., 37 and 39), 256 tickets, `tolerance=1`. At tolerance 1 each column pair covers
+         all 5 column values, so coverage of any uniform draws is exactly 1.0. Other games still raise
+         ValueError.
+      3. `designs.reference_pool`: accept `construction="full_cover"` without adding it to
+         `REFERENCE_CONSTRUCTIONS` (an old test builds every entry with 60 mini tickets): when
+         `n_tickets` equals `len(full_cover_pool(game)[0])` return that pool, otherwise raise
+         ValueError. Other constructions and their messages are unchanged.
+      4. `designs.reference_constructions(game: str, n_tickets: int) -> list[str]` (new function): the
+         sorted `REFERENCE_CONSTRUCTIONS` names plus `"full_cover"` exactly when `n_tickets` equals the
+         full-cover ticket count for that game.
+      5. `arms.build_reference_arm`: iterate `reference_constructions(game, n_tickets)` instead of
+         `sorted(REFERENCE_CONSTRUCTIONS)` when filling `candidate_coverage`; seeds, hashing, scoring
+         and the `parameters` keys are unchanged.
+
+      # Rules
+      - Do not change `PoolSpec`, `empirical_coverage`, `uniform_outcomes`, the selection/report seeds,
+        `tickets_sha256`, or any other construction.
+      - Returned ticket count must equal the requested `limit`/`n_tickets`; tickets stay legal and
+        distinct; equal arguments give equal tickets (fixed internal seed).
+      - No network, no GPU, no real draws; `lattice_pool` calls stay under 10 s including `limit=6000`.
+
+      # Assumptions
+      - Case 2's ValueError message for a mismatched `n_tickets` is not decided by the issue; the test
+        checks only the error type.
+      - Case 4 covers determinism of `lattice_pool` (the seeded filler) and `full_cover_pool`; both are
+        deterministic today and must stay so.
+      - The greedy filler keeps the existing cell-centre prefix for loto7 so
+        `tests/test_reference_designs.py::test_lattice_pool_fills_loto7_past_the_792_cell_centres`
+        (asserts length, legality and uniqueness only) keeps passing.
+      - Case 2's `now: fail` comes from the 64-ticket pool and the `candidate_coverage` entry; the
+        27-ticket mismatch half already raises ValueError today (as "unknown construction").
+  - id: T-5203
+    issue: 500
+    state: needs_red
+    title: Correct ceiling and best guess for sorted and column games
+    depends_on: [T-5201, T-5151]
+    edits: [src/loto/evaluation/planted_series.py]
+    read: ["src/loto/evaluation/planted_series.py", "src/loto/probabilistic/math/position_marginals.py", "src/loto/evaluation/theory_general.py::theoretical_bounds"]
+    test: tests/evaluation/test_planted_series_ceiling.py
+    regression: [tests/evaluation/test_planted_series.py, tests/probabilistic/test_position_marginals.py]
+    goal: "`optimal` and `ceiling` use the true distribution of each sorted position, and for bingo5 the numbers of the right column."
+    cases:
+      - "Strength 0 gives the fair ceilings: mini 0.2941, loto6 0.2350, loto7 0.2923, bingo5 0.6000, numbers3 0.3000 (today 0.097, 0.070, 0.081, 0.600, 0.300)."
+      - "For all six games, all four rules and strength 0.7 with 3,000 draws, `optimal` hits within 0.02 of `ceiling` (today bingo5 hits 0.08 of a stated 0.6)."
+      - "Every row of `optimal` for bingo5 lies in the column of its position."
+      - "At strength 1 each rule raises the ceiling of numbers3 above 0.3000 by at least 0.01."
+    notes: >-
+      For select games draw the set from the fixed-size conditional Bernoulli law with log weights, not by weighted keys,
+      so that the T-5151 function gives the exact position probabilities. In `_best_window` for bingo5 add the first
+      number of the column. Reuse results for equal weights to keep the test under 60 s (a trial took 18 s). With the rules `lag` and `shift` the ceiling of the sorted games is below the fair one; that is correct.
+  - id: T-5213
+    issue: 501
+    state: needs_red
+    title: Fit the correction without the rows that choose the penalty
+    depends_on: [T-5212]
+    edits: [src/loto/probabilistic/models/fair_prior_categorical.py]
+    read: ["src/loto/probabilistic/models/fair_prior_categorical.py"]
+    test: tests/probabilistic/test_fair_prior_nested_split.py
+    regression: [tests/probabilistic/test_fair_prior_training.py, tests/probabilistic/test_fair_prior_categorical.py]
+    goal: The counts use only the first 80 % of the training rows; the last 20 % only choose the penalty.
+    cases:
+      - "numbers3, 80 rows of 0 followed by 20 rows of 9: the result is the fair distribution, 0.1 everywhere (today 0 gets 0.417 and 9 gets 0.212)."
+      - "300 different fair data sets of 120 rows: the correction is kept in at most 35 % (today 292 of 300), and the mean expected log loss is at most 0.012 above log 10 (today 0.029)."
+      - "A two-peak rule with 240 rows is still learned: 0, 1, 8 and 9 together have more than 0.6 in every position."
+    notes: >-
+      Use a new data set for each seed. The T-5212 test trains 40 times on the same rows, and `seed` changes
+      nothing, so it checks one model. The function already promises this split in its docstring.
+  - id: T-5035
+    issue: 483
+    state: needs_red
+    title: Make the renormalise policy remove the outside mass
+    depends_on: [T-5032]
+    edits: [src/loto/probabilistic/integer_pmf.py]
+    read: ["src/loto/probabilistic/integer_pmf.py::quantiles_to_pmf", "src/loto/probabilistic/integer_pmf.py::_edge_crossing", "src/loto/probabilistic/pmf.py::validate_mass"]
+    test: tests/probabilistic/test_edge_policy_partial_mass.py
+    regression: [tests/probabilistic/test_integer_pmf_edge_policy.py, tests/evaluation/test_quantile_adapter.py]
+    goal: With `renormalise`, probability outside the range is dropped and the rest is scaled to 1.
+    cases:
+      - "Quantiles [-3, 2, 7] at levels 0.1, 0.5, 0.9 on 0..9 with `renormalise` give 0.08/0.7 = 0.1143 for 0 to 7, 0.06/0.7 = 0.0857 for 8 and 0 for 9 (today 0.26, 0.16, 0.12, ..., the same as `clip`)."
+      - "`clip` gives exactly today's numbers for the same input."
+      - "Quantiles [2, 5, 7] at the same levels, whose continued curve leaves no mass outside, give the same result with both policies as today."
+    notes: >-
+      The curve is the straight line through the quantiles with the end slopes continued, as in
+      `_edge_crossing`: F(-0.5) = 0.3 and F(9.5) = 1 here. pmf[k] = (F(k+0.5) - F(k-0.5)) / (F(9.5) -
+      F(-0.5)). For case 3 keep the tails of `clip` when no mass is outside.
+  - id: T-5154
+    issue: 495
+    state: ready
+    title: Decode the frequency baselines for Hit@±1 too
+    depends_on: [T-5152]
+    edits: [src/loto/probabilistic/subset_evaluation.py]
+    test: tests/probabilistic/test_subset_baselines_within_tau.py
+    updates_tests: [tests/probabilistic/test_subset_within_tau_decoding.py]
+    goal: "`frequency`, `statistical_shrinkage` and the prediction for the next draw use the exact position probabilities and `within_tau`."
+    cases:
+      - "Trained on rows in which every number was chosen equally often, `frequency` predicts (2, 8, 16, 24, 30) for mini (today the five most frequent numbers)."
+      - "`decoder_objective` is `within_tau` for `frequency` and `statistical_shrinkage` (today `top_k_inclusion`)."
+      - "The next-draw prediction from training rows in which every number is chosen equally often has an expected Hit@±1 rate equal to `theoretical_bounds(geometry, tau=1).within_tau_ceiling`, and its record has `decoder_objective` `within_tau`."
+    notes: >-
+      The issue names these baselines. Without this the comparison favours the main model. The old test
+      expects `top_k_inclusion` for `frequency`: change only that expected value to `within_tau`. For the next
+      draw average the position probabilities over the seeds (`averaged_position_marginals` of `logit_draws`),
+      not the weights. Do not rewrite old artifacts. Case 1 needs all 31 cyclic mini rows before the cutoff.
+      Case 3 needs only the 16 balanced toy rows, because the next draw trains on every row. Several
+      predictions can be equally good, so case 3 compares the expected rate, never one prediction.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k, corrected by claude"
+    read: ["src/loto/probabilistic/subset_evaluation.py:1-34", "src/loto/probabilistic/subset_evaluation.py::_baseline_state", "src/loto/probabilistic/subset_evaluation.py::evaluate_cutoff", "src/loto/probabilistic/subset_evaluation.py::_prospective_prediction"]
+    regression: ["tests/probabilistic/test_ppl02_subset_evaluation.py", "tests/probabilistic/test_ppl02_experiment_tracking.py"]
+    body: |
+      # Change
+      1. `subset_evaluation._baseline_state` and `evaluate_cutoff`: `frequency` and
+         `statistical_shrinkage` select through exact position probabilities under
+         `within_tau` instead of `_point_from_marginals` top-k, and their rows record
+         `decoder_objective: "within_tau"`.
+      2. `subset_evaluation._prospective_prediction`: compute position probabilities per
+         posterior draw (`averaged_position_marginals(posterior.logit_draws, geometry.positions)`),
+         decode with `decode_select_distribution(..., objective="within_tau")`, and record
+         `decoder_objective: "within_tau"` in the payload.
+
+      # Rules
+      - Never average the weights first and never use MAP for these rows (issue #495 task 1).
+      - All other baselines keep their current prediction and `decoder_objective: "none"`.
+      - Do not rewrite existing artifacts.
+
+      # Assumptions
+      - The issue does not say how the baselines obtain position probabilities: apply
+        `position_marginals` to each baseline's existing log weights, then
+        `decode_select_distribution(objective="within_tau")` (smallest reading).
+      - Case 1 trains on 31 cyclic rows (each number five times): fewer of these rows give unequal weights.
+      - Case 3 trains on 16 rows (each number six times). For 3 of 8 numbers, 4 and 5 are equally good in the
+        middle, so [2, 4, 7] and [2, 5, 7] both reach the ceiling 0.75 and both are correct. The random
+        posterior draws decide between them; do not add a tie rule for this.
+      - T-5152's `test_inclusion_only_model_is_labelled_top_k_inclusion` expected
+        `top_k_inclusion` for `frequency`; the RED step changed only that expected value
+        to `within_tau`.
+  - id: T-5124
+    issue: 492
+    state: needs_red
+    title: Holm correction and the detectable bias size in the fairness report
+    depends_on: [T-5121, T-5122]
+    creates: [src/loto/analysis/draw_fairness_power.py]
+    edits: [src/loto/analysis/draw_fairness_report.py]
+    read: ["src/loto/analysis/draw_fairness.py", "src/loto/analysis/draw_fairness_report.py"]
+    test: tests/analysis/test_draw_fairness_power.py
+    updates_tests: [tests/analysis/test_draw_fairness_report.py]
+    regression: [tests/analysis/test_draw_fairness.py]
+    goal: The report corrects over all tests and says which bias size would have been found with 80 % power.
+    cases:
+      - "p-values 0.01, 0.02, 0.03 and 0.2: only 0.01 is significant after Holm (limits 0.0125, 0.0167, 0.025, 0.05); today three are."
+      - "`detectable_bias(power_by_weight, 0.8)` returns the smallest weight with power at least 0.8: {1.1: 0.33, 1.2: 1.0} gives 1.2; {1.1: 0.18} gives None."
+      - "`power_table` for mini with 1,400 draws, a quarter of the numbers weighted 1.0 and 1.2, 40 repeats: about 5 % (at most 15 %) for 1.0 and at least 90 % for 1.2."
+      - "A test that is not significant is reported with its size, for example `counts: 1.2倍以上の偏りは見つからなかった`; without a known size the line says `検出できる大きさは未計算`."
+      - "The word 証明 never appears, and `recommendation` is None."
+    notes: >-
+      The T-5122 card dropped both parts of its own title. In the old test change only the wording check. No
+      real draws. `power_table` uses the `counts` statistic; simulate the fair draws once per number of draws
+      and reuse them for all repeats, else it takes minutes (a trial with vectorised sampling took under 1 s:
+      5 %, 20 % and 95 % for 1.0, 1.1 and 1.2).
+  - id: T-5113
+    issue: 491
+    state: needs_red
+    title: Recommend future tickets, and only on a clear win
+    depends_on: [T-5112]
+    edits: [src/loto/strategy/popularity_distribution.py]
+    read: ["src/loto/strategy/popularity_distribution.py::out_of_time_recommendation", "src/loto/strategy/popularity_distribution.py::fit_popularity_count_model"]
+    test: tests/test_popularity_recommendation_rule.py
+    regression: [tests/test_popularity_out_of_time.py, tests/test_popularity_distribution.py]
+    goal: The count model must beat the mean model significantly, and the tickets are new legal tickets.
+    cases:
+      - "60 seeds of data without bias, 50 draws each: a recommendation in at most 5 of 60 seeds, and `alpha` is a parameter with default 0.05 (today 6 of 60, and 7 of 60 with 300 draws)."
+      - "With a strong planted bias (tickets with three or more numbers up to 12 have three times the winners, 300 draws) there is a recommendation."
+      - "No recommended ticket is one of the past winning combinations passed in (today all of them are)."
+      - "300 draws, holdout 150: `contains_seven_feature` is true when tickets with 7 have twice the winners in both parts, and false when tickets with 8 have."
+      - "The result states that the chance of winning is the same and that profit is not guaranteed."
+    notes: >-
+      Compare the per-draw log loss differences on the unused draws with a one-sided paired test. Tickets come
+      from a fixed-seed uniform sample of legal tickets, ordered by predicted winners per sales. Case 4 is
+      needed because the present test passes even if the feature looks at 8. The feature counts only when its
+      coefficient is positive and its gain passes the same paired test; without the sign rule case 4 fails for
+      a third of the seeds (tried).
+  - id: T-5235
+    issue: 503
+    state: needs_red
+    title: Obey robots.txt in the real download path
+    depends_on: [T-5233]
+    edits: [src/loto/data/integrated.py]
+    read: ["src/loto/data/integrated.py::acquire_and_build", "src/loto/data/fetcher.py::PoliteHttpClient", "src/loto/data/robots.py::RobotsPolicy"]
+    test: tests/test_integrated_robots.py
+    regression: [tests/test_fetch_robots_enforced.py, tests/test_fetch_revalidation.py]
+    goal: "`acquire_and_build` gives `PoliteHttpClient` a `RobotsPolicy`."
+    cases:
+      - "A local server that forbids the CSV path gets a request for `/robots.txt` and none for the CSV, and the run fails with `robots.txt` in the message (today the CSV is fetched)."
+      - "With an allowed path the run gets the CSV after `/robots.txt`."
+      - "With `source_file` there is no request at all."
+    notes: >-
+      Use the same User-Agent for the policy and the client. Tests use a local server only.
+  - id: T-5143
+    issue: 494
+    state: needs_red
+    title: Correct number index in the prediction sets
+    depends_on: [T-5142]
+    edits: [src/loto/ensemble/position_sets.py]
+    read: ["src/loto/ensemble/position_sets.py", "src/loto/game/geometry.py::GameGeometry"]
+    test: tests/ensemble/test_position_sets_zero_based.py
+    regression: [tests/ensemble/test_position_sets.py]
+    goal: The index is the number minus the smallest number of the game, so that numbers3 and numbers4 work.
+    cases:
+      - "`position_sets` has a keyword `value_min` with default 1; with `value_min=0` and every actual 0 and the pmf highest at 0, `quantile` is 0, `mean_size` 1.0 and `coverage` 1.0 in every position (today the size is 10, because 0 reads the entry of 9)."
+      - "A number outside the range raises ValueError with `range` (today 0 with the default silently reads the last entry)."
+      - "The mini example of the old test is unchanged."
+    notes: >-
+      The T-5142 test uses only mini, whose smallest number is 1.
+  - id: T-5046
+    issue: 484
+    state: ready
+    title: Name the reference coverage after the draws it was measured on
+    depends_on: [T-5042, T-5044, T-5045]
+    edits: [src/loto/kpi_lab/state_machine.py, src/loto/kpi_lab/runner.py]
+    test: tests/test_kpi_lab_reference_label.py
+    goal: A value measured on the `score` draws is never reported as sealed coverage.
+    cases:
+      - "In a finished run, the reference value exported with source `sealed` equals the coverage of the reference tickets on the sealed draws (today it is the value on the `score` draws)."
+      - "The report holds the `score` value of the reference as `search_coverage`."
+      - "Each successful experiment record has a `search_coverage` between 0 and 1."
+      - "The sealed window is still opened exactly once. When no experiment succeeded it stays closed, and no `sealed` value of the reference is exported."
+    notes: >-
+      Score the frozen reference tickets on the sealed draws in the same single opening as the best model.
+      Case 3 is needed because setting `search_coverage` to None is not noticed by any T-5044 test.
+      For case 1 use draws whose coverage differs between the `score` and the sealed rows.
+    red_author: "local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k, corrected by claude"
+    read: ["src/loto/kpi_lab/state_machine.py::KpiLab._build_reference_arm", "src/loto/kpi_lab/state_machine.py::KpiLab.run", "src/loto/kpi_lab/state_machine.py::KpiLab._terminate", "src/loto/kpi_lab/state_machine.py::ExperimentRecord", "src/loto/kpi_lab/state_machine.py::LabReport", "src/loto/kpi_lab/arms.py::build_reference_arm", "src/loto/kpi_lab/arms.py::ArmResult.to_dict", "src/loto/kpi_lab/runner.py::run_lab"]
+    regression: ["tests/test_kpi_lab_sealed_isolation.py", "tests/test_kpi_lab_select_score_split.py", "tests/test_kpi_lab_state_machine.py"]
+    body: |
+      # Change
+      1. `state_machine.KpiLab`: the reference arm is built during search on the `score`
+         window. Score the frozen reference tickets on the sealed draws in the same single
+         opening as the best model (confirmation), and export the report's reference arm
+         with two keys: `search_coverage` holds the `score`-window value, and
+         `sealed_coverage` holds the sealed-window value measured in that one opening.
+      2. When no experiment succeeded (`BUDGET_EXHAUSTED` without confirmation) the sealed
+         window stays closed: the exported reference arm carries no `sealed_coverage`, and
+         `runner.run_lab` emits no `source="sealed"` sample for arm `A_reference`.
+
+      # Rules
+      - The sealed window opens exactly once, at confirmation. Do not add an opening for
+        the reference scoring; score the already-built reference tickets in that opening.
+      - Keep `ExperimentRecord.search_coverage` in `[0, 1]` for successful experiments;
+        do not set it to `None`.
+      - Do not change `delta`, `efficiency`, `e_value`, terminal states, the ledger event
+        shape, or `_SealedWindow`.
+      - `runner.run_lab` reads `report.reference_arm`; omit the `sealed` metric sample for
+        `A_reference` when the report carries no sealed value.
+
+      # Assumptions
+      - Case 4's "opened exactly once" half already passes today
+        (`test_sealed_window_opens_exactly_once_in_a_finished_run` is `now: pass`); only the
+        "no sealed export when no experiment succeeded" half fails today.
+      - The `score`-window reference value keeps the key `search_coverage` on the report's
+        reference arm; the sealed-window value keeps the key `sealed_coverage` and is
+        present only when the sealed window was opened.
+      - The expected coverages in the test come from calling the public
+        `arms.build_reference_arm` on the sealed slice (rows 150:200) and the score slice
+        (rows 120:150) of the same fixed-seed draws, with the lab's own parameters.
+
   # ---------------------------------------------------------------- 480
   - id: T-5001
     issue: 480
@@ -962,9 +1937,11 @@ tasks:
     state: needs_runtime
     owner: operator
     title: Commit the Chronos-3 lock file and run the GPU check
-    depends_on: [T-5011, T-5012, T-5013, T-5014]
-    creates: [environments/chronos3-py313/uv.lock]
+    depends_on: [T-5011, T-5012, T-5013, T-5014, T-5016]
     goal: Lock the environment, then run T-0607 on the real GPU.
+    notes: >-
+      The lock file is committed (67 packages audited, no known vulnerability on 2026-12-28).
+      What remains is the GPU run, which the owner approved.
 
   # ---------------------------------------------------------------- 482
   - id: T-5021
@@ -1601,7 +2578,7 @@ tasks:
     state: needs_red
     title: Replace rows per game in one transaction
     edits: [src/loto/data/integrated.py]
-    red_wait: "The operator prepares a throwaway PostgreSQL database first. A test must never reach the real one."
+    red_wait: "The throwaway database runs on 127.0.0.1:55432. The operator still installs the `postgres` extra."
     test: tests/test_postgres_multi_game_store.py
     goal: Saving one game deletes and inserts only its own rows, all tables in one transaction.
     cases:
@@ -1609,7 +2586,7 @@ tasks:
       - Rewriting one game leaves the other five unchanged; a second identical write adds no row.
       - A failure in the middle restores the previous state.
       - A shared table without a `game` column is refused.
-    notes: Use a throwaway database only. Without one the result is BLOCKED, never a skip that looks green.
+    notes: Use the throwaway database on 127.0.0.1:55432 only; the test refuses port 5432, where the real one is. Without one the result is BLOCKED, never a skip that looks green.
   - id: T-5162
     issue: 496
     state: needs_red
@@ -2024,6 +3001,8 @@ tasks:
     title: Measure out-of-range probability and choose the edge policy
     depends_on: [T-5033]
     goal: Run development segments on the GPU and let the owner decide REQ-006.
+    notes: >-
+      Owner approved the measurement on 2026-12-28. The owner decides REQ-006 after seeing the result.
 
   # ---------------------------------------------------------------- 497
   - id: T-5171
@@ -2149,13 +3128,12 @@ tasks:
     title: Separate draw date, draw time and availability time
     depends_on: [T-5171]
     edits: [src/loto/data/canonical.py, src/loto/data/datasets.py]
-    red_wait: "The operator confirms the official draw times and records the source."
     test: tests/test_draw_availability_time.py
-    goal: Timezone-aware `drawn_at` and `available_at`; unknown periods use the next day 00:00 JST.
+    goal: Timezone-aware `drawn_at` and `available_at`; `available_at` is the day after the draw, 00:00 JST, for every game.
     cases:
       - Using a result at noon of the draw day is a ledger violation.
       - A changed availability time changes the data version.
-    notes: The operator confirms official draw times and records the source before RED is written.
+    notes: Owner decision 2026-12-28. `drawn_at` stays empty when no official draw time is recorded; never guess one.
   - id: T-5174
     issue: 497
     state: done
@@ -2459,8 +3437,13 @@ tasks:
     state: needs_owner
     owner: operator
     title: Audit and update the isolated environments
-    depends_on: [T-5242]
+    depends_on: [T-5242, T-5244, T-5245]
     goal: Change CI, Dependabot and lock files one environment at a time.
+    notes: >-
+      Audit of 2026-12-28 with pip-audit 2.10.1, packages with a known vulnerability per lock: chronos3 0, timesfm3 0,
+      timestral 0, root 2, forecast-mcp 3, timesfm 3, timer 4, sundial 6, granite-ttm 8, tirex 8, tabpfn-ts 9,
+      autogluon 16, moirai 16, moirai2 16. About 20 environments have no lock and could not be audited.
+      Owner decision: update one environment at a time, each in its own pull request.
 
   # ---------------------------------------------------------------- 500
   - id: T-5201
@@ -2788,20 +3771,47 @@ tasks:
       - The power table and the 80%-power detectable bias size are outside this card's two cases; this report only fixes wording and the no-recommendation rule.
   - id: T-5123
     issue: 492
-    state: needs_owner
+    state: done
     owner: operator
     title: Run the fairness tests on real development draws
     depends_on: [T-5122]
     goal: One run after the owner approves it.
+    notes: >-
+      One run on 2026-12-28, development segment only (last 50 draws cut), 999 simulations, 27 tests, Holm.
+      One section of BINGO5 (31 to 35) had p 0.001 (Holm 0.027), the smallest value 999 simulations can give.
+      A later analytic check of the same statistic gives p 0.0022 (Holm about 0.059), so no bias is established.
+      No other test was below 0.05 after Holm. This does not prove fairness, and the run is not repeated.
+
+  - id: T-5125
+    issue: 492
+    state: needs_red
+    title: Use the right null for BINGO5 sections and a stronger overlap statistic
+    depends_on: [T-5122]
+    edits: [src/loto/analysis/draw_fairness.py]
+    regression: [tests/analysis/test_draw_fairness.py]
+    test: tests/analysis/test_draw_fairness_null.py
+    goal: The section test simulates one number per section, and the overlap test can detect repeated draws.
+    cases:
+      - Fair synthetic draws with one number per section give p-values that are not concentrated near 0 or 1.
+      - Synthetic draws where one section prefers one number give a small p-value for that section only.
+      - Synthetic draws that often repeat numbers from the draw before give a small overlap p-value.
+      - The counts, pairs and adjacency p-values for a fixed seed are unchanged.
+    notes: >-
+      Today `section_p_values` draws 8 of 40 numbers freely, while BINGO5 takes one number per section.
+      The overlap statistic takes the maximum over pairs of draws, so it is about 1 for every game.
+      Use synthetic data only; never read real draws.
 
   # ---------------------------------------------------------------- 493
   - id: T-5131
     issue: 493
-    state: needs_owner
+    state: done
     owner: operator
     title: Pin Optuna 4 in every extra
     edits: [pyproject.toml, uv.lock]
     goal: Dependency files are outside the local-LLM boundary; the operator changes and locks them.
+    notes: >-
+      Done 2026-12-28: `optuna>=4,<5` in both extras; the lock keeps Optuna 4.9.0.
+      Darts and Optuna 5 are evaluated later, in separate pull requests (T-5133).
   - id: T-5132
     issue: 493
     state: needs_red
@@ -2935,7 +3945,9 @@ tasks:
     cases:
       - Changing any of them breaks verification.
       - Old seals load as TIME_UNVERIFIED.
-      - A seal at or after the planned draw time is LATE_SEAL.
+      - A seal made at or after 00:00 JST of the draw day is LATE_SEAL; one second earlier is accepted.
+    notes: >-
+      Owner decision 2026-12-28: the deadline is 00:00 JST of the draw day, so same-day forecasts are excluded.
   - id: T-5192
     issue: 499
     state: needs_owner
@@ -2943,21 +3955,27 @@ tasks:
     title: External time evidence
     depends_on: [T-5191]
     goal: The owner chooses the time authority, because a hash is sent outside.
+    notes: >-
+      Owner decision 2026-12-28: RFC 3161, only a hash is sent. After T-5191 the operator shows the owner the
+      candidates (FreeTSA, DigiCert, Sigstore) and the owner picks one. The client `rfc3161-client` must be 1.0.6 or newer.
 
   # ---------------------------------------------------------------- 486 / 487 / 502
   - id: T-5061
     issue: 486
-    state: needs_owner
+    state: done
     owner: operator
     title: Write spec 007 and lock the TimesFM-3.0 environment
     depends_on: [T-5031]
     creates: [specs/007-timesfm3-provider/requirements.md, environments/timesfm3-py313/uv.lock]
     goal: Confirm revision, hashes and the research-only licence.
+    notes: >-
+      Done 2026-12-28: spec 007 holds the revision, hashes and licence. pip-audit 2.10.1 found no known
+      vulnerability in the 48 packages for Linux. The environment is locked, not installed.
   - id: T-5062
     issue: 486
     state: needs_red
     title: TimesFM-3.0 runner
-    depends_on: [T-5061]
+    depends_on: [T-5061, T-5016]
     creates: [scripts/run_timesfm_3_provider.py]
     read: ["scripts/run_chronos_3_provider.py"]
     test: tests/scripts/test_run_timesfm_3_provider.py
@@ -2965,6 +3983,7 @@ tasks:
     cases:
       - Six games give the right shapes with a fake model.
       - Wrong hashes stop before loading; there is no fallback model.
+    notes: Follow `specs/007-timesfm3-provider/requirements.md`; it pins the call, the shapes and the hashes.
   - id: T-5063
     issue: 486
     state: needs_red
@@ -2975,19 +3994,23 @@ tasks:
     goal: "`timesfm-3.0` returns a QuantileForecast; TimesFM 2.x is unchanged."
     cases:
       - Missing or crossing quantiles are errors.
+    notes: Follow `specs/007-timesfm3-provider/requirements.md`. The tails outside 0.1 to 0.9 are unknown; label it `research-only`.
   - id: T-5071
     issue: 487
-    state: needs_owner
+    state: done
     owner: operator
     title: Write spec 008 and lock the Timestral environment
     depends_on: [T-5031]
     creates: [specs/008-timestral-provider/requirements.md, environments/timestral-py313/uv.lock]
     goal: Pin the commit SHA and record the hashes.
+    notes: >-
+      Done 2026-12-28: spec 008 holds the commit, revision, hashes and licence. pip-audit 2.10.1 found no known
+      vulnerability in the 47 PyPI packages for Linux; the GitHub package itself is outside its data. Locked, not installed.
   - id: T-5072
     issue: 487
     state: needs_red
     title: Timestral runner
-    depends_on: [T-5071]
+    depends_on: [T-5071, T-5016]
     creates: [scripts/run_timestral_provider.py]
     read: ["scripts/run_chronos_3_provider.py"]
     test: tests/scripts/test_run_timestral_provider.py
@@ -2995,6 +4018,7 @@ tasks:
     cases:
       - A `(1, P, T)` call fails the test.
       - Quantile levels are compared with the model's own list.
+    notes: Follow `specs/008-timestral-provider/requirements.md`; it pins the call, the shapes and the hashes.
   - id: T-5073
     issue: 487
     state: needs_red
@@ -3005,20 +4029,25 @@ tasks:
     goal: "`timestral-209m` returns a QuantileForecast without any fallback."
     cases:
       - Wrong commit, revision, hash or levels are errors.
+    notes: Follow `specs/008-timestral-provider/requirements.md`. Never sort or repair crossing quantiles.
   - id: T-5221
     issue: 502
     state: needs_red
     title: Allow the four pinned Chronos-3 variants
-    depends_on: [T-5014, T-5033]
+    depends_on: [T-5014, T-5033, T-5016]
     edits: [scripts/run_chronos_3_provider.py]
-    red_wait: "The operator confirms the four revisions and weight hashes."
     test: tests/scripts/test_chronos3_variants.py
     goal: Each variant has its own id, revision, hashes and training-data label.
     cases:
       - Unknown names are refused.
       - Only the model differs between two paired requests.
       - The `chronos-3-base` request and response are unchanged.
-    notes: The operator confirms the revisions and hashes before RED is written.
+    notes: |-
+      Confirmed by the operator on 2026-12-28 (repository `amazon/<id>`: revision, model.safetensors SHA-256, config.json SHA-256).
+      - `chronos-3-base`: b65dbfd2bd25406babf520e5da5a13a5e94beca2 / ff8ec0605f8fa6114fa8b9a379a016babb547c7dada91c007ac9bea7643a8ccc / 1ddbfda3e4cdd21e7c00868d15e23a2d4ae7ec2c6afef832cd487518b246322b
+      - `chronos-3-synth-base`: 4fd8fc67ace6a2c77567042f42dfc9d295c9d23a / aeb9b2386b99c019082f2ab969bfbdead270557f3179909435d617219a86b1aa / 1ddbfda3e4cdd21e7c00868d15e23a2d4ae7ec2c6afef832cd487518b246322b
+      - `chronos-3-tiny`: 54f1ce6f9b179e4d276c025ba91ccb17c93df235 / cb2bcc4c3fdd82bf1a76c19f1265c2eea42eb0639f010239e5f35bd9417ed582 / 987951c221b210544209b1a5bf35dd7406f5eb5923d92a796c1667fcd9e383d5
+      - `chronos-3-synth-tiny`: 93409134b8e43dc29d3c3db93f762eba2dc19b56 / 35d8fe88bbbe1e0e48ff32dafc9b1934daf24fb50c844c852b7d250cc10dea73 / 987951c221b210544209b1a5bf35dd7406f5eb5923d92a796c1667fcd9e383d5
   - id: T-5222
     issue: 502
     state: needs_red
@@ -3284,9 +4313,234 @@ tasks:
   # ---------------------------------------------------------------- 485
   - id: T-5051
     issue: 485
-    state: needs_owner
+    state: done
     owner: operator
     title: Write and approve spec 016
     depends_on: [T-5042, T-5043, T-5103]
     creates: [specs/016-llm-autosearch/requirements.md, specs/016-llm-autosearch/design.md]
-    goal: The owner approves requirements and design. Implementation cards are split after that.
+    goal: The owner approves requirements and design. Approved on 2026-12-28; the cards are T-5052 to T-5059.
+  - id: T-5052
+    issue: 485
+    state: needs_red
+    title: Search space and synthetic series
+    depends_on: [T-5051]
+    creates: [src/loto/autosearch/__init__.py, src/loto/autosearch/space.py, src/loto/autosearch/synthetic.py]
+    read: ["specs/016-llm-autosearch/design.md:46-71", "src/loto/evaluation/null_series.py"]
+    test: tests/autosearch/test_space.py
+    test_names: [test_unknown_key_rejected, test_out_of_range_rejected_not_clamped]
+    regression: [tests/evaluation/test_null_controls.py]
+    goal: "`space.validate(raw) -> Setting` checks one setting of search space v1 and normalises it; `synthetic` makes series without signal and with a known signal (spec 016 REQ-003, ACC-02)."
+    cases:
+      - "`validate({})` equals `DEFAULT`: version 1, feature_groups 'frequency', window 200, lags 1, estimator 'modal', regularisation 1.0, shrink_to_uniform 0.0, pmf_smoothing 1.0, ensemble_weight 0.0, decoder 'pm1'."
+      - "An unknown key, a wrong type (also `True` for `window`, and '200'), NaN, infinity, window 19 or 1001, lags 0 or 21, an unknown estimator and an unknown or repeated feature group each raise `SettingError` naming the key; no value is clamped."
+      - "`feature_groups` is a comma-separated string: 'lag,frequency' and 'frequency,lag' give the same setting and hash; the empty string is rejected."
+      - "Keys without effect return to their default: `regularisation` 5 with `modal`, `lags` 7 without the group 'lag', and `window` 50 with `modal` and ensemble_weight 0 all have the hash of `DEFAULT`. `window` 50 with `modal` and ensemble_weight 0.5 does not."
+      - "A `Setting` cannot be changed, and its SHA-256 is the same in a second Python process."
+      - "`repeat_series('numbers4', n_draws=5000, p=0.2, seed=1)` is legal, equals its second call, and repeats the previous digit in 0.28 of the cases within 0.02 at every position; p = 0 gives 0.10 within 0.02."
+      - "`no_signal_series(game, n_draws, seed)` is legal for all six games, equals its second call and differs for another seed."
+    notes: >-
+      Effect rules, for normalisation: feature_groups and regularisation count only for ridge and logistic; lags only for these
+      with the group 'lag'; ensemble_weight not for frequency; pmf_smoothing only for frequency or ensemble_weight above 0;
+      window and shrink_to_uniform not for modal with ensemble_weight 0. Use `null_series.uniform_random` for the draws.
+      `repeat_series` accepts only numbers3 and numbers4. Do not reuse `kpi_lab.proposer.ParameterSpec`: it clamps.
+  - id: T-5053
+    issue: 485
+    state: needs_red
+    title: Forecast from one setting
+    depends_on: [T-5052]
+    creates: [src/loto/autosearch/forecast.py]
+    read: ["src/loto/autosearch/space.py", "src/loto/evaluation/theory_general.py::theoretical_bounds", "src/loto/evaluation/theory_general.py::position_pmf"]
+    test: tests/autosearch/test_forecast.py
+    test_names: [test_fit_uses_past_only]
+    goal: "`forecast(setting, series, game, targets) -> (points, pmf)` predicts each target row from the rows before it only; `pmf` has the shape (targets, positions, legal values) (spec 016 REQ-002)."
+    cases:
+      - "For all six games `DEFAULT` gives `theoretical_bounds(game).tau_prediction` for every target, and its pmf equals `position_pmf`."
+      - "For each estimator every pmf row is finite, not negative and sums to 1 within 1e-9, and a second call gives the same arrays."
+      - "For each estimator with all feature groups, replacing every row from target t on by other legal draws and later dates leaves the forecast of t unchanged."
+      - "shrink_to_uniform 1.0 gives `position_pmf` for every estimator."
+      - "On `repeat_series('numbers4', 1000, p=0.5, seed=1)` `ridge` and `logistic` with the group 'lag' put more than 0.35 on the previous digit, averaged over the last 200 targets."
+      - "Decoder 'mode' returns the most probable value; decoder 'pm1' the value with the most mass within 1. Ties go to the smaller MAE, then to the smaller value."
+      - "A target with fewer than 100 earlier rows raises ValueError. 200 targets of loto7 with `ridge`, window 200 and all groups finish in 20 s."
+    notes: >-
+      One row per position and candidate value v; the outcome is 1 when v was drawn there. Features, each from earlier rows only:
+      frequency = share of v in the window; gap = draws since v; lag = one 0/1 column for each of the last `lags` draws that was v;
+      calendar = share of v among draws whose previous draw had the weekday of the last known draw (the next date is not known).
+      ridge fits the outcome minus the `position_pmf` probability in closed form and adds that probability back; logistic uses
+      scikit-learn with C = 1/regularisation and that probability as an extra column. Clip at 1e-9 and normalise. Scale features on the fit
+      rows only. Fit again only every 50 draws, on the last `window` rows before `t - t % 50`, so the result depends on t alone.
+      Then mix: `(1 - ensemble_weight) * estimator + ensemble_weight * frequency`, then shrink to `position_pmf`.
+      frequency counts add `pmf_smoothing * legal values * position_pmf`. Build the feature table with numpy, not row by row in
+      Python: one trial makes up to 1,800 forecasts. Tried: 0.53 for case 5, 1 s for 400 loto7 targets with `ridge`. Round masses to 12 decimals before comparing ties.
+  - id: T-5054
+    issue: 485
+    state: needs_red
+    title: Fixed evaluator and noise-aware gate
+    depends_on: [T-5053]
+    creates: [src/loto/autosearch/evaluator.py, src/loto/autosearch/gate.py]
+    read: ["src/loto/autosearch/forecast.py", "src/loto/autosearch/space.py", "src/loto/evaluation/null_controls.py:43-115", "src/loto/evaluation/metrics_general.py::expected_calibration_error"]
+    test: tests/autosearch/test_evaluator_gate.py
+    test_names: [test_evaluator_returns_per_draw_scores, test_proposer_cannot_change_evaluator,
+      test_future_feature_is_detected, test_gate_one_standard_error, test_gate_calibration, test_gate_negative_control,
+      test_gate_degenerate, test_gate_returns_one_bit, test_rationale_is_ignored]
+    regression: [tests/evaluation/test_null_controls.py]
+    goal: "`evaluate(setting, series, game, segment)` returns one Hit@±1 and one Brier score per draw and the ECE; `gate(candidate, champion, controls)` returns KEEP or REJECT and a reason (spec 016 REQ-001, 002, 008, 009)."
+    cases:
+      - "`segments(n, search=200, validation=200, confirmation=50)` gives three neighbouring ranges that end at n; fewer than 100 rows before Search raises ValueError."
+      - "`hit` has one value per draw, equal to a hand calculation on a small series; `DEFAULT` on 5,000 no-signal numbers4 draws hits within 0.02 of 0.30."
+      - "`evaluate` accepts only a `Setting`: a dict raises TypeError, and it has no parameter for metric, threshold or budget."
+      - "`check_no_future(forecaster, series, game, targets)` passes for `forecast` and raises `LeakError` for all six games when 1 % of a feature comes from the target row."
+      - "A mean paired gain of exactly one standard error is REJECT, a little more is KEEP. Differences without variance, all 0 or all 0.25, are REJECT with the reason DEGENERATE."
+      - "REJECT when the mean Brier score is above 1.02 times the champion's or the ECE is more than 0.02 above it."
+      - "REJECT when the control report has a tripped control. `controls` is a function and is not called when an earlier check already failed."
+      - "`evaluate` raises `TrialTimeout` when the `deadline` function returns True; it is asked at least once per 50 targets."
+      - "`forecaster_for(setting, game)` works in `run_controls` with `ControlConfig(holdout_size=0, eval_draws=200, min_train=100)` on a no-signal series."
+    notes: >-
+      Standard error = sd(ddof=1) / sqrt(draws) of the paired differences. Exactly one standard error: hits [1, 0] against
+      [0, 0]; a little more: [1, 0.1] against [0, 0]. A forecaster is called as `forecaster(series, game, targets)` and returns
+      (points, pmf); `check_no_future` replaces all rows from one target on by other legal draws and compares points and pmf
+      exactly, one target at a time. The gate has no parameter for an LLM text or confidence.
+      `forecaster_for` calls `forecast` once on the longest history, with the history lengths as targets, and rejects histories
+      that are not a prefix of it. Brier: squared error summed over the legal values, mean over the positions.
+  - id: T-5055
+    issue: 485
+    state: needs_red
+    title: Resumable runner with budgets and ledger
+    depends_on: [T-5054]
+    creates: [src/loto/autosearch/runner.py]
+    read: ["specs/016-llm-autosearch/design.md:46-64", "src/loto/autosearch/evaluator.py", "src/loto/autosearch/gate.py", "src/loto/autosearch/space.py", "src/loto/kpi_lab/ledger.py"]
+    test: tests/autosearch/test_runner.py
+    test_names: [test_same_first_trial, test_trial_count_is_frozen, test_all_trials_recorded,
+      test_ledger_tamper_detected, test_duplicate_uses_budget_and_cached_score, test_limits, test_llm_time_counts]
+    goal: "`run_search(proposer, series, game, config, ledger, clock)` runs a number of trials fixed before the start and writes each one to the ledger; it also defines `Trial`, `Proposer` and `ProposalFailed` as in the design (spec 016 REQ-004, 010, 013 to 016)."
+    cases:
+      - "Trial 1 is `DEFAULT` for every proposer and the proposer is not asked for it. The first event is `run_started` with trials, seed, data hash, code SHA, space version and proposer."
+      - "Kept, rejected, failed and duplicate trials each write one `trial` event with parent hash, normalised setting, code SHA, data hash, seed, seconds, decision and reason. A changed past line makes `verify()` fail."
+      - "A trial with a mean Search score not above the champion's is REJECT and Validation is not evaluated. The proposer gets `Trial` objects without a Validation value or gate reason."
+      - "A setting that was already evaluated uses one trial, is recorded as duplicate with the stored score, and is not evaluated again."
+      - "An invalid setting, `ProposalFailed`, `LeakError` and `TrialTimeout` become failed trials, use one trial, and the run goes on."
+      - "With a fake clock the run stops with the right reason at 120 minutes, or at 12 trials in a row without a KEEP; a trial is failed at 10 minutes. Time spent in `propose` counts."
+      - "More than 12 trials per cycle raises ValueError. A resumed ledger with another trial count, seed, data hash, code SHA or proposer raises ValueError."
+      - "Stopped after trial 5 and started again, the run gives the same settings, scores and decisions as a run without a stop, and used minutes are carried over."
+    notes: >-
+      Rebuild all state from the ledger at the start; keep no other state file. Append the `trial` event only when the trial is
+      complete. Default config: trials 12, cycles 1, minutes_per_trial 10, minutes_per_session 120, stop_without_keep 12, mock False.
+      `trials` is the total and may be at most 12 * cycles, so 48 trials need cycles 4. Trial 1 counts as KEEP with the reason DEFAULT
+      and is not sent to the gate; the row of 12 without a KEEP starts after the last KEEP. `series` holds Search and Validation rows only:
+      `segments(len(series), confirmation=0)`. A run that has `run_finished` returns its trials and writes nothing. Ignore events with other
+      names, because later cards add `llm_call` and `proposal_blocked` events to the same file. Use only the ledger object that was passed in:
+      a second object on the same file breaks the chain. The controls are `run_controls` with `ControlConfig(holdout_size=0, eval_draws=200,
+      min_train=100, seeds=...)`; take three seeds from a SHA-256 of run seed and data hash. With the fixed default seeds every run would
+      meet the same uniform control series, and a setting that fails there by chance would fail in every run.
+      The proposer is called as `propose(history, remaining)`; `len(history) + remaining` is the total number of trials.
+      The code SHA is a SHA-256 over `src/loto/autosearch/*.py`. The last event is `run_finished` with the stop reason and the champion hash.
+  - id: T-5056
+    issue: 485
+    state: needs_red
+    title: Random and TPE proposers
+    depends_on: [T-5055]
+    creates: [src/loto/autosearch/proposers.py]
+    read: ["src/loto/autosearch/runner.py", "src/loto/autosearch/space.py"]
+    test: tests/autosearch/test_proposers.py
+    test_names: [test_resume_equals_uninterrupted]
+    goal: "`RandomProposer(seed)` and `TpeProposer(seed)` propose settings of space v1 from the trial history alone (spec 016 REQ-004, 005, 016)."
+    cases:
+      - "Both have the method `propose(history, remaining)`; 200 proposals of each, one for each history length from 1 to 200, pass `space.validate`."
+      - "The same seed and history give the same proposal in a new object; another seed gives another one."
+      - "Random reaches all four estimators and both decoders in 200 proposals, and between 0.35 and 0.65 of the `regularisation` values that it returns are below 0.1 (log scale)."
+      - "The study that TPE builds holds the setting of each `Trial` as evaluated, with its Search score; a failed trial is in the state FAIL. The sampler has `n_startup_trials` 4."
+      - "When the score is higher for one estimator only, TPE proposes that estimator more often in trials 20 to 60 than Random does."
+      - "Interrupted after 5 of 12 trials through `run_search` and resumed, both give the same trials as without a stop."
+    notes: >-
+      Keep no state: for each proposal build a new in-memory Optuna study, add the history with `optuna.trial.create_trial`, and use
+      `TPESampler(seed=...)` with a seed derived by SHA-256 from (seed, len(history)). Import optuna inside the function, because it is an
+      optional dependency. Silence its log output. Return the raw sampled values; `run_search` validates and normalises them (after
+      normalisation only about 0.27 are below 0.1). Also define `random_proposer(ledger, seed)` and `tpe_proposer(ledger, seed)`, which return
+      the objects and ignore the ledger: the search process of T-5058 builds every proposer through such a function. Sample all keys of the space; `feature_groups` is one categorical with 15 choices.
+  - id: T-5057
+    issue: 485
+    state: needs_red
+    title: LLM client, LLM proposer and hybrid proposer
+    depends_on: [T-5056]
+    creates: [src/loto/autosearch/llm_client.py, src/loto/autosearch/llm_proposers.py]
+    read: ["src/loto/autosearch/proposers.py", "src/loto/autosearch/runner.py", "src/loto/autosearch/space.py"]
+    test: tests/autosearch/test_llm_proposers.py
+    test_names: [test_same_interface, test_hybrid_share_and_schedule, test_tpe_learns_evaluated_setting,
+      test_prompt_allowlist, test_changed_draws_with_same_scores_give_same_prompt, test_non_loopback_rejected,
+      test_llm_failures_use_budget, test_resume_reuses_llm_replies]
+    goal: "`LlmProposer` and `HybridProposer` get settings from a local model through a client that talks to loopback only (spec 016 REQ-004 to 007, 016)."
+    cases:
+      - "The client accepts http://127.0.0.1, http://[::1] and http://localhost and raises ValueError for another host, https://example.com, user info in the URL, and `127.0.0.1.example.com`. Proxy variables are ignored."
+      - "Against a test server on 127.0.0.1: a redirect is not followed; a timeout, a closed connection, text that is not JSON, and a JSON list each raise `ProposalFailed`."
+      - "Each of these failures becomes one failed trial in `run_search` and no other proposer is asked for that trial."
+      - "The prompt holds only schema, past settings, Search scores, keep or reject, failure reasons and the remaining budget. A marker written into the draws, Validation scores and file paths does not appear in it."
+      - "Two series with other draws but the same history give the same prompt."
+      - "Hybrid with 12 trials and share 0.3: the seeded schedule names 3 of the 11 proposals after trial 1 before the run, and only these reach the client. The others equal the TPE proposals for the same history."
+      - "The next TPE proposal is built on the revised setting, not on the one TPE proposed."
+      - "Prompt, reply, model name and seconds are in the ledger as `llm_call` before the trial is evaluated. A restart after `llm_call` reuses the reply, also a failed one, and sends no request."
+    notes: >-
+      Use `http.client` from the standard library, POST /v1/chat/completions, temperature 0, one request per trial and no retry. URL and
+      model name are parameters without a default. The tests start their own small server; never contact a real model server. The proposers get
+      `replies` (trial number to stored reply) and `record` (a function that writes the event), so `runner.py` does not change.
+      Number of revised trials = floor(share * proposals), proposals = len(history) + remaining - 1. Also define
+      `llm_proposer(ledger, url, model, fake=False)` and `hybrid_proposer(ledger, seed, url, model, share=0.3, fake=False)`: they connect
+      `replies` and `record` to the `llm_call` events of that ledger object. With `fake` no connection is opened and the reply is the JSON of
+      `RandomProposer(0)` for the same history. In the test server do not name an attribute `requests` (the check refuses this word);
+      use `received`. Keep the client timeout in the tests at 0.5 s or less.
+  - id: T-5058
+    issue: 485
+    state: needs_red
+    title: Search process without Confirmation and the single final test
+    depends_on: [T-5056]
+    creates: [src/loto/autosearch/isolation.py, src/loto/autosearch/judge.py]
+    read: ["src/loto/autosearch/runner.py", "src/loto/autosearch/evaluator.py", "src/loto/autosearch/proposers.py", "src/loto/evaluation/null_controls.py::bootstrap_p_value"]
+    test: tests/autosearch/test_isolation_judge.py
+    test_names: [test_confirmation_opens_once, test_search_process_has_no_confirmation,
+      test_confirmation_read_attempt_blocked]
+    goal: "The search runs in a child process that never receives Confirmation; `judge` opens Confirmation once, after the champion is frozen (spec 016 REQ-010, 017)."
+    cases:
+      - "`split_series` writes Search and Validation rows into the directory of the child and the last `confirmation` rows (default 50) to a file outside it. The arguments, environment and config file of the child do not hold the Confirmation path."
+      - "The search in the child process gives the same trials as `run_search` in the test process, apart from the seconds."
+      - "In a subprocess with `install_open_guard(allowed, on_block)`, `open`, `Path.read_text`, `os.open` and `pandas.read_csv` on a file outside the allowed directories raise PermissionError and call `on_block` with the path; files inside still open."
+      - "`judge` raises when the ledger does not verify, when the champion is not frozen, or when the given hash is not the frozen one; Confirmation is not read in these cases."
+      - "A second `judge` call raises, also when the first one failed after the event `confirmation_opened`."
+      - "When the frozen champion is `DEFAULT`, `judge` records `confirmation_skipped`, returns None and does not open the file."
+      - "The result has 50 paired differences against `DEFAULT`, both Hit@±1, Brier and ECE values, the one-sided bootstrap p-value and the 5 % bootstrap quantile of the mean difference; a second run in a new directory gives the same numbers."
+    notes: >-
+      `freeze_champion(ledger)` appends `champion_frozen` with the hash from `run_finished`. Append `confirmation_opened` before the file is
+      opened. The guard is a `sys.addaudithook` on the event `open` and allows `sys.prefix`, `sys.base_prefix`, the
+      `src` directory, the directory of the child, /usr, /lib, /lib64, /etc, /proc, /sys and /dev. Never allow the repository root or the whole temporary
+      directory: the output directory with Confirmation may lie in either. Resolve links before the comparison (`.venv` may be a link). Prevent recursion when `on_block` itself opens the ledger. `n_boot` 10,000 and seed 0 are fixed. It protects against mistakes, not
+      against hostile code. Call the child with a list of arguments, never through a shell.
+      The config of the child names the proposer as `module:function` plus JSON arguments, and the child calls `function(ledger, **arguments)`,
+      for example `loto.autosearch.proposers:random_proposer` with seed 1; so LLM proposers work without a change here. Only the child writes the
+      ledger while it runs. Open a new `ExperimentLedger` object in the parent after the child has ended, because an object reads the end
+      of the file only once.
+  - id: T-5059
+    issue: 485
+    state: needs_red
+    title: Final decision, comparison report and CLI
+    depends_on: [T-5057, T-5058]
+    creates: [src/loto/autosearch/report.py, src/loto/autosearch/cli.py]
+    read: ["src/loto/autosearch/judge.py", "src/loto/autosearch/runner.py", "src/loto/autosearch/isolation.py", "src/loto/evaluation/promotion.py", "src/loto/evaluation/multiplicity.py::holm"]
+    test: tests/autosearch/test_report_cli.py
+    test_names: [test_final_decision_table, test_gain_split_and_leak_review, test_cli_defaults_to_synthetic,
+      test_real_data_refused, test_no_llm_is_pending, test_mock_refused_in_report]
+    regression: [tests/evaluation/test_null_controls.py]
+    goal: "`report.final_decision` names the outcome, `report.compare` compares the proposers, and `python -m loto.autosearch.cli` runs a search on synthetic data (spec 016 REQ-011, 012, 018, 019, ACC-05, ACC-06)."
+    cases:
+      - "Decision table: champion `DEFAULT` gives NO_CHANGE; all conditions of `assess_promotion` true and p at most 0.05 gives IMPROVED; each single condition false gives NOT_IMPROVED; fewer than 50 draws gives INCONCLUSIVE; no LLM gives EXECUTION_PENDING; a fake LLM gives MOCK."
+      - "The report always gives the difference from `position-modal`. For numbers4 (ceiling 0.30), a baseline of 0.28 and a champion of 0.35 give 0.02 up to the ceiling, 0.05 above it and `leak_review_required` true; 0.28 and 0.29 give 0.01, 0 and false."
+      - "`compare` raises for a MOCK or EXECUTION_PENDING result and for fewer than 20 paired seeds. It reports mean, standard deviation and worst seed, and never the best seed alone."
+      - "The default becomes an LLM proposer only when the Holm-adjusted p-value of its paired gain over TPE is at most 0.05 at equal trials and at equal time, and its ACC-01 result is PASS; otherwise it is `tpe`."
+      - "`cli run --proposer random --game numbers4 --seed 1 --out DIR` uses synthetic data, writes ledger and report, and exits 0."
+      - "`--data real` exits 2 without a flag and without an approval file, and also with only one of them. With both it exits 3 with the text that real data stays closed until gate G2. No data file is opened in any of these cases."
+      - "`--proposer llm` without an LLM address ends as EXECUTION_PENDING and exits 0 without a trial."
+    notes: >-
+      Part above the ceiling = max(champion - ceiling, 0) - max(baseline - ceiling, 0); the rest of the gain is the part up to it. Fold wins
+      = blocks of 10 draws with a positive mean difference, out of 5. `multiplicity_significant` = p at most 0.05, because one test is made.
+      `negative_control_clean` = the gate kept the champion after its controls. CLI options: --proposer, --game, --seed, --trials, --signal, --draws
+      (default 1000), --confirmation (default 50; ACC-02 also needs 400), --llm-url, --llm-model, --fake-llm, --data, --allow-real, --approval, --out.
+      `--trials` above 12 sets cycles = ceil(trials / 12). Fold wins use five equal blocks of the Confirmation draws when it is not 50.
+      Choose the proposer function by name (`random_proposer`, `tpe_proposer`, `llm_proposer`, `hybrid_proposer`) for the search process;
+      `--fake-llm` passes `fake` true, sets `mock` in the run config, and gives the outcome MOCK. `--signal` is p of `repeat_series`; the
+      CLI refuses it for games other than numbers3 and numbers4.

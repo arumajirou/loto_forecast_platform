@@ -24,6 +24,9 @@ class FakeRuntime:
         self.reappear_during_forecast = reappear_during_forecast
         self.running_calls = 0
 
+    def busy(self) -> bool:
+        return False
+
     def running(self) -> bool:
         self.running_calls += 1
         if self.reappear_during_forecast and self.running_calls >= 3:

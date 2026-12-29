@@ -19,3 +19,4 @@ dependencies = [
 
 [tool.uv]
 package = false
+exclude-newer = "2026-12-20T00:00:00Z"

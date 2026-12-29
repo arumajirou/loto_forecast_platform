@@ -3,6 +3,8 @@
 # 使い方: bash scripts/sdd/qwen4-auto.sh [新しく作るテストの枚数。省略すると最後まで]
 # モデルを分ける場合: QWEN4_RED_MODEL=提供元/名前 QWEN4_GREEN_MODEL=提供元/名前 bash scripts/sdd/qwen4-auto.sh
 # 失敗したカードは、新しい会話でカードを直してから、もう一度だけ試す（scripts/sdd/repair.py。目的と確認項目は変えられない）。
+# 合格したカードごとに、終わったカードのテストも流す。最後に全体テストを1回流し、始める前になかった失敗だけを知らせる。
+# 最後の全体テストを省く場合: QWEN4_FULL=no bash scripts/sdd/qwen4-auto.sh
 # 飛ばしたいカードがある場合: QWEN4_SKIP="T-5092 T-5093" bash scripts/sdd/qwen4-auto.sh
 # 2つが違うときは切り替えを減らすため、作れるテストをまとめて作ってから実装に移る。
 set -uo pipefail
@@ -18,12 +20,36 @@ if [[ -n $fast_red$fast_green$fast_repair ]]; then
     echo "考える深さを変えるときは QWEN4_RED_MODEL と QWEN4_GREEN_MODEL も指定してください"; exit 1
   fi
 fi
+# 共用サーバーを使う版では、会話だけを確実に止められるように専用のサーバーで動かす
+standalone=""; opencode run --help 2>&1 | grep -q -- '--standalone' && standalone=--standalone
 stall=${QWEN4_STALL:-360} # この秒数だけファイルに変更がない会話は打ち切り、新しい会話でやり直す
 [[ $stall =~ ^[1-9][0-9]*$ ]] || { echo "QWEN4_STALL は秒数で指定してください"; exit 1; }
 [[ $limit =~ ^[0-9]+$ ]] || { echo "枚数は数字で指定してください"; exit 1; }
 branch=$(git branch --show-current)
 [[ $branch == qwen4/batch-* ]] || { echo "qwen4/batch-* ブランチで実行してください"; exit 1; }
 [[ -z $(git status --porcelain) ]] || { echo "未コミットの変更があります"; exit 1; }
+field() { tr '\0' ' ' 2> /dev/null < "/proc/$1/cmdline"; }
+
+leftovers() { # このフォルダーで動いている、前の一括実行の会話とスクリプト。手で開いた OpenCode は含めない
+  local path pid shown
+  for path in /proc/[0-9]*; do
+    pid=${path#/proc/}
+    [[ $pid == "$$" || $(readlink "$path/cwd" 2> /dev/null) != "$PWD" ]] && continue
+    shown=$(field "$pid")
+    [[ $shown =~ opencode.*\ run\ .*--title\ T-[0-9]{4}- || $shown =~ ^[^\ ]*bash\ [^\ ]*qwen4-auto\.sh ]] || continue
+    [[ $(ps -o ppid= -p "$pid" 2> /dev/null | tr -d ' ') == "$$" ]] || echo "$pid ${shown:0:100}"
+  done
+}
+found=$(leftovers)
+[[ -z $found ]] || {
+  printf '前の一括実行がまだ動いています。次のプロセスが終わってから始めてください（先頭の数字がプロセス番号）\n%s\n' "$found"
+  while read -r pid _; do
+    [[ $(ps -o stat= -p "$pid") == T* ]] || continue
+    group=$(ps -o pgid= -p "$pid" | tr -d ' ')
+    echo "$pid は一時停止中です。再開させてから止めてください: kill -CONT -- -$group; kill $pid"
+  done <<< "$found"
+  exit 1
+}
 command -v opencode > /dev/null || { echo "opencode が見つかりません"; exit 1; }
 export QWEN4_RED_MODEL=${QWEN4_RED_MODEL:-} QWEN4_GREEN_MODEL=${QWEN4_GREEN_MODEL:-}
 known=$([[ -n $QWEN4_RED_MODEL$QWEN4_GREEN_MODEL ]] && opencode models 2> /dev/null)
@@ -34,13 +60,21 @@ done
 phase=green; [[ $QWEN4_RED_MODEL == "$QWEN4_GREEN_MODEL" ]] || phase=red
 logs="${QWEN4_LOGS:-$HOME/qwen4-logs}/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$logs"
 model=specs/020-local-llm-delivery/model/backlog.yaml
-thought=0; tried=" "; written=0; job=""; server_errors=0
+thought=0; checked=""; tried=" "; written=0; job=""; job_number=0; server_errors=0
 for name in ${QWEN4_SKIP//,/ }; do
   grep -qxF "  - id: $name" "$model" || { echo "QWEN4_SKIP のカードがありません: $name"; exit 1; }
   tried+="green:$name red:$name "
 done
-trap interrupted INT TERM
+first=$(git rev-parse HEAD)
+trap interrupted INT TERM HUP
+# Ctrl+Z で一時停止すると、停止の合図も後片付けも届かなくなるので効かないようにする。会話や検査にも引き継がれる
+trap '' TSTP
+# モデルが書いたコマンドや検査が画面を撮れないようにする（python の import 文をシェルで動かすと ImageMagick が撮る）
+unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
 py() { uv run --no-sync python "scripts/sdd/$1.py" "${@:2}"; }
+check_code() { # カードの検査に通ったら、前のカードのテストを壊していないかも調べる
+  py backlog check "$1" && py earlier card "$1"
+}
 note() { echo "$*" | tee -a "$logs/summary.txt"; }
 
 pick() { # まだ試していない先頭のカード番号
@@ -57,9 +91,67 @@ undo() { # 失敗した変更をパッチに残してから戻す
   git apply -R --index "$logs/$1.patch" || { echo "変更を戻せませんでした: $logs/$1.patch"; exit 1; }
 }
 
+changes() { git -c core.quotepath=off status --porcelain --untracked-files=all --no-renames | cut -c4-; }
+
+strange() { # 検査が始まった後に増えたファイル、1MBを超えるファイル、画像などのバイナリ
+  local file
+  while IFS= read -r -d '' file; do
+    if [[ $file != specs/020-local-llm-delivery/* ]] && ! grep -qxF -- "$file" <<< "$checked" ||
+      (($(git cat-file -s ":$file") > 1000000)) ||
+      [[ $(git diff --cached --numstat -- ":(literal)$file") == -* ]]; then echo "$file"; fi
+  done < <(git diff --cached --name-only --no-renames --diff-filter=AM -z)
+}
+
+save() { # save コミットの文... : おかしなファイルが混ざっていたらコミットせず、変更を戻して 1
+  local odd
+  git add -A
+  odd=$(strange)
+  if [[ -n $odd ]]; then
+    note "$card コミットしない（余分か大きすぎるファイル: ${odd//$'\n'/, }）"
+    undo "$card-$phase-refused"
+    return 1
+  fi
+  git commit -qm "$@" || { echo "$card をコミットできませんでした"; exit 1; }
+}
+
+family() { # 会話のプロセスと、その子や孫。親が先に終わったものは、引き継がれた印（QWEN4_LLM）で見つける
+  local path pid
+  {
+    ps -eo pid=,ppid=,pgid= | awk -v job="$job" '
+      { parent[$1] = $2; group[$1] = $3 }
+      END { for (p in parent) for (q = p; q > 1; q = parent[q])
+              if (q == job || group[q] == job) { print p; break } }'
+    for path in /proc/[0-9]*; do
+      grep -qzxF "QWEN4_LLM=$$-$job_number" "$path/environ" 2> /dev/null && echo "${path#/proc/}"
+    done
+  } | sort -u | while read -r pid; do
+    # OpenCode が裏で動かす共用サーバーは、手で開いた画面も使うので止めない
+    [[ -z $standalone && $(field "$pid") =~ opencode.*\ (serve|service)( |$) ]] || echo "$pid"
+  done
+}
+
+alive() { # 渡した番号のうち、まだ動いているもの（終了済みで回収待ちのものは除く）
+  [[ $# -eq 0 ]] || ps -o pid=,stat= -p "$(IFS=,; echo "$*")" 2> /dev/null | awk '$2 !~ /^Z/ { print $1 }'
+}
+
+stop_job() { # 会話を子や孫まで止め、終わったことを確かめる。15秒で止まらなければ 1
+  local signal second pids=""
+  [[ -n $job ]] || return 0
+  for signal in TERM KILL; do
+    for second in 1 2 3 4 5 6 7 8 9 10; do
+      pids=$(alive $(printf '%s\n' $pids $(family) | sort -u))
+      [[ -z $pids ]] && { wait "$job" 2> /dev/null; job=""; return 0; }
+      [[ $second == 1 || $signal == KILL ]] && kill -s "$signal" $pids 2> /dev/null
+      sleep 0.5
+    done
+  done
+  echo "会話のプロセスを止められませんでした。変更は戻していません。プロセス番号:" $pids
+  return 1
+}
+
 interrupted() { # 途中の変更を残すと次の実行が始められないので、パッチに残して戻す
-  trap '' INT TERM
-  [[ -n $job ]] && kill "$job" 2> /dev/null && wait "$job" 2> /dev/null
+  trap '' INT TERM HUP
+  stop_job || exit 1
   undo interrupted
   echo "中断しました。途中の変更は戻しました。ログ: $logs"
   exit 130
@@ -75,25 +167,24 @@ llm() { # llm ログ 制限時間 表題 プロンプト 指示 考える深さ 
   if [[ -n $level && -n $variant_flag ]]; then extra=(--variant "$level")
   elif [[ -n $level ]]; then model="${model%%#*}#$level"; fi
   : > "$log"
-  timeout -k 10 "$seconds" opencode run ${model:+-m "$model"} "${extra[@]}" --title "$3" --file "$4" "$5" < /dev/null > "$log" 2>&1 &
+  job_number=$((job_number + 1))
+  QWEN4_LLM="$$-$job_number" timeout -k 10 "$seconds" opencode run $standalone ${model:+-m "$model"} "${extra[@]}" --title "$3" --file "$4" "$5" < /dev/null > "$log" 2>&1 &
   job=$!
   tail -n +1 -f --pid="$job" "$log" & shown=$!
   files=$(files_now); now=$files; look=$((SECONDS + 1))
   while kill -0 "$job" 2> /dev/null; do
     # 同じ会話の中で生成エラーが続くと回復しにくいので、5回目の再試行で打ち切る
-    grep -q 'retrying (attempt 5): generation failed' "$log" && kill "$job" 2> /dev/null
+    grep -q 'retrying (attempt 5): generation failed' "$log" && break
     # 同じ検討を繰り返す会話は、制限時間を待たずに打ち切る
     ((SECONDS >= look)) && { now=$(files_now); look=$((SECONDS + 5)); }
     [[ $now != "$files" ]] && { files=$now; changed=$SECONDS; }
     if ((SECONDS - changed >= stall)); then
-      kill "$job" 2> /dev/null
-      wait "$job" 2> /dev/null
       echo "STALLED: no file changed for $stall seconds, so this conversation was ended" | tee "$log.stalled"
       break
     fi
     sleep 1
   done
-  wait "$job" 2> /dev/null; job=""
+  stop_job || exit 1 # 正常に終わったときも、会話が残したプロセスを片付ける
   wait "$shown" 2> /dev/null
   thought=$((thought + SECONDS - begin))
   ! grep -qE 'retrying \(attempt 5\): generation failed|^Error: generation failed' <(tail -n 5 "$log")
@@ -115,6 +206,7 @@ ask() { # ask 名前 制限時間 指示 検査コマンド... : 最大2回（1�
     [[ $(git rev-parse HEAD) == "$head" && $(git branch --show-current) == "$branch" ]] ||
       { echo "モデルが git の履歴を変えたので止めました"; exit 1; }
     tries="$try${level:+($level)}"
+    checked=$(changes) # この一覧は次の検査が調べる。検査の途中で増えたファイルは save が見つける
     "$@" > "$logs/$name-check.txt" 2>&1 && return 0
     tail -n 40 "$logs/$name-check.txt"
     if [[ $healthy == no ]]; then # カードの失敗には数えない
@@ -173,8 +265,7 @@ repair() { # repair カード 段階 失敗の報告... : 新しい会話でカ�
     note "$card カード修正 不要 $((SECONDS - began))秒 理由: $reason"
     return 1
   fi
-  git add -A && git commit -qm "fix(sdd): repair card $card with local LLM ($stage)" -m "$reason" ||
-    { echo "$card のカード修正をコミットできませんでした"; exit 1; }
+  save "fix(sdd): repair card $card with local LLM ($stage)" -m "$reason" || return 1
   note "$card カード修正 合格=yes 試行=$tries $((SECONDS - began))秒 理由: $reason"
   [[ $stage == pre ]] && return 0
   # もう一度同じカードを試す。前の試行のログは残す
@@ -198,20 +289,20 @@ while :; do
     tried+="green:$card "
     py backlog start "$card" > "$logs/$card-green.md" || { note "$card 実装 開始できず"; undo "$card-start"; continue; }
     ask "$card-green" 20m "Implement the attached card. Follow its rules exactly. Never edit the test." \
-      py backlog check "$card"; result=$?
+      check_code "$card"; result=$?
     ((result == 2)) && { postpone "$card-green"; continue; }
     server_errors=0
     if ((result == 0)); then
       found=$(py red mutants "$card" 2>&1 | tee "$logs/$card-mutants.txt" | sed -n 's/^MUTANTS: //p')
       sed -i "/^  - id: $card\$/,/^    state:/ s/^    state: ready\$/    state: done/" "$model"
-      py backlog render > /dev/null && git add -A &&
-        git commit -qm "feat: implement $card with local LLM" -m "Model: ${QWEN4_GREEN_MODEL:-default}, attempt $tries" ||
-        { echo "$card は合格しましたが、コミットできませんでした"; exit 1; }
+      py backlog render > /dev/null || { echo "$card は合格しましたが、カードの一覧を更新できませんでした"; exit 1; }
+      save "feat: implement $card with local LLM" -m "Model: ${QWEN4_GREEN_MODEL:-default}, attempt $tries" || continue
       note "$card 実装 合格=yes 試行=$tries 誤り検出=${found:-測定できず} $((SECONDS - began))秒（うちLLM $thought秒）"
     else
       undo "$card-green-failed"
       note "$card 実装 合格=no 試行=$tries $((SECONDS - began))秒（テストの誤りの可能性もあり、要確認）" \
-        "$(sed -n 's/^COMMAND: /落ちた検査: /p' "$logs/$card-green-check.txt")"
+        "$(sed -n 's/^COMMAND: /落ちた検査: /p' "$logs/$card-green-check.txt" | tail -n 1)" \
+        "$(grep -q '^BROKEN: ' "$logs/$card-green-check.txt" && echo '（前のカードのテストを壊したため）')"
       last_words "$card-green"
       repair "$card" green "$logs/$card-green-check.txt" "$logs/$card-green-last-words.txt" "$logs/$card-green-failed.patch"
     fi
@@ -225,8 +316,7 @@ while :; do
     ((result == 2)) && { written=$((written - 1)); postpone "$card-red"; continue; }
     server_errors=0
     if ((result == 0)) && py red accept "$card" > "$logs/$card-accept.txt" 2>&1; then
-      git add -A && git commit -qm "test: add RED test for $card with local LLM" -m "Attempt $tries" ||
-        { echo "$card のテストをコミットできませんでした"; exit 1; }
+      save "test: add RED test for $card with local LLM" -m "Attempt $tries" || continue
       note "$card テスト 合格=yes 試行=$tries $((SECONDS - began))秒（うちLLM $thought秒）"
     else
       undo "$card-red-failed"
@@ -238,5 +328,12 @@ while :; do
     break
   fi
 done
+if [[ ${QWEN4_FULL:-yes} != no && $(git rev-parse HEAD) != "$first" ]]; then
+  echo "== 全体テスト（数分から十数分かかります）"
+  py earlier full "$first" > "$logs/full-tests.txt" 2>&1; result=$?
+  counts=$(sed -n 's/^EARLIER_TESTS: //p' "$logs/full-tests.txt")
+  note "全体テスト ${counts:-実行できず（$logs/full-tests.txt）}"
+  ((result == 1)) && sed -n 's/^BROKEN: /  新しい失敗: /p' "$logs/full-tests.txt" | tee -a "$logs/summary.txt"
+fi
 echo "=== 結果"; cat "$logs/summary.txt" 2> /dev/null || echo "渡せるカードはありません"
 echo "ログ: $logs"; git log --oneline -n 10

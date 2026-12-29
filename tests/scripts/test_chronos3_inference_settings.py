@@ -48,11 +48,16 @@ def runner() -> ModuleType:
 
 
 @pytest.fixture()
-def snapshot(tmp_path: Path) -> Path:
+def snapshot(tmp_path: Path, runner: ModuleType, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "models--amazon--chronos-3-base" / "snapshots" / "rev"
     path.mkdir(parents=True)
     (path / "config.json").write_text('{"architectures": ["Chronos3Model"]}', encoding="utf-8")
     (path / "model.safetensors").write_bytes(b"fake-weights-for-unit-test")
+    # T-5014 filled the real hashes; patch both to the fake files (as test_chronos3_six_games.py).
+    monkeypatch.setattr(
+        runner, "EXPECTED_WEIGHT_SHA256", runner._sha256(path / "model.safetensors")
+    )
+    monkeypatch.setattr(runner, "EXPECTED_CONFIG_SHA256", runner._sha256(path / "config.json"))
     return path
 
 

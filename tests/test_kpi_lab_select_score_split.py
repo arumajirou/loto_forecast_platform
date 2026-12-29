@@ -109,7 +109,7 @@ def test_score_minus_unused_difference_interval_covers_zero(
         assert ok, f"seed {seed} produced no successful experiment"
         assert report.best_measurement is not None
         best = max(ok, key=lambda exp: float(exp["delta"]))
-        score_cov = float(best["sealed_coverage"])
+        score_cov = float(best["search_coverage"])
         unused_cov = float(report.best_measurement["coverage"])
         diffs.append(score_cov - unused_cov)
     mean = statistics.fmean(diffs)

@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from scripts.sdd import backlog as tool
-from scripts.sdd import red, repair
+from scripts.sdd import earlier, red, repair
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = tool.SPEC
@@ -281,7 +281,7 @@ def test_mutants_undo_each_change_so_a_replaced_call_is_checked(
 
 
 FAKE_OPENCODE = """#!{python}
-import os, pathlib, signal, sys, time
+import os, pathlib, signal, subprocess, sys, time
 if sys.argv[1] == "models":
     print("local/writer")
     print("local/coder")
@@ -297,6 +297,15 @@ if bad.exists() and any(card in title for card in bad.read_text().split()):
     pathlib.Path("src/limits.py").write_text("partial")
     print("! retrying (attempt 5): generation failed: invalid_logits", flush=True)
     time.sleep(60)
+if (files / "pause").exists():
+    print("SCREEN", os.environ.get("DISPLAY"), os.environ.get("WAYLAND_DISPLAY"), flush=True)
+    os.killpg(os.getpgrp(), signal.SIGTSTP)  # Ctrl+Z
+if (files / "stubborn").exists() and "retry" not in sys.argv[sys.argv.index("--file") + 1]:
+    late = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(9); "
+    late += "open('src/limits.py', 'w').write('late')"
+    child = subprocess.Popen([sys.executable, "-c", late], start_new_session=True)
+    (files / "child").write_text(str(child.pid))
+    time.sleep(1)
 if (files / "interrupt").exists():
     pathlib.Path("src/limits.py").write_text("partial")
     timeout = pathlib.Path(f"/proc/{{os.getppid()}}/stat").read_text()
@@ -326,13 +335,18 @@ def add_second_card(repo: Path) -> None:
 
 
 def run_auto(
-    repo: Path, tmp_path: Path, answers: dict[str, str], code: int = 0, **extra: str
+    repo: Path,
+    tmp_path: Path,
+    answers: dict[str, str],
+    code: int = 0,
+    new_session: bool = False,
+    **extra: str,
 ) -> str:
-    for name in ("backlog.py", "red.py", "repair.py", "qwen4-auto.sh"):
+    for name in ("backlog.py", "red.py", "repair.py", "earlier.py", "qwen4-auto.sh"):
         (repo / "scripts/sdd").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "scripts/sdd" / name, repo / "scripts/sdd" / name)
     git(repo, "add", "-A")
-    git(repo, "commit", "-qm", "tools")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "tools")
     write(tmp_path / "answers", answers)
     fake = {
         "opencode": FAKE_OPENCODE.format(python=sys.executable, answers=str(tmp_path / "answers")),
@@ -358,6 +372,8 @@ def run_auto(
         check=False,
         capture_output=True,
         text=True,
+        start_new_session=new_session,
+        timeout=100 if new_session else None,
     )
     assert done.returncode == code, done.stdout + done.stderr
     assert tool.changed_files(repo) == []
@@ -426,6 +442,38 @@ def test_auto_script_skips_named_cards(repo: Path, tmp_path: Path) -> None:
     assert "== T-5002-red" in output
 
 
+def test_tests_that_import_the_module_come_before_equal_file_names(tmp_path: Path) -> None:
+    others = {f"tests/a/test_{i:02}.py": "from other import models\n" for i in range(25)}
+    users = {
+        "tests/z/test_full.py": "from pkg.gpu.models import A\n",
+        "tests/z/test_package.py": "from pkg.gpu import A\n",
+    }
+    write(tmp_path, others | users)
+    changed = ["src/pkg/gpu/models.py"]
+    assert red.importing_tests(tmp_path, changed) == list(users)
+    related = red.related_tests(tmp_path, changed)
+    assert related[:2] == list(users)
+    assert len(related) == 20
+
+
+def test_names_that_the_card_asks_for_must_exist(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model = repo / SPEC / "model/backlog.yaml"
+    names = "    test_names: [test_upper_limit, test_traced]\n"
+    text = MODEL.replace("    goal: Values", names + "    goal: Values")
+    write(repo, {f"{SPEC}/model/backlog.yaml": text})
+    tool.render(tool.Backlog(repo), check=False)
+    git(repo, "commit", "-qam", "names")
+    assert call(repo, "pack", "T-5001") == 0
+    assert "test_traced" in capsys.readouterr().out
+    write(repo, {"tests/test_limits.py": TEST, f"{SPEC}/drafts/T-5001.md": DRAFT})
+    assert call(repo, "check", "T-5001") == 1
+    printed = capsys.readouterr()
+    assert "these names: test_traced\n" in printed.out + printed.err
+    assert model.read_text(encoding="utf-8") == text
+
+
 def test_auto_script_refuses_an_unknown_card_to_skip(repo: Path, tmp_path: Path) -> None:
     assert "T-9999" in run_auto(repo, tmp_path, {}, code=1, QWEN4_SKIP="T-9999")
 
@@ -450,6 +498,35 @@ def test_auto_script_undoes_partial_changes_when_interrupted(repo: Path, tmp_pat
     output = run_auto(repo, tmp_path, {"interrupt": ""}, code=130)
     assert "中断しました" in output
     assert list((tmp_path / "logs").rglob("interrupted.patch"))
+
+
+def test_auto_script_cannot_be_paused_and_hides_the_screen(repo: Path, tmp_path: Path) -> None:
+    screen = {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"}
+    output = run_auto(repo, tmp_path, {"pause": ""}, new_session=True, **screen)
+    assert "SCREEN None None" in output
+    assert "T-5001 テスト 合格=no" in output
+
+
+@pytest.mark.parametrize("odd", ["stray", "src/limits.py"])
+def test_auto_script_does_not_commit_stray_or_huge_files(
+    repo: Path, tmp_path: Path, odd: str
+) -> None:
+    last = "    assert limits.limit(10) == 9\n"  # reached only when the code is correct
+    late = TEST.replace(last, last + "    pathlib.Path('stray').write_text('x')\n")
+    answers = {
+        "red-1/tests/test_limits.py": late.replace(
+            "import limits", "import pathlib\n\nimport limits"
+        )
+        if odd == "stray"
+        else TEST,
+        f"red-1/{SPEC}/drafts/T-5001.md": DRAFT,
+        "green-1/src/limits.py": SOLUTION + (f"# {'x' * 95}\n" * 11_000 if odd != "stray" else ""),
+    }
+    output = run_auto(repo, tmp_path, answers)
+    assert f"T-5001 コミットしない（余分か大きすぎるファイル: {odd}）" in output
+    assert "T-5001 実装 合格=yes" not in output
+    assert not (repo / "stray").exists()
+    assert list((tmp_path / "logs").rglob("T-5001-green-refused.patch"))
 
 
 def test_auto_script_uses_one_model_per_step_and_writes_tests_first(
@@ -701,3 +778,130 @@ def test_auto_script_thinks_briefly_only_on_the_first_try(repo: Path, tmp_path: 
         ["local/coder", "T-5001-green-1"],
     ]
     assert "T-5001 実装 合格=yes 試行=1 " in output
+
+
+def running(pid: int) -> bool:
+    status = Path(f"/proc/{pid}/stat")
+    if not status.is_file():
+        return False
+    return status.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] != "Z"
+
+
+@pytest.mark.parametrize("ending", ["interrupt", "stall"])
+def test_auto_script_stops_the_whole_conversation(repo: Path, tmp_path: Path, ending: str) -> None:
+    run_auto(
+        repo,
+        tmp_path,
+        {ending: "", "stubborn": ""},
+        code=130 if ending == "interrupt" else 0,
+        QWEN4_STALL="2",
+    )
+    assert not running(int((tmp_path / "answers/child").read_text(encoding="utf-8")))
+    assert (repo / "src/limits.py").read_text(encoding="utf-8") == PRODUCT
+
+
+def test_auto_script_waits_for_an_old_conversation_but_not_for_a_manual_one(
+    repo: Path, tmp_path: Path
+) -> None:
+    sleeper = [sys.executable, "-c", "import time; time.sleep(120)", "opencode"]
+    manual = subprocess.Popen(sleeper, cwd=repo)
+    old = subprocess.Popen([*sleeper, "run", "--title", "T-5001-red-1"], cwd=repo)
+    try:
+        assert f"\n{old.pid} " in run_auto(repo, tmp_path, {}, code=1)
+        assert old.poll() is None
+        old.kill()
+        old.wait()
+        assert "== T-5001-red" in run_auto(repo, tmp_path, {"again": ""})
+        assert manual.poll() is None
+    finally:
+        for process in (manual, old):
+            process.kill()
+            process.wait()
+
+
+EARLIER = "import limits\n\n\ndef test_ten() -> None:\n    assert limits.limit(10) == {}\n"
+
+
+def add_finished_card(repo: Path, value: int = 10) -> None:
+    """An older card is done; its test expects `value` for 10."""
+    add_second_card(repo)
+    write(repo, {"tests/test_more.py": EARLIER.format(value)})
+    backlog = tool.Backlog(repo)
+    tool.freeze(backlog, backlog.task("T-5002"), repo / "tests/test_more.py")
+    path = repo / SPEC / "model/backlog.yaml"
+    head, tail = path.read_text(encoding="utf-8").split("  - id: T-5002\n")
+    tail = tail.replace("needs_red", "done\n    body: Older change.")
+    path.write_text(f"{head}  - id: T-5002\n{tail}", encoding="utf-8")
+    tool.render(tool.Backlog(repo), check=False)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "older card")
+
+
+def older(repo: Path, *args: str) -> int:
+    return earlier.main(["--repo-root", str(repo), *args])
+
+
+def test_a_broken_test_of_a_finished_card_is_found(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_finished_card(repo)
+    assert older(repo, "card", "T-5001") == 0
+    write(repo, {"src/limits.py": SOLUTION})
+    capsys.readouterr()
+    assert older(repo, "card", "T-5001") == 1
+    printed = capsys.readouterr().out
+    assert "new_failures=1 known_failures=0" in printed
+    assert "BROKEN: tests/test_more.py::test_ten" in printed
+    # The same comparison over the whole suite, against a commit from before the change.
+    git(repo, "commit", "-qam", "break it")
+    assert older(repo, "full", "HEAD") == 0
+    assert older(repo, "full", "HEAD~1") == 1
+
+
+def test_failures_from_before_the_card_do_not_count(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(repo, {"tests/test_unloadable.py": "import not_there\n"})
+    add_finished_card(repo, value=77)
+    write(repo, {"src/limits.py": SOLUTION})
+    assert older(repo, "card", "T-5001") == 0
+    assert "new_failures=0 known_failures=1" in capsys.readouterr().out
+    assert older(repo, "full", "HEAD") == 0
+    assert "new_failures=0 known_failures=2" in capsys.readouterr().out
+
+
+def test_older_tests_get_no_database_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("LOTO_POSTGRES_DSN", "PGPASSWORD", "DATABASE_URL", "TIMESCALE_DSN"):
+        monkeypatch.setenv(name, "secret")
+    environment = earlier.clean_environment(ROOT)
+    assert "secret" not in environment.values()
+    assert environment["CUDA_VISIBLE_DEVICES"] == ""
+
+
+def test_auto_script_refuses_code_that_breaks_an_older_card(repo: Path, tmp_path: Path) -> None:
+    add_finished_card(repo)
+    answers = {
+        "red-1/tests/test_limits.py": TEST.replace("    assert limits.limit(10) == 9\n", ""),
+        f"red-1/{SPEC}/drafts/T-5001.md": DRAFT,
+        "green-1/src/limits.py": SOLUTION,  # 10 becomes 9, which the older card forbids
+        "green-2/src/limits.py": SOLUTION.replace("highest + 1", "highest + 2"),
+    }
+    output = run_auto(repo, tmp_path, answers)
+    assert "T-5001 実装 合格=yes 試行=2" in output
+    assert "全体テスト files=3 new_failures=0" in output
+    retry = next((tmp_path / "logs").rglob("T-5001-green-retry.md")).read_text("utf-8")
+    assert "BROKEN: tests/test_more.py::test_ten" in retry
+
+
+def test_auto_script_reports_what_the_batch_broke_elsewhere(repo: Path, tmp_path: Path) -> None:
+    hidden = "import importlib\n\n\ndef test_ten() -> None:\n"
+    hidden += '    assert importlib.import_module("lim" + "its").limit(10) == 10\n'
+    write(repo, {"tests/test_hidden.py": hidden})  # no search by name finds this one
+    answers = {
+        "red-1/tests/test_limits.py": TEST,
+        f"red-1/{SPEC}/drafts/T-5001.md": DRAFT,
+        "green-1/src/limits.py": SOLUTION,
+    }
+    output = run_auto(repo, tmp_path, answers)
+    assert "T-5001 実装 合格=yes" in output
+    assert "新しい失敗: tests/test_hidden.py::test_ten" in output

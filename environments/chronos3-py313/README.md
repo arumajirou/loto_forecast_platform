@@ -6,16 +6,13 @@ It pins `chronos-forecasting==3.0.0` independently from the repository root and 
 
 The provider expects the interpreter at `environments/chronos3-py313/.venv/bin/python`.
 
-No `uv.lock` is committed yet, and this environment has not been installed or run on a GPU.
-On the target host, run:
+`uv.lock` is committed. `exclude-newer` in `pyproject.toml` keeps packages uploaded after
+2026-12-20 out of the lock. On the target host, run:
 
 ```bash
 cd /absolute/path/to/loto_forecast_platform/environments/chronos3-py313
-uv lock --python 3.13 2>&1 | tee /absolute/path/to/logs/chronos3-uv-lock.log
-uv sync --frozen --python 3.13 2>&1 | tee /absolute/path/to/logs/chronos3-uv-sync.log
+uv sync --frozen --python 3.13
 ```
-
-A reviewed `uv.lock` and its SHA-256 are required before formal runtime certification (T-0607).
 
 Model weights are not downloaded by these commands. The runner only reads the local snapshot of
 `amazon/chronos-3-base` at the revision pinned in the runner, and never uses the network.

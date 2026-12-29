@@ -20,6 +20,7 @@ calibration window entirely, which is what makes it immune to the leakage Arm B 
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
@@ -28,13 +29,14 @@ import numpy as np
 
 from loto.combinatorics.designs import (
     DEFAULT_CONSTRUCTION,
-    REFERENCE_CONSTRUCTIONS,
+    reference_constructions,
     reference_pool,
 )
 from loto.combinatorics.estimate import (
     empirical_coverage,
     monte_carlo_coverage,
     per_draw_hits,
+    uniform_outcomes,
 )
 from loto.combinatorics.set_cover import greedy_max_coverage
 from loto.game.geometry import GameGeometry, geometry_for
@@ -273,19 +275,13 @@ def build_reference_arm(
     The construction is chosen by widest +-1 coverage on a uniform-random selection
     sample (never ``sealed_draws`` nor history), frozen, and only then scored.
     """
-    geometry = geometry_for(game)
     selection_seed = int(seed) * 2
     report_seed = int(seed) * 2 + 1
-    rng = np.random.default_rng(selection_seed)
-    selection = rng.integers(
-        geometry.value_min,
-        geometry.value_max + 1,
-        size=(_SELECTION_SAMPLE_SIZE, geometry.positions),
-    ).astype(np.int64)
+    selection = uniform_outcomes(game, n_samples=_SELECTION_SAMPLE_SIZE, seed=selection_seed)
 
     candidate_coverage: dict[str, float] = {}
     scored: list[tuple[float, str, list[tuple[int, ...]], Any]] = []
-    for name in sorted(REFERENCE_CONSTRUCTIONS):
+    for name in reference_constructions(game, n_tickets):
         cand, cand_spec = reference_pool(
             game,
             n_tickets=n_tickets,
@@ -303,6 +299,8 @@ def build_reference_arm(
     parameters["candidate_coverage"] = candidate_coverage
     parameters["selection_seed"] = int(selection_seed)
     parameters["report_seed"] = int(report_seed)
+    payload = "\n".join(",".join(str(v) for v in row) for row in best_tickets)
+    parameters["tickets_sha256"] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     sealed = empirical_coverage(sealed_draws, best_tickets, tolerance=tolerance)
     mc = monte_carlo_coverage(
