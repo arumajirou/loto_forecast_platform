@@ -24,6 +24,7 @@ from loto.harness.thinking.modes import DEFAULT_CONFIG, load_modes
 from loto.harness.thinking.problems import CODE, Problem
 from loto.harness.thinking.report import markdown, summarize
 from loto.harness.thinking.solve import Settings, final_answer, normalize, prose_share, solve
+from loto.harness.thinking.wording import language_of
 
 CLOSE_ID = 7
 MODES = load_modes()
@@ -274,6 +275,23 @@ def test_sandbox_shows_every_directory_python_links_through(tmp_path: Path) -> N
     alias.symlink_to(real)
     (venv / "bin/python").symlink_to(alias / "bin/python")
     assert str(alias) in sandbox._python_roots(venv / "bin/python")
+
+
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [
+        ("We need the sum, so it is 5 and that is the answer.", "英語"),
+        ("まず合計を求めます。total は 5 です。", "日本語"),
+        ("先计算总数,然后得到答案 x = 5。", "中国語"),
+        ("먼저 합계를 구합니다. 답은 5입니다.", "韓国語"),
+        ("Primero la suma de los números es 5, por lo que no es par.", "スペイン語"),
+        ("Zuerst ist die Summe der Zahlen 5, also ist das nicht gerade.", "ドイツ語"),
+        ("n = 5\nx = n*2 = 10\nACCEPT", "記号だけ"),
+        ("The name is 東京 and we need the length of it, so that is 2.", "英語"),
+    ],
+)
+def test_language_of_the_thinking(text: str, language: str) -> None:
+    assert language_of(text) == language
 
 
 def test_answers_and_prose() -> None:

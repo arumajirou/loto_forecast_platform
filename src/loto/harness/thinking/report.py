@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import random
-from collections import defaultdict
+from collections import Counter, defaultdict
 from statistics import fmean
 from typing import Any
+
+from .wording import language_of
 
 Record = dict[str, Any]
 RESAMPLES = 2000
@@ -22,6 +24,18 @@ def _by_problem(records: list[Record]) -> dict[str, dict[str, list[Record]]]:
 def _interval(values: list[float]) -> tuple[float, float]:
     values.sort()
     return values[int(len(values) * 0.025)], values[int(len(values) * 0.975) - 1]
+
+
+def _languages(records: list[Record]) -> dict[str, float]:
+    """Share of the attempts per language, most frequent first. Older records hold only the text."""
+    found = Counter(
+        r.get("language") or language_of(r.get("thinking") or r.get("reply", "")) for r in records
+    )
+    return {name: count / len(records) for name, count in found.most_common()}
+
+
+def language_text(shares: dict[str, float]) -> str:
+    return "、".join(f"{name}{share:.0%}" for name, share in list(shares.items())[:2])
 
 
 def compare(mode: dict[str, list[Record]], base: dict[str, list[Record]]) -> Record | None:
@@ -63,6 +77,7 @@ def compare(mode: dict[str, list[Record]], base: dict[str, list[Record]]) -> Rec
         / max(1e-9, sum(r["llm_seconds"] for r in used)),
         "prose": fmean(r["prose"] for r in used),
         "capped": sum(r["capped"] for r in used),
+        "languages": _languages(used),
     }
 
 
@@ -130,6 +145,7 @@ def markdown(summary: Record, titles: dict[str, str], meta: Record) -> str:
                 f"{r['think_tokens']:.0f}",
                 f"{r['tokens_per_second']:.0f}",
                 f"{r['prose']:.0%}",
+                language_text(r["languages"]),
                 f"{r['capped']}",
                 "基準" if same else verdict(r),
             ]
@@ -146,6 +162,7 @@ def markdown(summary: Record, titles: dict[str, str], meta: Record) -> str:
             "思考トークン",
             "トークン/秒",
             "文章の割合",
+            "考えた言葉",
             "上限到達",
             "判定",
         ],

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from html import escape
 
-from .report import FEW_PROBLEMS, Record, verdict
+from .report import FEW_PROBLEMS, Record, language_text, verdict
 
 WIDTH, HEIGHT = 150, 26
 STEPS = (0.5, 0.65, 0.8, 0.9, 1.0)  # lower ends of the darker heat map colours
@@ -165,12 +165,13 @@ def _details(run: Run) -> str:
             f"{r['output_tokens']:.0f}",
             f"{r['tokens_per_second']:.0f}",
             f"{r['prose']:.0%}",
+            language_text(r["languages"]),
             f"{r['capped']}",
         ]
         name = escape(f"{mode} {run.titles.get(mode, '')}")
         rows.append(f"<tr><td>{name}</td>{''.join(f'<td class=n>{c}</td>' for c in cells)}</tr>")
     names = ["回数", "正解1つの秒", "思考トークン", "出力トークン", "トークン/秒", "文章の割合"]
-    head = "".join(f'<th class="n">{n}</th>' for n in [*names, "上限到達"])
+    head = "".join(f'<th class="n">{n}</th>' for n in [*names, "考えた言葉", "上限到達"])
     return (
         '<details><summary>細かい数字</summary><div class="wide"><table><thead><tr><th>方式</th>'
         f"{head}</tr></thead><tbody>{''.join(rows)}</tbody></table></div></details>"

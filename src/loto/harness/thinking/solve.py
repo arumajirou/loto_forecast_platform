@@ -13,6 +13,7 @@ from .languages import LANGUAGES
 from .modes import Mode
 from .problems import CODE, Problem
 from .sandbox import RunResult
+from .wording import language_of
 
 ANSWER_RULE = "End your reply with one line `ANSWER: <value>` that holds only the final value."
 PROGRAM_RULE = "Reply with exactly one ```{} code block. It must compute the result and {}."
@@ -47,6 +48,7 @@ class Attempt:
     rounds: int = 1
     capped: bool = False
     prose: float = 0.0
+    language: str = ""  # of the thinking, or of the reply when there was none
     thinking: str = ""
     reply: str = ""
     error: str = ""
@@ -179,6 +181,7 @@ def solve(
         attempt.answer = final_answer(attempt.reply)
     attempt.seconds = attempt.llm_seconds + attempt.run_seconds
     attempt.prose = prose_share(attempt.thinking)
+    attempt.language = language_of(attempt.thinking or attempt.reply)
     if problem.category == CODE:
         attempt.answer = ""
         attempt.correct = _passes(LANGUAGES["python"].block(attempt.reply), problem.tests, run)
