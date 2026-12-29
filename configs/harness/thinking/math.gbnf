@@ -1,0 +1,10 @@
+# Formulas only: names and numbers must be joined by an operator, so prose cannot be written.
+root ::= line{1,200} @CLOSE@
+line ::= item (sep item)* " "? "\n"
+item ::= [-+~!¬]? atom
+atom ::= num | name group? | group
+group ::= "(" " "? (item (sep item)*)? " "? ")" | "[" " "? (item (sep item)*)? " "? "]" | "{" " "? (item (sep item)*)? " "? "}"
+sep ::= " "? op " "?
+op ::= [-+*/%^=<>,:;&|.] | "//" | "**" | "==" | "!=" | "<=" | ">=" | "->" | "=>" | "&&" | "||" | [×÷≤≥≠≡→⇒∧∨∈±·]
+num ::= [0-9]{1,20} ("." [0-9]{1,12})?
+name ::= [A-Za-z_] [A-Za-z0-9_]{0,15}

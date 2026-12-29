@@ -1,0 +1,14 @@
+# Python-like steps only: the words that may stand next to each other are keywords.
+root ::= line{1,200} @CLOSE@
+line ::= "  "{0,6} (stmt | "") "\n"
+stmt ::= "else:" | "break" | "continue" | (("if" | "elif" | "for" | "while" | "return" | "def" | "assert") " ")? expr ":"?
+expr ::= item (sep item)*
+item ::= ("not " | [-+~])? atom
+atom ::= num | str | (name | group) tail*
+tail ::= group | "." name
+group ::= "(" expr? ")" | "[" expr? "]" | "{" expr? "}"
+sep ::= " "? op " "? | " in " | " and " | " or " | " if " | " else " | " not in " | " is "
+op ::= [-+*/%^=<>,:&|] | "//" | "**" | "==" | "!=" | "<=" | ">=" | "+=" | "-=" | "*=" | "->" | "=>"
+num ::= [0-9]{1,20} ("." [0-9]{1,12})?
+str ::= "'" [^'\n]{0,16} "'" | "\"" [^"\n]{0,16} "\""
+name ::= [A-Za-z_] [A-Za-z0-9_]{0,23}

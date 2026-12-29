@@ -1,0 +1,103 @@
+# Thinking modes. `system` tells the model how to think, `seed` is written for it as the first
+# words of its thinking, `grammar_file` makes other text impossible (needs a server started with
+# --gbnf-grammar on), `executor = "python"` runs the program it answers with.
+baseline = "r00"
+
+[groups]
+core = ["r00", "n00", "r03", "r04", "r05", "r06", "r11"]
+prompt = ["r00", "n00", "r01", "r02", "r03", "r04", "r05", "r06", "r07", "r08", "r09", "r10", "r11", "r12"]
+grammar = ["r00", "g04", "g05"]
+
+[[mode]]
+id = "r00"
+title = "今のまま(指示なし)"
+
+[[mode]]
+id = "n00"
+title = "思考なし"
+think = false
+
+[[mode]]
+id = "r01"
+title = "自然言語で詳しく"
+system = "While thinking, reason in full natural-language sentences and explain every step."
+
+[[mode]]
+id = "r02"
+title = "圧縮した英語"
+system = "While thinking, write compressed English: drop articles, fillers and politeness, never restate the problem, never repeat a check."
+seed = "Compressed notes only.\n"
+
+[[mode]]
+id = "r03"
+title = "短いメモ(1手順5語まで)"
+system = "While thinking, keep only a minimum draft for each step, with 5 words at most per step, one step per line. Never restate the problem or repeat a check."
+seed = "Draft, max 5 words per step.\n"
+
+[[mode]]
+id = "r04"
+title = "数式・記号"
+system = "While thinking, write only formulas and symbols, one per line, such as `rate = 85/100 = 0.85` or `0.85 < 0.90 -> REJECT`. No sentences."
+seed = "Formulas only.\n"
+
+[[mode]]
+id = "r05"
+title = "疑似コード"
+system = "While thinking, write only short pseudocode with the values it computes. No sentences."
+seed = "Pseudocode only.\n"
+
+[[mode]]
+id = "r06"
+title = "Pythonを書いて実行"
+system = "Do not work out results in your head. Think only about which program solves the task, in a few short lines, then write it. The program will be executed for you."
+seed = "Plan the program, do not compute by hand.\n"
+executor = "python"
+
+[[mode]]
+id = "r07"
+title = "JSON"
+system = 'While thinking, write only JSON lines such as {"step": 1, "expr": "85/100", "value": 0.85}. No sentences.'
+seed = "JSON lines only.\n"
+
+[[mode]]
+id = "r08"
+title = "論理式(Datalog風)"
+system = "While thinking, write only facts and rules in Datalog style, such as `accept(X) :- tests(X), rate(X, R), R >= 0.9.` No sentences."
+seed = "Facts and rules only.\n"
+
+[[mode]]
+id = "r09"
+title = "Z3を書いて実行"
+system = "Do not work out results in your head. Think only about the constraints, in a few short lines, then write a Python program that uses the z3 package (z3-solver) where constraints or logic must be solved. The program will be executed for you."
+seed = "List the constraints, do not solve by hand.\n"
+executor = "python"
+
+[[mode]]
+id = "r10"
+title = "Lean風(検証なし)"
+system = "While thinking, write only Lean 4 definitions and `example : ... := by decide` style statements. No sentences."
+seed = "Lean only.\n"
+
+[[mode]]
+id = "r11"
+title = "Rust"
+system = "While thinking, write only short Rust code with the values it computes as comments. No sentences."
+seed = "Rust only.\n"
+
+[[mode]]
+id = "r12"
+title = "アセンブリ"
+system = "While thinking, write only x86-64 style assembly with register values as comments. No sentences."
+seed = "Assembly only.\n"
+
+[[mode]]
+id = "g04"
+title = "数式・記号(文法で強制)"
+system = "While thinking, write only formulas and symbols, one per line, such as `rate = 85/100 = 0.85`. No sentences."
+grammar_file = "math.gbnf"
+
+[[mode]]
+id = "g05"
+title = "疑似コード(文法で強制)"
+system = "While thinking, write only short pseudocode with the values it computes. No sentences."
+grammar_file = "pseudo.gbnf"
