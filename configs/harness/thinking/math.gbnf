@@ -1,0 +1,18 @@
+# Formulas only: names and numbers must be joined by an operator, so prose cannot be written.
+# The thinking ends after any line: Basalt refuses the </think> token, so its text or the end of the
+# reply stands for it. Every repetition has an end, because a model held to a grammar can repeat itself without one.
+root ::= line{1,40} "</think>"?
+line ::= item (sep item){0,24} " "? "\n"
+item ::= [-+~!¬]? (num | name group? | group)
+group ::= "(" list? ")" | "[" list? "]" | "{" list? "}"
+list ::= " "? part (sep part){0,12} " "?
+part ::= [-+~!¬]? (num | name inner? | inner)
+inner ::= "(" mid? ")" | "[" mid? "]" | "{" mid? "}"
+mid ::= " "? [-+~!¬]? (num | name deep? | deep) (sep [-+~!¬]? (num | name deep? | deep)){0,12} " "?
+deep ::= "(" flat? ")" | "[" flat? "]" | "{" flat? "}"
+flat ::= " "? leaf (sep leaf){0,12} " "?
+leaf ::= [-+~!¬]? (num | name)
+sep ::= " "? op " "?
+op ::= [-+*/%^=<>,:;&|.] | "//" | "**" | "==" | "!=" | "<=" | ">=" | "->" | "=>" | "&&" | "||" | [×÷≤≥≠≡→⇒∧∨∈±·]
+num ::= [0-9]{1,20} ("." [0-9]{1,12})?
+name ::= [A-Za-z_] [A-Za-z0-9_]{0,15}

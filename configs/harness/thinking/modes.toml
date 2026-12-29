@@ -1,0 +1,224 @@
+# Thinking modes. `system` tells the model how to think, `seed` is written for it as the first
+# words of its thinking, `grammar_file` makes other text impossible (needs a server started with
+# --gbnf-grammar on), `skill` adds skills/NAME.md to `system`, `executor = "python"` runs the
+# program it answers with; with `optional = true` it may also answer without a program.
+baseline = "r00"
+
+[groups]
+core = ["r00", "n00", "r03", "r04", "r05", "r06", "r11"]
+prompt = ["r00", "n00", "r01", "r02", "r03", "r04", "r05", "r06", "r07", "r08", "r09", "r10", "r11", "r12"]
+grammar = ["r00", "g04", "g05"]
+natural = ["r00", "l01", "l02", "l03", "l04", "l05", "l06"]
+lang-think = ["r14a", "r18a", "r21a", "r23a", "r24a", "r27a", "r28a", "r29a", "r30a", "r39a"]
+lang-run = ["r14x", "r18x", "r21x", "r23x", "r24x", "r27x", "r28x", "r29x", "r30x", "r39x"]
+lang-skill = ["r06s", "r14s", "r18s", "r21s", "r23s", "r24s", "r27s", "r28s", "r29s", "r30s", "r39s"]
+
+[[mode]]
+id = "r00"
+title = "今のまま(指示なし)"
+
+[[mode]]
+id = "n00"
+title = "思考なし"
+think = false
+
+[[mode]]
+id = "r01"
+title = "自然言語で詳しく"
+system = "While thinking, reason in full natural-language sentences and explain every step."
+
+[[mode]]
+id = "r02"
+title = "圧縮した英語"
+system = "While thinking, write compressed English: drop articles, fillers and politeness, never restate the problem, never repeat a check."
+seed = "Compressed notes only.\n"
+
+[[mode]]
+id = "r03"
+title = "短いメモ(1手順5語まで)"
+system = "While thinking, keep only a minimum draft for each step, with 5 words at most per step, one step per line. Never restate the problem or repeat a check."
+seed = "Draft, max 5 words per step.\n"
+
+[[mode]]
+id = "r04"
+title = "数式・記号"
+system = "While thinking, write only formulas and symbols, one per line, such as `rate = 85/100 = 0.85` or `0.85 < 0.90 -> REJECT`. No sentences."
+seed = "Formulas only.\n"
+
+[[mode]]
+id = "r05"
+title = "疑似コード"
+system = "While thinking, write only short pseudocode with the values it computes. No sentences."
+seed = "Pseudocode only.\n"
+
+[[mode]]
+id = "r06"
+title = "Pythonを書いて実行"
+system = "Do not work out results in your head. Think only about which program solves the task, in a few short lines, then write it. The program will be executed for you."
+seed = "Plan the program, do not compute by hand.\n"
+executor = "python"
+
+[[mode]]
+id = "r06s"
+title = "Python+スキル"
+system = "Do not work out results in your head. Think only about which program solves the task, in a few short lines, then write it. The program will be executed for you."
+seed = "Plan the program, do not compute by hand.\n"
+executor = "python"
+skill = "python"
+
+[[mode]]
+id = "r13"
+title = "Pythonか普通の思考を自動で選ぶ"
+system = "First decide how to solve the task. If a short program can compute the answer from the given data (dates, counting, checking rules on rows, following code step by step, trying all combinations), do not work it out in your head: write that program and it will be executed for you. If the task needs insight, algebra or logic that is hard to program, think as usual and answer yourself."
+seed = "Program or own reasoning?"
+executor = "python"
+optional = true
+
+[[mode]]
+id = "r07"
+title = "JSON"
+system = 'While thinking, write only JSON lines such as {"step": 1, "expr": "85/100", "value": 0.85}. No sentences.'
+seed = "JSON lines only.\n"
+
+[[mode]]
+id = "r08"
+title = "論理式(Datalog風)"
+system = "While thinking, write only facts and rules in Datalog style, such as `accept(X) :- tests(X), rate(X, R), R >= 0.9.` No sentences."
+seed = "Facts and rules only.\n"
+
+[[mode]]
+id = "r09"
+title = "Z3を書いて実行"
+system = "Do not work out results in your head. Think only about the constraints, in a few short lines, then write a Python program that uses the z3 package (z3-solver) where constraints or logic must be solved. The program will be executed for you."
+seed = "List the constraints, do not solve by hand.\n"
+executor = "python"
+
+[[mode]]
+id = "r10"
+title = "Lean風(検証なし)"
+system = "While thinking, write only Lean 4 definitions and `example : ... := by decide` style statements. No sentences."
+seed = "Lean only.\n"
+
+[[mode]]
+id = "r11"
+title = "Rust"
+system = "While thinking, write only short Rust code with the values it computes as comments. No sentences."
+seed = "Rust only.\n"
+
+[[mode]]
+id = "r12"
+title = "アセンブリ"
+system = "While thinking, write only x86-64 style assembly with register values as comments. No sentences."
+seed = "Assembly only.\n"
+
+# The same request in each natural language, written in that language.
+[[mode]]
+id = "l01"
+title = "英語で考える"
+system = "Think in English only."
+seed = "Let me think in English.\n"
+
+[[mode]]
+id = "l02"
+title = "日本語で考える"
+system = "思考はすべて日本語で書いてください。英語や中国語の文は使わないでください。"
+seed = "日本語で考えます。\n"
+
+[[mode]]
+id = "l03"
+title = "中国語で考える"
+system = "请全部用中文思考。不要使用英文或日文句子。"
+seed = "我用中文思考。\n"
+
+[[mode]]
+id = "l04"
+title = "韓国語で考える"
+system = "생각은 모두 한국어로 쓰세요. 영어 문장은 쓰지 마세요."
+seed = "한국어로 생각하겠습니다.\n"
+
+[[mode]]
+id = "l05"
+title = "スペイン語で考える"
+system = "Piensa solo en español. No uses frases en inglés."
+seed = "Voy a pensar en español.\n"
+
+[[mode]]
+id = "l06"
+title = "ドイツ語で考える"
+system = "Denke nur auf Deutsch. Verwende keine englischen Sätze."
+seed = "Ich denke auf Deutsch.\n"
+
+[[mode]]
+id = "g04"
+title = "数式・記号(文法で強制)"
+system = "While thinking, write only formulas and symbols, one per line, such as `rate = 85/100 = 0.85`. No sentences."
+grammar_file = "math.gbnf"
+
+[[mode]]
+id = "g05"
+title = "疑似コード(文法で強制)"
+system = "While thinking, write only short pseudocode with the values it computes. No sentences."
+grammar_file = "pseudo.gbnf"
+
+# Each language gives two modes: ID + "a" only thinks in it, ID + "x" writes a program in it that
+# is executed (needs scripts/harness/thinking_tools.sh), ID + "s" does so with skills/EXECUTOR.md.
+
+[[language]]
+id = "r14"
+name = "Go"
+title = "Go"
+executor = "go"
+
+[[language]]
+id = "r18"
+name = "Lua"
+title = "Lua"
+executor = "lua"
+
+[[language]]
+id = "r21"
+name = "Haskell"
+title = "Haskell"
+executor = "haskell"
+
+[[language]]
+id = "r23"
+name = "Common Lisp"
+title = "Lisp"
+executor = "lisp"
+
+[[language]]
+id = "r24"
+name = "Forth"
+title = "Forth"
+executor = "forth"
+
+[[language]]
+id = "r27"
+name = "Lean 4"
+title = "Lean 4"
+executor = "lean"
+
+[[language]]
+id = "r28"
+name = "Prolog"
+title = "Prolog"
+executor = "prolog"
+
+[[language]]
+id = "r29"
+name = "Datalog"
+title = "Datalog"
+executor = "datalog"
+
+[[language]]
+id = "r30"
+name = "SMT-LIB"
+title = "SMT-LIB"
+executor = "smt"
+
+[[language]]
+id = "r39"
+name = "LLVM IR"
+title = "LLVM IR"
+executor = "llvm"
