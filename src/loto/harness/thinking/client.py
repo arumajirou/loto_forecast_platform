@@ -75,9 +75,15 @@ class RawClient:
         )
 
     def complete(
-        self, prompt: str, max_tokens: int, seed: int, grammar: str | None = None
+        self,
+        prompt: str,
+        max_tokens: int,
+        seed: int,
+        grammar: str | None = None,
+        model: str = "",
     ) -> Completion:
         body: dict[str, Any] = {
+            "model": model or self.model,
             "prompt": prompt,
             "max_tokens": max_tokens,
             "seed": seed,

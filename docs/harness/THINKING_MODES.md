@@ -28,6 +28,9 @@ scripts/harness/thinking.sh report --out artifacts/harness/thinking/RUN
 | `prompt` | `core` に、詳しい自然言語、圧縮英語、JSON、論理式、Z3実行、Lean風、アセンブリを加えたもの |
 | `natural` | 今のままと、英語、日本語、中国語、韓国語、スペイン語、ドイツ語で考えるもの |
 | `grammar` | 数式と疑似コードを文法で強制したもの |
+| `early` | 書き方は変えず、思考を早く終えるもの(指示、512/1024トークンで打ち切り、仮の答えの一致、SABER) |
+| `early-confirm` | `early` で残った方式と、2048トークンで打ち切る方式。新しい問題での確認用 |
+| `steer` | 確かめ直しを弱めるベクトルを付けた、Basalt の別名モデル(下の「活性値の制御」) |
 | `lang-think` | 10言語で考えるだけ(`r14a` など) |
 | `lang-skill` | `lang-run` と Python 実行に、言語ごとの手順書(`skills/*.md`)を渡したもの(`r14s` など) |
 | `lang-run` | 10言語でプログラムを書き、実行した出力を答えにする(`r14x` など) |
@@ -44,6 +47,12 @@ scripts/harness/thinking.sh report --out artifacts/harness/thinking/RUN
 - 指示だけの方式も、思考の最初の1行をこちらで書いてから続きを書かせる。
 - 文法の方式は、Basalt を `--gbnf-grammar on` で起動したときだけ動く。
 - `r10`(Lean風)は書き方だけで、Lean では検証しない。`r09` は使う Python に `z3-solver` が要る。
+- `e02` と `e03` は、256トークン考えるごとに仮の答えを短く書かせ、2回または3回続けて同じなら思考を
+  終える。仮の答えにかかった時間とトークンも含めて測る。`code` の問題では仮の答えを聞かない。
+- `a01` と `a04` は SABER(arXiv 2608.27963)。同じ所で「まとめると答えは」と「今までの推論は誤りだった、
+  直すと答えは」の2通りを1回または4回ずつ聞き、答えの集まりが同じなら思考を終える。論文との違いは2つ。
+  Basalt の生の API は確率を返さないので、確率の項がない。Swift-Qwen4 は「Wait」をほとんど書かないので、
+  「Wait」の所ではなく256トークンごとに聞く。
 
 ## 測り方
 
@@ -63,3 +72,46 @@ LLM が書いたプログラムは `bwrap` で隔離し、ネットワークな�
 - OpenCode では測っていない。Basalt は道具と文法を1つの要求で同時に使えず、チャットAPIの文法は
   回答だけを縛る。文法の方式を日常の OpenCode で使うには、別の仕組みが要る。
 - 自動生成の問題は短い。よかった方式は、実際のカードでもう一度確かめる。
+
+## 言葉にしない思考(latent)
+
+`loto.harness.thinking.latent` は、思考の途中で単語を1つに決めず、候補の単語のベクトルを混ぜて次の
+入力にする方式を比べる。Basalt は使わず、小型モデルを Transformers で直接動かす。
+
+```bash
+python -m loto.harness.thinking.latent run --model Qwen/Qwen3.5-4B --revision SHA \
+  --out artifacts/harness/thinking/latent-1 --minutes 90
+python -m loto.harness.thinking report --config configs/harness/latent/modes.toml \
+  --out artifacts/harness/thinking/latent-1
+```
+
+- GPU を使う。LLM サーバーと同時には動かさない。`--revision` は重みのコミットSHA。
+- 1問につき4方式を4回ずつ、同じ入力の16行としてまとめて動かす。
+- 「秒」は、トークン数に1手の実測時間を掛けた値。方式どうしの長さの比であり、Basalt の速さではない。
+- `l03`(CoTS)は論文の式から書いた。論文が別に守っている数学記号の一覧は入れていない。
+- `l04`(SeLaR)は、上位3候補の迷いが大きい所だけ混ぜる。長さはほとんど変わらず、正答率を上げる方式。
+
+## 活性値の制御(steer)
+
+モデルの内部で「もう一度確かめよう」に当たる向きを見つけ、思考中だけ弱める(Reflection Steering、
+arXiv 2608.25542)。再学習は要らない。向きは3段階で確かめる。
+
+```bash
+# 1. 小型モデルの普通の思考(l00)から向きを作る
+python -m loto.harness.thinking.steer --model Qwen/Qwen3.5-4B --revision SHA \
+  --records artifacts/harness/thinking/latent-1 --mode l00 --out reflection.gguf
+# 2. 別の seed の問題で、弱めた場合と比べる
+python -m loto.harness.thinking.latent run --model Qwen/Qwen3.5-4B --revision SHA \
+  --modes steer --steer reflection.gguf --seed 2 --out artifacts/harness/thinking/steer-1
+```
+
+3. 効果があれば、Swift-Qwen4 の BF16 の重み(約111GB)で向きを作り直し(`--records` に `r00` の記録、
+   `--offload` に空きのあるフォルダ。`accelerate` が要る)、Basalt の設定に別名を足す。
+
+```json
+{ "alias": "qwen4-steered", "base": "今の別名",
+  "adapter": { "file": "reflection.gguf", "mode": "project", "decode-only": true } }
+```
+
+設定を足すには Basalt の再起動が要る。その後 `scripts/harness/thinking.sh run --modes steer` で比べる。
+向きのファイルは作ったモデルにしか使えない。強さは `--strength`(既定0.3)で、論文の α=0.7 に当たる。

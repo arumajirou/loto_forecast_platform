@@ -23,7 +23,17 @@ SELF_TEST_RULE = (
     " Below the function, add a few assert statements for normal and boundary cases; the program "
     "is executed and you see the error if one fails."
 )
+TRIAL = f"{THINK_CLOSE}\n\nANSWER: "
+TRIAL_TOKENS = 32
+# SABER (arXiv 2608.27963): the same question asked plainly and after doubting the thinking so far.
+PLAIN = "\n\nWait, let me summarize. The answer is \\boxed{"
+DOUBT = (
+    "\n\nWait, I think my previous reasoning was incorrect. "
+    "After correcting it, the answer is \\boxed{"
+)
+BRANCH_TOKENS = 10
 Runner = Callable[[str, str], RunResult]  # the program and its language
+Call = Callable[[str, int, int], tuple[str, str]]  # prompt, token limit, what to add to the seed
 
 
 @dataclass(frozen=True)
@@ -47,6 +57,8 @@ class Attempt:
     calls: int = 0
     rounds: int = 1
     capped: bool = False
+    probes: int = 0
+    settled: bool = False
     prose: float = 0.0
     language: str = ""  # of the thinking, or of the reply when there was none
     thinking: str = ""
@@ -108,6 +120,60 @@ def _system(problem: Problem, mode: Mode) -> str:
     return f"{mode.system}\n\n{rule}".strip()
 
 
+def _boxed(text: str) -> str:
+    """What stands before the brace that closes the box; a long answer may be cut off."""
+    depth = 0
+    for at, char in enumerate(text):
+        depth += {"{": 1, "}": -1}.get(char, 0)
+        if depth < 0:
+            return normalize(text[:at])
+    return normalize(text)
+
+
+def _stands(ask: Call, prompt: str, samples: int, attempt: Attempt) -> bool:
+    """Whether doubt leaves the answers as they are: both branches give the same answers equally
+    often. The paper also weighs token probabilities, which Basalt's raw API does not return."""
+    left: list[str] = []
+    for n in range(2 * samples):
+        branch = PLAIN if n < samples else DOUBT
+        answer = _boxed(ask(prompt + branch, BRANCH_TOKENS, n + 1)[0])
+        attempt.probes += 1
+        if n < samples and answer:
+            left.append(answer)
+        elif n >= samples and answer in left:
+            left.remove(answer)
+        else:
+            return False  # no answer yet, or one that only doubt brings up
+    return True
+
+
+def _think_until_settled(
+    call: Call, prompt: str, mode: Mode, limit: int, attempt: Attempt
+) -> tuple[str, str]:
+    """Think in pieces and ask for trial answers after each; steady answers end the thinking. The
+    trials are not part of the thinking that goes on; their cost is counted."""
+    text, last, same, spent = "", "", 0, 0
+    while True:
+        room = min(mode.probe_every, limit - spent)
+        part, finish = call(prompt + text, room, 0)
+        text += part
+        spent += room
+        if THINK_CLOSE in text or finish != "length" or spent >= limit:
+            return text, finish
+        if mode.probe_doubt:
+            steady = _stands(call, prompt + text, mode.probe_doubt, attempt)
+        else:
+            reply = call(prompt + text + TRIAL, TRIAL_TOKENS, 0)[0].strip()
+            trial = normalize(reply.splitlines()[0]) if reply else ""
+            attempt.probes += 1
+            same = same + 1 if trial and trial == last else 1
+            last = trial
+            steady = bool(trial) and same >= mode.probe_agree
+        if steady:
+            attempt.settled = True
+            return text, "settled"
+
+
 def _generate(
     client: RawClient,
     messages: list[dict[str, str]],
@@ -115,11 +181,14 @@ def _generate(
     settings: Settings,
     seed: int,
     attempt: Attempt,
+    probe: bool = False,
 ) -> str:
     """Think as the mode asks, then reply. Adds the cost to `attempt` and returns the reply."""
 
-    def call(prompt: str, limit: int, grammar: str | None = None) -> tuple[str, str]:
-        done = client.complete(prompt, limit, seed, grammar)
+    def call(
+        prompt: str, limit: int, shift: int = 0, grammar: str | None = None
+    ) -> tuple[str, str]:
+        done = client.complete(prompt, limit, seed + shift, grammar, mode.model)
         attempt.calls += 1
         attempt.llm_seconds += done.seconds
         attempt.prompt_tokens += done.prompt_tokens
@@ -133,15 +202,19 @@ def _generate(
         raise ValueError("the rendered prompt does not end where the thinking starts")
     prompt += mode.seed
     grammar = mode.grammar_for(settings.close_id) if mode.grammar else None
-    text, finish = call(prompt, settings.think_tokens, grammar)
+    limit = min(settings.think_tokens, mode.think_cap or settings.think_tokens)
+    if probe and mode.probe_every:
+        text, finish = _think_until_settled(call, prompt, mode, limit, attempt)
+    else:
+        text, finish = call(prompt, limit, grammar=grammar)
     thinking, closed, reply = text.partition(THINK_CLOSE)
     attempt.think_tokens += len(client.tokenize(thinking))
     attempt.thinking += thinking
     if closed and not grammar and finish != "length":
         return reply
-    if not closed and finish != "length" and not grammar:
+    if not closed and finish not in ("length", "settled") and not grammar:
         raise ValueError(f"the reply ended without {THINK_CLOSE}")
-    # The thinking hit its limit, or the grammar ended it: close it and let the model answer.
+    # The thinking hit its limit, settled, or the grammar ended it: close it and get the answer.
     attempt.capped |= finish == "length" and not closed
     prompt += thinking + THINK_CLOSE + (reply or "\n\n")
     return reply + call(prompt, settings.answer_tokens)[0]
@@ -162,9 +235,11 @@ def solve(
         {"role": "system", "content": _system(problem, mode)},
         {"role": "user", "content": problem.prompt},
     ]
-    attempt.reply = _generate(client, messages, mode, settings, seed, attempt)
     if problem.category == CODE and mode.executor not in ("", "python"):
         raise ValueError(f"{mode.id}: code problems ask for Python, not {mode.executor}")
+    # A program has no short trial answer to compare, so code problems think as usual.
+    probe = problem.category != CODE
+    attempt.reply = _generate(client, messages, mode, settings, seed, attempt, probe)
     if mode.executor and not (mode.optional and answered_directly(attempt.reply, mode)):
         result = _execute(attempt, mode.executor, run)
         if not result.ok:

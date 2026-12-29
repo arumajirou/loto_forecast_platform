@@ -444,3 +444,101 @@ def test_sandbox_has_no_network_no_home_and_a_time_limit() -> None:
     result = sandbox.run_program(code)
     assert result.stdout.split()[0] == "False" and "offline" in result.stdout
     assert "stopped" in sandbox.run_program("while True: pass", timeout=1).stderr
+
+
+def _probing(trials: list[str], thoughts: list[tuple[str, str]]) -> Script:
+    """Thinking pieces in order; a trial answer for every prompt that ends in `ANSWER: `."""
+    pieces, answers = iter(thoughts), iter(trials)
+
+    def script(body: dict[str, Any]) -> tuple[str, str]:
+        if body["prompt"].endswith("ANSWER: "):
+            return next(answers), "stop"
+        if "</think>" in body["prompt"]:
+            return "ANSWER: 5", "stop"
+        return next(pieces)
+
+    return script
+
+
+def test_equal_trial_answers_end_the_thinking(fake: Fake) -> None:
+    fake.script = _probing(["4", "**5**\nmore", "5"], [("a ", "length")] * 9)
+    result = attempt(fake, "e02")
+    assert (result.probes, result.settled, result.capped, result.correct) == (3, True, False, True)
+    assert result.thinking == "a a a "  # the trials are not part of the thinking
+    assert fake.requests[2]["prompt"].endswith("<think>a ")
+    assert fake.requests[-1]["prompt"].endswith("a a a </think>\n\n")
+    assert result.calls == 7 and result.output_tokens == 3 + 4 + 2
+
+
+def _doubted(rounds: list[tuple[list[str], list[str]]]) -> Script:
+    """For each round, the answers asked plainly and the ones asked with doubt."""
+    plain = iter([a for p, _ in rounds for a in p])
+    doubt = iter([a for _, d in rounds for a in d])
+
+    def script(body: dict[str, Any]) -> tuple[str, str]:
+        if body["prompt"].endswith("boxed{"):
+            doubted = "was incorrect" in body["prompt"]
+            return next(doubt if doubted else plain), "length"
+        if "</think>" in body["prompt"]:
+            return "ANSWER: 5", "stop"
+        return "a ", "length"
+
+    return script
+
+
+def test_answers_that_survive_doubt_end_the_thinking(fake: Fake) -> None:
+    four = ["5}.", "**5**} so", "6}", "5"]
+    fake.script = _doubted([(four, ["7}"]), (four, ["6}", "5} x", "5}", "5}"])])
+    result = attempt(fake, "a04")
+    assert result.settled and result.correct and result.thinking == "a a "
+    assert result.probes == 5 + 8  # an answer only doubt brings up ends the first round early
+    asked = [r for r in fake.requests if r["prompt"].endswith("boxed{")]
+    assert {r["max_tokens"] for r in asked} == {10}
+    assert len({r["seed"] for r in asked}) == 8  # or every sample would be the same
+    assert fake.requests[-1]["prompt"].endswith("a a </think>\n\n")
+
+
+def test_a_boxed_answer_may_hold_braces(fake: Fake) -> None:
+    fake.script = _doubted([(["\\frac{1}{2}} is"], ["\\frac{1}{3}}"]), (["x_{1}}"], ["x_{1}}."])])
+    result = attempt(fake, "a01")
+    assert (result.settled, result.probes, result.thinking) == (True, 4, "a a ")
+
+
+def test_empty_trial_answers_never_settle(fake: Fake) -> None:
+    fake.script = _probing(["", " ", ""], [("a ", "length")] * 3 + [("b</think>ANSWER: 5", "stop")])
+    result = attempt(fake, "e02")
+    assert (result.settled, result.probes, result.correct) == (False, 3, True)
+
+
+def test_probing_keeps_the_thinking_limit(fake: Fake) -> None:
+    fake.script = _probing([str(n) for n in range(9)], [("a ", "length")] * 9)
+    settings = Settings(think_tokens=600, close_id=CLOSE_ID)
+    problem = Problem("p-0", "calc", "2+3?", "5")
+    result = solve(RawClient(fake.url, "m"), problem, MODES.modes["e02"], settings, 1, no_run)
+    assert result.capped and not result.settled
+    assert [r["max_tokens"] for r in fake.requests[::2]] == [256, 256, 88]
+
+
+def test_code_problems_are_not_probed(fake: Fake) -> None:
+    fake.script = lambda body: ("why</think>```python\nx = 1\n```", "stop")
+    result = attempt(fake, "e02", Problem("c-0", CODE, "x?", tests="assert x == 1"))
+    assert result.correct and result.probes == 0
+    assert fake.requests[0]["max_tokens"] == Settings.think_tokens
+
+
+def test_think_cap_closes_the_thinking(fake: Fake) -> None:
+    fake.script = lambda body: (
+        ("ANSWER: 5", "stop") if "</think>" in body["prompt"] else ("on and on", "length")
+    )
+    result = attempt(fake, "b05")
+    assert fake.requests[0]["max_tokens"] == 512 and result.capped and result.correct
+
+
+def no_run(code: str, language: str = "") -> sandbox.RunResult:
+    raise AssertionError("nothing to run")
+
+
+def test_a_mode_can_name_an_adapter_of_the_server(fake: Fake) -> None:
+    attempt(fake, "s05")
+    attempt(fake, "r00")
+    assert [r["model"] for r in fake.requests] == ["qwen4-steered", "m"]
