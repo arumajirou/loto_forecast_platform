@@ -70,6 +70,29 @@ Ctrl+Z（一時停止）は効きません。古い版を Ctrl+Z や `kill -STOP
 `low` 以外でも、OpenCode の設定でそのモデルに付けた variant の名前なら使えます。
 結果の `試行=1(low)` は、短い考えのまま合格したことを示します。独立レビューでは、このカードのテストを特に確認します。
 
+### 思考の上限を自動で変える（試験中）
+
+`QWEN4_FAST=auto` を付けると、各段階の1回目だけ、LLMを呼ぶたびに思考の上限を変えます。不合格なら今の深さでやり直します。
+OpenCode 2 のプラグイン `.opencode/plugins/thinking-depth` が、モデル名に `#auto` が付いた会話だけで働きます。
+先に `opencode.json` のモデルに `auto` を加えます。`provider` で始まる旧形式では `"variants": {"auto": {}}`、
+`providers` で始まる新形式では `"variants": [{"id": "auto"}]` です。モデル名の指定も必要です。
+`variants` を書くと、OpenCode が自動で作る `low`、`medium`、`high` は使えなくなります。使い続けるものは一緒に書きます。
+旧形式の例: `"variants": {"auto": {}, "low": {"reasoningEffort": "low"}}`
+
+```bash
+QWEN4_FAST=auto QWEN4_RED_MODEL=提供元/名前 QWEN4_GREEN_MODEL=提供元/名前 bash scripts/sdd/qwen4-auto.sh 5
+```
+
+| 場面 | 上限（トークン） |
+|---|---|
+| カードの最初（画面で使うときは発言の直後）、コマンドや道具の失敗の直後 | 12,272 |
+| それ以外 | 4,096 |
+| 上限まで考えてもファイルを変えない返答が2回続いたとき | 2,048 |
+
+5枚を1回ずつ比べた結果では、時間も合格数も `low` とほぼ同じでした。数値は仮の値です。
+普段の OpenCode でも使うときは、プラグインを `~/.config/opencode/plugins/thinking-depth/` に置き、画面の `/variants` で `auto` を選びます。
+呼び出しごとの記録は `~/qwen4-logs/thinking-depth.jsonl` に残ります。
+
 特定のカードを飛ばすときは番号を並べます。そのカードに依存するカードも進みません。
 
 ```bash
