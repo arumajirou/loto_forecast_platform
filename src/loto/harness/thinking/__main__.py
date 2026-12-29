@@ -19,7 +19,7 @@ from .client import THINK_CLOSE, RawClient, ServerError
 from .modes import DEFAULT_CONFIG, Mode, load_modes
 from .report import markdown, summarize
 from .sandbox import RunResult, available, run_python
-from .solve import Attempt, Settings, solve
+from .solve import Attempt, Settings, final_answer, is_right, solve
 
 Say = Callable[[str], None]
 MAX_ERRORS_IN_A_ROW = 5
@@ -122,11 +122,19 @@ def run_all(
     return True
 
 
+def regrade(record: dict[str, Any], mode: Mode) -> dict[str, Any]:
+    """Grade the stored reply again, so that a fix of the grading reaches finished attempts."""
+    if record["error"] or record["category"] == sets.CODE:
+        return record
+    answer = record["answer"] if mode.executor else final_answer(record["reply"])
+    return {**record, "answer": answer, "correct": is_right(answer, record["expected"])}
+
+
 def write_report(out: Path, config: Path) -> str:
     # An attempt that failed and was run again counts once, with its last result.
     latest = {(r["problem"], r["mode"], r["repeat"]): r for r in _read(out / "attempts.jsonl")}
-    good = [r for r in latest.values() if not r["error"]]
     mode_set = load_modes(config)
+    good = [regrade(r, mode_set.modes[r["mode"]]) for r in latest.values() if not r["error"]]
     meta = json.loads((out / "run.json").read_text(encoding="utf-8"))
     summary = summarize(good, mode_set.baseline)
     summary["left_out_errors"] = len(latest) - len(good)

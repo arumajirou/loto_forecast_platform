@@ -74,7 +74,7 @@ def prose_share(text: str) -> float:
 
 
 def final_answer(reply: str) -> str:
-    found = re.findall(r"ANSWER:\s*(.+)", reply)
+    found = re.findall(r"ANSWER[*`\s]*[:：]\s*(.+)", reply)
     return found[-1] if found else ""
 
 
@@ -89,6 +89,10 @@ def normalize(value: str) -> str:
     if re.fullmatch(r"-?\d+(\.0+)?", number):
         return str(int(number.split(".")[0]))
     return text
+
+
+def is_right(answer: str, expected: str) -> bool:
+    return normalize(answer) == normalize(expected)
 
 
 def _system(problem: Problem, mode: Mode) -> str:
@@ -175,7 +179,7 @@ def solve(
         attempt.answer = ""
         attempt.correct = _passes(code_block(attempt.reply), problem.tests, run)
     else:
-        attempt.correct = normalize(attempt.answer) == normalize(problem.answer)
+        attempt.correct = is_right(attempt.answer, problem.answer)
     return attempt
 
 

@@ -22,7 +22,7 @@ from loto.harness.thinking.client import RawClient, ServerError
 from loto.harness.thinking.modes import DEFAULT_CONFIG, load_modes
 from loto.harness.thinking.problems import CODE, Problem
 from loto.harness.thinking.report import markdown, summarize
-from loto.harness.thinking.solve import Settings, normalize, prose_share, solve
+from loto.harness.thinking.solve import Settings, final_answer, normalize, prose_share, solve
 
 CLOSE_ID = 7
 MODES = load_modes()
@@ -243,6 +243,27 @@ def test_public_file_must_be_the_pinned_one() -> None:
 
     with pytest.raises(ValueError, match="pinned"):
         sets.public("gsm8k", 1, 1, lambda url, timeout: io.BytesIO(b"{}"))
+
+
+@pytest.mark.parametrize("line", ["ANSWER：1638", "**ANSWER**: 1,638", "ANSWER: `1638`."])
+def test_answer_line_spellings(line: str) -> None:
+    assert normalize(final_answer(f"so\n{line}")) == "1638"
+
+
+def test_report_grades_stored_replies_again() -> None:
+    row = {"error": "", "category": "calc", "reply": "ANSWER：5", "answer": "", "expected": "5"}
+    assert cli.regrade({**row, "correct": False}, MODES.modes["n00"])["correct"]
+    assert not cli.regrade({**row, "correct": False}, MODES.modes["r06"])["correct"]
+
+
+def test_sandbox_shows_every_directory_python_links_through(tmp_path: Path) -> None:
+    real, alias, venv = tmp_path / "3.13.13", tmp_path / "3.13", tmp_path / "venv"
+    for folder in (real / "bin", venv / "bin"):
+        folder.mkdir(parents=True)
+    (real / "bin/python").touch()
+    alias.symlink_to(real)
+    (venv / "bin/python").symlink_to(alias / "bin/python")
+    assert str(alias) in sandbox._python_roots(venv / "bin/python")
 
 
 def test_answers_and_prose() -> None:

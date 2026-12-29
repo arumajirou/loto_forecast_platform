@@ -29,6 +29,16 @@ def _limits(cpu_seconds: int) -> None:
     resource.setrlimit(resource.RLIMIT_FSIZE, (1_000_000, 1_000_000))
 
 
+def _python_roots(python: Path) -> list[str]:
+    """Directories the interpreter needs, also those its chain of links goes through: uv points
+    a venv at cpython-3.13-..., which is itself a link to cpython-3.13.13-..."""
+    roots = [sys.base_prefix, sys.prefix]
+    while python.is_symlink():
+        python = python.parent / python.readlink()
+        roots.append(str(python.parent.parent))
+    return [root for root in dict.fromkeys(roots) if root != "/usr"]
+
+
 def _argv(script_dir: Path) -> list[str]:
     bwrap = shutil.which("bwrap")
     if bwrap is None:
@@ -37,9 +47,8 @@ def _argv(script_dir: Path) -> list[str]:
     for path in ("/usr", "/lib", "/lib64", "/bin", "/etc/ld.so.cache"):
         argv += ["--ro-bind-try", path, path]
     argv += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
-    for prefix in dict.fromkeys((sys.base_prefix, sys.prefix)):
-        if prefix != "/usr":
-            argv += ["--ro-bind", prefix, prefix]
+    for root in _python_roots(Path(sys.executable)):
+        argv += ["--ro-bind", root, root]
     argv += ["--ro-bind", str(script_dir), "/work", "--chdir", "/tmp"]
     return [*argv, sys.executable, "-I", "/work/main.py"]
 
