@@ -844,15 +844,16 @@ tasks:
     regression: [tests/probabilistic/test_ppl02_subset_evaluation.py]
     goal: "`frequency`, `statistical_shrinkage` and the prediction for the next draw use the exact position probabilities and `within_tau`."
     cases:
-      - "With equal log weights, `frequency` predicts (2, 8, 16, 24, 30) for mini (today the five most frequent numbers)."
+      - "Trained on rows in which every number was chosen equally often, `frequency` predicts (2, 8, 16, 24, 30) for mini (today the five most frequent numbers)."
       - "`decoder_objective` is `within_tau` for `frequency` and `statistical_shrinkage` (today `top_k_inclusion`)."
-      - "The next-draw prediction from training rows in which every number is chosen equally often is `theoretical_bounds(geometry, tau=1).tau_prediction`, and its record has `decoder_objective` `within_tau`."
+      - "The next-draw prediction from training rows in which every number is chosen equally often has an expected Hit@±1 rate equal to `theoretical_bounds(geometry, tau=1).within_tau_ceiling`, and its record has `decoder_objective` `within_tau`."
     notes: >-
       The issue names these baselines. Without this the comparison favours the main model. The old test
       expects `top_k_inclusion` for `frequency`: change only that expected value to `within_tau`. For the next
       draw average the position probabilities over the seeds (`averaged_position_marginals` of `logit_draws`),
-      not the weights. The symmetric rows of the old test are a good example for case 3. Do not rewrite old
-      artifacts.
+      not the weights. Do not rewrite old artifacts. Case 1 needs all 31 cyclic mini rows before the cutoff.
+      Case 3 needs only the 16 balanced toy rows, because the next draw trains on every row. Several
+      predictions can be equally good, so case 3 compares the expected rate, never one prediction.
   - id: T-5124
     issue: 492
     state: needs_red
@@ -948,6 +949,7 @@ tasks:
     notes: >-
       Score the frozen reference tickets on the sealed draws in the same single opening as the best model.
       Case 3 is needed because setting `search_coverage` to None is not noticed by any T-5044 test.
+      For case 1 use draws whose coverage differs between the `score` and the sealed rows.
 
   # ---------------------------------------------------------------- 480
   - id: T-5001
