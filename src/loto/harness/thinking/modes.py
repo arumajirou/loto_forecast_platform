@@ -21,6 +21,9 @@ class Mode:
     grammar: str = ""
     executor: str = ""
     think: bool = True
+    think_cap: int = 0  # closes the thinking after this many tokens; 0 keeps the run's limit
+    probe_every: int = 0  # asks for a trial answer each time this many tokens were thought
+    probe_agree: int = 2  # equal trial answers in a row that end the thinking
 
     def grammar_for(self, close_id: int) -> str:
         """The GBNF text; the thinking can only end with the model's real </think> token."""
@@ -64,6 +67,10 @@ def load_modes(path: Path = DEFAULT_CONFIG) -> ModeSet:
             raise ValueError(f"{mode.id}: the grammar must end the thinking with {CLOSE_TOKEN}")
         if not mode.think and (mode.seed or mode.grammar):
             raise ValueError(f"{mode.id}: a mode without thinking has no seed or grammar")
+        if mode.probe_every and (mode.grammar or mode.executor or not mode.think):
+            raise ValueError(f"{mode.id}: trial answers need plain thinking")
+        if min(mode.think_cap, mode.probe_every) < 0 or mode.probe_agree < 2:
+            raise ValueError(f"{mode.id}: bad think_cap, probe_every or probe_agree")
         modes[mode.id] = mode
     groups = {name: list(ids) for name, ids in data["groups"].items()}
     baseline = data["baseline"]

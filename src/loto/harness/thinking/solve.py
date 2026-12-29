@@ -23,6 +23,8 @@ SELF_TEST_RULE = (
     " Below the function, add a few assert statements for normal and boundary cases; the program "
     "is executed and you see the error if one fails."
 )
+TRIAL = f"{THINK_CLOSE}\n\nANSWER: "
+TRIAL_TOKENS = 32
 Runner = Callable[[str], RunResult]
 
 
@@ -47,6 +49,8 @@ class Attempt:
     calls: int = 0
     rounds: int = 1
     capped: bool = False
+    probes: int = 0
+    settled: bool = False
     prose: float = 0.0
     thinking: str = ""
     reply: str = ""
@@ -103,6 +107,33 @@ def _system(problem: Problem, mode: Mode) -> str:
     return f"{mode.system}\n\n{rule}".strip()
 
 
+def _think_until_settled(
+    call: Callable[[str, int], tuple[str, str]],
+    prompt: str,
+    mode: Mode,
+    limit: int,
+    attempt: Attempt,
+) -> tuple[str, str]:
+    """Think in pieces and ask for a trial answer after each. Equal trial answers in a row end the
+    thinking. The trial is not part of the thinking that goes on; its cost is counted."""
+    text, last, same, spent = "", "", 0, 0
+    while True:
+        room = min(mode.probe_every, limit - spent)
+        part, finish = call(prompt + text, room)
+        text += part
+        spent += room
+        if THINK_CLOSE in text or finish != "length" or spent >= limit:
+            return text, finish
+        reply = call(prompt + text + TRIAL, TRIAL_TOKENS)[0].strip()
+        trial = normalize(reply.splitlines()[0]) if reply else ""
+        attempt.probes += 1
+        same = same + 1 if trial and trial == last else 1
+        last = trial
+        if trial and same >= mode.probe_agree:
+            attempt.settled = True
+            return text, "settled"
+
+
 def _generate(
     client: RawClient,
     messages: list[dict[str, str]],
@@ -110,6 +141,7 @@ def _generate(
     settings: Settings,
     seed: int,
     attempt: Attempt,
+    probe: bool = False,
 ) -> str:
     """Think as the mode asks, then reply. Adds the cost to `attempt` and returns the reply."""
 
@@ -128,15 +160,19 @@ def _generate(
         raise ValueError("the rendered prompt does not end where the thinking starts")
     prompt += mode.seed
     grammar = mode.grammar_for(settings.close_id) if mode.grammar else None
-    text, finish = call(prompt, settings.think_tokens, grammar)
+    limit = min(settings.think_tokens, mode.think_cap or settings.think_tokens)
+    if probe and mode.probe_every:
+        text, finish = _think_until_settled(call, prompt, mode, limit, attempt)
+    else:
+        text, finish = call(prompt, limit, grammar)
     thinking, closed, reply = text.partition(THINK_CLOSE)
     attempt.think_tokens += len(client.tokenize(thinking))
     attempt.thinking += thinking
     if closed and not grammar and finish != "length":
         return reply
-    if not closed and finish != "length" and not grammar:
+    if not closed and finish not in ("length", "settled") and not grammar:
         raise ValueError(f"the reply ended without {THINK_CLOSE}")
-    # The thinking hit its limit, or the grammar ended it: close it and let the model answer.
+    # The thinking hit its limit, settled, or the grammar ended it: close it and get the answer.
     attempt.capped |= finish == "length" and not closed
     prompt += thinking + THINK_CLOSE + (reply or "\n\n")
     return reply + call(prompt, settings.answer_tokens)[0]
@@ -157,7 +193,9 @@ def solve(
         {"role": "system", "content": _system(problem, mode)},
         {"role": "user", "content": problem.prompt},
     ]
-    attempt.reply = _generate(client, messages, mode, settings, seed, attempt)
+    # A program has no short trial answer to compare, so code problems think as usual.
+    probe = problem.category != CODE
+    attempt.reply = _generate(client, messages, mode, settings, seed, attempt, probe)
     if mode.executor:
         result = _execute(attempt, run)
         if not result.ok:

@@ -1,0 +1,22 @@
+# How the next input is made while the model thinks (loto.harness.thinking.latent). The answer after
+# </think> is always written with ordinary tokens.
+baseline = "l00"
+
+[groups]
+latent = ["l00", "l01", "l02", "l03"]
+
+[[mode]]
+id = "l00"
+title = "普通のトークン"
+
+[[mode]]
+id = "l01"
+title = "Soft Thinking(上位10候補を混ぜる)"
+
+[[mode]]
+id = "l02"
+title = "Soft Thinking + Gumbelの乱数"
+
+[[mode]]
+id = "l03"
+title = "CoTS(迷った分だけ混ぜる)"

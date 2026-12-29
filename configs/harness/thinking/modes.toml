@@ -7,6 +7,7 @@ baseline = "r00"
 core = ["r00", "n00", "r03", "r04", "r05", "r06", "r11"]
 prompt = ["r00", "n00", "r01", "r02", "r03", "r04", "r05", "r06", "r07", "r08", "r09", "r10", "r11", "r12"]
 grammar = ["r00", "g04", "g05"]
+early = ["r00", "p01", "b05", "b10", "e02", "e03"]
 
 [[mode]]
 id = "r00"
@@ -101,3 +102,31 @@ id = "g05"
 title = "疑似コード(文法で強制)"
 system = "While thinking, write only short pseudocode with the values it computes. No sentences."
 grammar_file = "pseudo.gbnf"
+
+# Early stop: the way of thinking stays as it is, only its end changes.
+[[mode]]
+id = "p01"
+title = "答えが出たら確かめ直さない(指示だけ)"
+system = "While thinking, stop as soon as you have an answer. Do not check it a second time."
+
+[[mode]]
+id = "b05"
+title = "思考を512トークンで打ち切る"
+think_cap = 512
+
+[[mode]]
+id = "b10"
+title = "思考を1024トークンで打ち切る"
+think_cap = 1024
+
+[[mode]]
+id = "e02"
+title = "仮の答えが2回続けて同じなら終える"
+probe_every = 256
+probe_agree = 2
+
+[[mode]]
+id = "e03"
+title = "仮の答えが3回続けて同じなら終える"
+probe_every = 256
+probe_agree = 3
