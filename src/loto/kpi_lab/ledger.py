@@ -31,7 +31,7 @@ from loto.data.lineage import utc_now_iso
 __all__ = ["LedgerEntry", "LedgerIntegrity", "ExperimentLedger", "GENESIS_HASH"]
 
 GENESIS_HASH = "0" * 64
-_SCHEMA_VERSION = "1.0.0"
+_SCHEMA_VERSION = "2.0.0"
 
 
 def _canonical(payload: dict[str, Any]) -> str:
@@ -62,6 +62,10 @@ class LedgerEntry:
             "schema_version": self.schema_version,
         }
         return hashlib.sha256(_canonical(body).encode("utf-8")).hexdigest()
+
+    @property
+    def is_legacy(self) -> bool:
+        return self.schema_version != _SCHEMA_VERSION
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

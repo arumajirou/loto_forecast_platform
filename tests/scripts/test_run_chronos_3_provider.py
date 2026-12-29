@@ -221,7 +221,13 @@ def test_main_writes_error_response_and_exits_zero(
 # ---------------------------------------------------------------- REQ-010
 
 
-def test_runner_uses_fixed_parameters(runner: ModuleType, snapshot: Path) -> None:
+def test_runner_uses_fixed_parameters(
+    runner: ModuleType, snapshot: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        runner, "EXPECTED_WEIGHT_SHA256", runner._sha256(snapshot / "model.safetensors")
+    )
+    monkeypatch.setattr(runner, "EXPECTED_CONFIG_SHA256", runner._sha256(snapshot / "config.json"))
     factory = FakeFactory()
     request = _request(runner, snapshot, history=_history(2100))
 
@@ -240,7 +246,13 @@ def test_runner_uses_fixed_parameters(runner: ModuleType, snapshot: Path) -> Non
         np.testing.assert_allclose(series, expected)
 
 
-def test_runner_predictions_are_medians(runner: ModuleType, snapshot: Path) -> None:
+def test_runner_predictions_are_medians(
+    runner: ModuleType, snapshot: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        runner, "EXPECTED_WEIGHT_SHA256", runner._sha256(snapshot / "model.safetensors")
+    )
+    monkeypatch.setattr(runner, "EXPECTED_CONFIG_SHA256", runner._sha256(snapshot / "config.json"))
     response = runner.run_provider(_request(runner, snapshot), FakeFactory())
 
     assert response["status"] == "OK", response
@@ -255,7 +267,13 @@ def test_runner_predictions_are_medians(runner: ModuleType, snapshot: Path) -> N
 # ---------------------------------------------------------------- REQ-011
 
 
-def test_runner_response_fields(runner: ModuleType, snapshot: Path) -> None:
+def test_runner_response_fields(
+    runner: ModuleType, snapshot: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        runner, "EXPECTED_WEIGHT_SHA256", runner._sha256(snapshot / "model.safetensors")
+    )
+    monkeypatch.setattr(runner, "EXPECTED_CONFIG_SHA256", runner._sha256(snapshot / "config.json"))
     response = runner.run_provider(_request(runner, snapshot), FakeFactory())
 
     assert response["status"] == "OK", response
@@ -275,6 +293,10 @@ def test_runner_response_fields(runner: ModuleType, snapshot: Path) -> None:
 def test_main_writes_ok_response(
     runner: ModuleType, snapshot: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(
+        runner, "EXPECTED_WEIGHT_SHA256", runner._sha256(snapshot / "model.safetensors")
+    )
+    monkeypatch.setattr(runner, "EXPECTED_CONFIG_SHA256", runner._sha256(snapshot / "config.json"))
     factory = FakeFactory()
     monkeypatch.setattr(runner, "default_pipeline_factory", factory)
     request_path = tmp_path / "request.json"

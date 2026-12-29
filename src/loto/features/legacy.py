@@ -188,6 +188,9 @@ def make_occurrence_features(
         next_nums = set(_int_values(base.iloc[idx + 1], num_cols)) if idx + 1 < len(base) else set()
         for n in spec.candidate_numbers:
             hist = history_hits[n]
+            hit_now = int(n in nums)
+            incl_hist = hist + [hit_now]
+            incl_last_seen: int | None = idx if hit_now else last_seen[n]
             rec: dict[str, object] = {
                 "game": spec.key,
                 "draw_no": row.get("draw_no"),
@@ -196,6 +199,9 @@ def make_occurrence_features(
                 "hit_current": int(n in nums),
                 "target_hit_next": int(n in next_nums) if idx + 1 < len(base) else pd.NA,
                 "gap_since_seen": idx - last_seen[n] if last_seen[n] is not None else pd.NA,
+                "gap_since_seen_incl_current": (
+                    idx - incl_last_seen if incl_last_seen is not None else pd.NA
+                ),
                 "candidate_mod3": n % 3,
                 "candidate_mod10": n % 10,
                 "candidate_is_even": int(n % 2 == 0),
@@ -203,6 +209,8 @@ def make_occurrence_features(
             for w in windows:
                 rec[f"freq_last_{w}"] = sum(hist[-w:])
                 rec[f"seen_last_{w}"] = int(any(hist[-w:]))
+                rec[f"freq_last_{w}_incl_current"] = sum(incl_hist[-w:])
+                rec[f"seen_last_{w}_incl_current"] = int(any(incl_hist[-w:]))
             records.append(rec)
         for n in spec.candidate_numbers:
             hit = int(n in nums)

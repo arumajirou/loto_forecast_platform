@@ -6,6 +6,12 @@ def test_formal_promotion_requires_shadow_50_and_all_gates():
         PromotionInputs(
             candidate_model_id="candidate",
             champion_model_id="champion",
+            hit_at_1_candidate=0.40,
+            hit_at_1_champion=0.30,
+            hit_ci_low=0.02,
+            multiplicity_significant=True,
+            negative_control_clean=True,
+            registered_margin=0.05,
             hits_candidate=1.55,
             hits_champion=1.35,
             brier_candidate=0.150,

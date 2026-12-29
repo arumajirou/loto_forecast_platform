@@ -45,6 +45,15 @@ class HttpRuntimeConfig(BaseModel):
     transition_timeout_seconds: float = Field(default=90.0, gt=0)
 
 
+class LmStudioConfig(BaseModel):
+    endpoint: str
+    allowed_models: list[str]
+    token_env: str | None = None
+    timeout_seconds: float = Field(default=10.0, gt=0)
+    poll_interval_seconds: float = Field(default=1.0, gt=0)
+    transition_timeout_seconds: float = Field(default=90.0, gt=0)
+
+
 class ExternalGateConfig(BaseModel):
     """Optional request gate that must be drained before forecast GPU use."""
 

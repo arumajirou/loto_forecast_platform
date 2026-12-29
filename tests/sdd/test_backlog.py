@@ -131,7 +131,8 @@ def test_invalid_model_is_rejected(
 
 def test_changed_red_test_is_rejected(tmp_path: Path) -> None:
     make_repo(tmp_path)
-    (tmp_path / tool.SPEC / "red/test_answer.py").write_text("", encoding="utf-8")
+    backlog = tool.Backlog(tmp_path)
+    backlog.red_path(backlog.task("T-5001")).write_text("", encoding="utf-8")
     assert "RED hash mismatch" in "\n".join(tool.Backlog(tmp_path).problems())
 
 
@@ -183,7 +184,12 @@ def test_start_copies_the_test_and_needs_a_clean_tree(tmp_path: Path) -> None:
     assert call(tmp_path, "start", "T-5002") == 2
     assert call(tmp_path, "start", "T-5001") == 0
     assert (tmp_path / "tests/test_answer.py").read_text(encoding="utf-8") == TEST_TEXT
-    assert call(tmp_path, "start", "T-5001") == 2
+    assert call(tmp_path, "start", "T-5001") == 0  # nothing was written yet
+    (tmp_path / "src/answer.py").write_text("VALUE = 1\n", encoding="utf-8")
+    prompt = tmp_path.parent / "prompt.md"
+    prompt.write_text("first prompt", encoding="utf-8")
+    assert call(tmp_path, "start", "T-5001", "--output", str(prompt)) == 2
+    assert prompt.read_text(encoding="utf-8") == "first prompt"
 
 
 def test_check_accepts_a_correct_card(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

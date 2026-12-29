@@ -1,0 +1,39 @@
+# カードと既存テストの矛盾の候補。一括実行はこのカードのテストを作る前に、Qwen4 にカードを点検させる。
+# 書いてあるのは事前の読み取りで、正解ではない。目的と確認項目はここからも変えられない。
+T-5014: >-
+  Two old tests load a fake snapshot whose bytes cannot match the real hashes: tests/scripts/test_chronos3_six_games.py
+  and tests/scripts/test_run_chronos_3_provider.py. With this card they fail with MODEL_WEIGHTS_MISSING. Their fixture
+  would have to set EXPECTED_WEIGHT_SHA256 and EXPECTED_CONFIG_SHA256 of the runner to the hashes of the fake files
+  (monkeypatch). Both constants exist already. T-0606 in specs/006-chronos3-provider/tasks.yaml
+  has the real hashes; the note should contain them in full.
+T-5253: >-
+  tests/autogluon_campaign/test_holdout_prospective.py scores 2 prospective draws and expects `drift_state` in
+  {"WARNING", "CRITICAL"}, but case 3 needs an undecided status for too few draws. The issue says that new runs accept
+  only v2 policies. src/loto/evaluation/pace_gate.py has a paired sequential test (`PaceGate`) that also needs a minimum
+  number of draws. The card gives no name for the new policy, function or status.
+T-5022: >-
+  `FakeRuntime` in tests/gpu_exclusive/test_supervisor.py has no way to say that it is idle, so the new code sees
+  "unknown" and must stop with BLOCKED_LLM_BUSY, while these tests expect a stop and a restore. Look at
+  tests/gpu_exclusive/test_shared_supervisor_lease.py too. The card does not name the method that reports the state.
+T-5023: >-
+  test_restore_failure_persists_failed_state_and_keeps_gate_closed in tests/gpu_exclusive/test_supervisor.py expects
+  result["status"] == "FAILED" and state FAILED after a failed restore. Case 2 does not say in which field
+  LLM_RESTORE_FAILED stands. A separate field or the failure text would keep the old test valid.
+T-5041: >-
+  tests/test_kpi_lab_state_machine.py and tests/test_kpi_lab_minimal.py expect an error with "at least 60 draws". Case 2
+  adds a second limit of 20 draws for each part. Both can hold if the old check stays first with its message.
+T-5042: >-
+  tests/test_kpi_lab_state_machine.py checks the order of the first visited states and that the report has a
+  reference arm. Say that state names, their order and the report fields stay as they are, if that is compatible.
+T-5102: >-
+  tests/test_promotion.py builds `PromotionInputs` from the old fields and expects a promotion. Item 3 of the issue
+  replaces the conditions. Decide whether new fields without a default force that test to change.
+T-5171: >-
+  The card edits only src/loto/data/canonical.py. The quality report that handles all six games is `_quality_report` in
+  src/loto/data/integrated.py, so canonical.py alone may not reach six games.
+T-5172: >-
+  src/loto/data/parser.py fills missing draw numbers with 1..n. Look for old tests that read data without a draw number
+  (for example tests/test_data_acquisition.py); they would fail with the new default error.
+T-5191: >-
+  tests/test_sealing.py and several callers use `seal_payload(payload, secret=...)` without any time fields. Say whether
+  the old call stays valid and what `verify_seal` returns for it.

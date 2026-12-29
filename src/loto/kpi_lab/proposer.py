@@ -28,6 +28,7 @@ Consequences enforced here:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import urllib.error
 import urllib.request
@@ -41,6 +42,7 @@ __all__ = [
     "Proposal",
     "ProposalRejection",
     "ProposerResult",
+    "canonical_parameters",
     "validate_proposal",
     "GridProposer",
     "LlmProposer",
@@ -212,6 +214,43 @@ def validate_proposal(
     )
 
 
+#: Point methods that compute the same thing; they must share one identity.
+_SYNONYMOUS_POINT_METHODS: dict[str, str] = {"seasonal_naive": "last"}
+
+#: The parameters each point method consumes. Parameters outside this set are
+#: noise for identity and are dropped before hashing: ``window`` is the
+#: look-back the point methods consume, ``ewm`` is parameterised by
+#: ``halflife`` instead of ``window``, and ``rolling_mean`` by ``window``.
+_POINT_METHOD_PARAMS: dict[str, frozenset[str]] = {
+    "last": frozenset({"window"}),
+    "mean": frozenset({"window"}),
+    "median": frozenset({"window"}),
+    "ewm": frozenset({"halflife"}),
+    "rolling_mean": frozenset({"window"}),
+    "drift": frozenset({"window"}),
+}
+
+
+def canonical_parameters(parameters: Mapping[str, Any]) -> str:
+    """Deterministic identity of an experiment's parameters.
+
+    Synonymous point methods are mapped together and parameters the chosen
+    point method does not consume are dropped, so configurations that compute
+    the same thing share one identity while genuinely different ones do not.
+    Returns a sha256 hex digest over the sorted-key canonical dict.
+    """
+    params: dict[str, Any] = dict(parameters)
+    method = params.get("point_method")
+    if isinstance(method, str):
+        params["point_method"] = _SYNONYMOUS_POINT_METHODS.get(method, method)
+    used = _POINT_METHOD_PARAMS.get(str(params.get("point_method")), frozenset())
+    for key in ("window", "halflife"):
+        if key in params and key not in used:
+            del params[key]
+    canonical = json.dumps(params, sort_keys=True, default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 class GridProposer:
     """Deterministic grid over the allowed space. The fallback and the control.
 
@@ -222,7 +261,7 @@ class GridProposer:
 
     def __init__(self, space: Mapping[str, Sequence[Any]] | None = None) -> None:
         self.space: dict[str, list[Any]] = {
-            "point_method": ["last", "mean", "median", "ewm", "seasonal_naive"],
+            "point_method": ["last", "mean", "median", "ewm", "rolling_mean"],
             "window": [5, 10, 25, 50, 100],
             "pool_size": [2000, 8000, 20000],
             "per_position_top": [3, 5, 9],
@@ -313,8 +352,8 @@ class LlmProposer:
             "game": str(context.get("game", "")),
             "n_experiments_done": int(context.get("n_experiments_done", 0)),
             "budget_remaining": int(context.get("budget_remaining", 0)),
-            "best_coverage": float(context.get("best_coverage", 0.0)),
-            "reference_coverage": float(context.get("reference_coverage", 0.0)),
+            "search_best_coverage": float(context.get("search_best_coverage", 0.0)),
+            "search_reference_coverage": float(context.get("search_reference_coverage", 0.0)),
             "n_tickets": int(context.get("n_tickets", 0)),
             "tolerance": int(context.get("tolerance", 1)),
         }

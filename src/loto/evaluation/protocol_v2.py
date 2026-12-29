@@ -158,6 +158,7 @@ class EvaluationProtocolV2(StrictModel):
     package_versions: dict[str, str] = Field(min_length=1)
     code_hash: str
     git_commit: str
+    hit_rounding: Literal["raw_v0", "half_up_v1"] = "half_up_v1"
 
     @field_validator("sentinel_inventory")
     @classmethod
@@ -300,6 +301,11 @@ def assert_protocols_comparable(
 ) -> None:
     """Reject comparison for any field difference or schema mismatch."""
 
+    if isinstance(left, EvaluationProtocolV2) and isinstance(right, EvaluationProtocolV2):
+        if left.hit_rounding != right.hit_rounding:
+            raise ValueError(
+                f"hit_rounding mismatch: {left.hit_rounding!r} != {right.hit_rounding!r}"
+            )
     diff = compare_protocols(left, right)
     assert_protocol_diff_comparable(diff)
 
@@ -333,6 +339,8 @@ def read_protocol_artifact(path: str | Path) -> EvaluationProtocolV2 | LegacyPro
         raise ValueError("protocol artifact must contain a JSON object")
     candidate = payload.get("protocol", payload)
     if isinstance(candidate, dict) and candidate.get("schema_version") == "2.0.0":
+        if "hit_rounding" not in candidate:
+            candidate = {**candidate, "hit_rounding": "raw_v0"}
         return EvaluationProtocolV2.model_validate_json(canonical_json_bytes(candidate))
     return _legacy_from_payload(payload)
 

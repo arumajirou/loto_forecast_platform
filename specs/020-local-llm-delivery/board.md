@@ -4,30 +4,30 @@
 
 | 順番 | Issue | 優先度 | 内容 | 依存 | 着手可 | テスト待ち | 判断待ち | 完了 |
 |---:|---|---|---|---|---:|---:|---:|---:|
-| 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 0 | 1 | 0 | 4 |
-| 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 0 | 3 | 0 | 1 |
-| 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 0 | 3 | 0 | 0 |
-| 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 4 | 1 | 0 |
-| 2 | #482 | P0 | 予測前のローカルLLMの退避と復帰 | なし | 0 | 4 | 0 | 0 |
-| 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 0 | 4 | 0 | 0 |
-| 2 | #495 | P0 | 番号の組のモデルを ±1 最適な選び方に変更 | #480 | 0 | 3 | 0 | 0 |
+| 1 | #480 | P0 | Hit@±1 を整数の予測値で統一 | なし | 0 | 0 | 0 | 9 |
+| 1 | #489 | P0 | 情報漏れ検査を実際のモデルに適用 | なし | 0 | 0 | 0 | 4 |
+| 2 | #505 | P1 | 0.90 の固定の合格線を理論上限との差に置換 | #480 | 0 | 0 | 0 | 3 |
+| 2 | #481 | P0 | Chronos-3 の予測条件を修正 | なし | 0 | 0 | 1 | 4 |
+| 2 | #482 | P0 | 予測前のローカルLLMの退避と復帰 | なし | 0 | 0 | 0 | 4 |
+| 2 | #484 | P0 | kpi_lab の選択と採点を分離 | なし | 0 | 0 | 0 | 4 |
+| 2 | #495 | P0 | 番号の組のモデルを ±1 最適な選び方に変更 | #480 | 0 | 0 | 0 | 3 |
 | 2 | #496 | P0 | 複数ゲームの PostgreSQL 保存を修正 | なし | 0 | 2 | 1 | 0 |
-| 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 0 | 4 | 0 | 0 |
-| 3 | #483 | P0 | 分位点を確率分布と番号の選択へ接続 | #480, #481 | 0 | 3 | 1 | 0 |
-| 3 | #497 | P1 | 抽せん回の欠けと日付の検査 | なし | 0 | 4 | 0 | 0 |
-| 3 | #503 | P1 | 再取得と訂正の記録 | なし | 0 | 3 | 1 | 0 |
-| 3 | #504 | P1 | 重みの照合と専用環境の検査 | なし | 0 | 2 | 1 | 0 |
-| 3 | #500 | P1 | 規則を仕込んだ合成データで検出力を測定 | #480 | 0 | 2 | 0 | 0 |
-| 4 | #491 | P1 | 配当倍率の基準を修正 | なし | 0 | 2 | 0 | 0 |
-| 4 | #492 | P1 | 抽せんの偏りの検定 | なし | 0 | 2 | 1 | 0 |
+| 3 | #490 | P0 | 順位と採用判定を Hit@±1 に統一 | #480, #489 | 0 | 0 | 0 | 5 |
+| 3 | #483 | P0 | 分位点を確率分布と番号の選択へ接続 | #480, #481 | 0 | 0 | 1 | 3 |
+| 3 | #497 | P1 | 抽せん回の欠けと日付の検査 | なし | 0 | 1 | 0 | 3 |
+| 3 | #503 | P1 | 再取得と訂正の記録 | なし | 0 | 0 | 1 | 3 |
+| 3 | #504 | P1 | 重みの照合と専用環境の検査 | なし | 0 | 0 | 1 | 2 |
+| 3 | #500 | P1 | 規則を仕込んだ合成データで検出力を測定 | #480 | 0 | 0 | 0 | 2 |
+| 4 | #491 | P1 | 配当倍率の基準を修正 | なし | 0 | 0 | 0 | 2 |
+| 4 | #492 | P1 | 抽せんの偏りの検定 | なし | 0 | 0 | 1 | 2 |
 | 4 | #493 | P1 | Optuna と Darts の版を固定して更新 | なし | 0 | 1 | 2 | 0 |
-| 4 | #498 | P1 | kpi_lab の比較相手を強化 | #484 | 0 | 2 | 0 | 0 |
+| 4 | #498 | P1 | kpi_lab の比較相手を強化 | #484 | 0 | 0 | 0 | 2 |
 | 4 | #499 | P1 | 予測の固定時刻を証明 | #497 | 0 | 1 | 1 | 0 |
 | 5 | #486 | P1 | TimesFM-3.0 を追加 | #481, #483 | 0 | 2 | 1 | 0 |
 | 5 | #487 | P1 | Timestral-209M を追加 | #481, #483 | 0 | 2 | 1 | 0 |
 | 5 | #502 | P1 | Chronos-3-Synth を比較用に追加 | #481, #483 | 0 | 2 | 0 | 0 |
-| 5 | #501 | P1 | 公正な分布から学習する小型モデル | #480, #489, #490, #495, #500 | 0 | 2 | 0 | 0 |
-| 5 | #494 | P2 | 確率分布の段階でアンサンブル | #483, #490 | 0 | 2 | 0 | 0 |
+| 5 | #501 | P1 | 公正な分布から学習する小型モデル | #480, #489, #490, #495, #500 | 0 | 0 | 0 | 2 |
+| 5 | #494 | P2 | 確率分布の段階でアンサンブル | #483, #490 | 0 | 0 | 0 | 2 |
 | 5 | #485 | P1 | LLM 自動探索 | #480, #484, #489, #490 | 0 | 0 | 1 | 0 |
 
 ## #480 Hit@±1 を整数の予測値で統一
@@ -35,49 +35,53 @@
 - [x] [T-5001](cards/T-5001.md) `done` Shared integer rule for Hit@±1
 - [x] [T-5002](cards/T-5002.md) `done` Use the integer rule in the evaluation scorers (after T-5001)
 - [x] [T-5003](cards/T-5003.md) `done` Use the integer rule in the campaign and runtime scorers (after T-5001)
-- [ ] [T-5004](cards/T-5004.md) `needs_red` Refuse to rank results that used different rounding rules (after T-5002, T-5003)
+- [x] [T-5006](cards/T-5006.md) `done` Use the integer rule in the paired OOF summary (after T-5003)
+- [x] [T-5007](cards/T-5007.md) `done` Use the integer rule in the prospective prediction rows (after T-5003)
+- [x] [T-5008](cards/T-5008.md) `done` Round half up in the auto campaign selection (after T-5003, T-5007)
+- [x] [T-5004](cards/T-5004.md) `done` Refuse to rank results that used different rounding rules (after T-5002, T-5006, T-5007, T-5008)
 - [x] [T-5005](cards/T-5005.md) `done` Generate the theoretical bounds document from code
+- [x] [T-5009](cards/T-5009.md) `done` Finish half-up rounding in the auto campaign candidate selection (after T-5008)
 
 ## #489 情報漏れ検査を実際のモデルに適用
 
 - [x] [T-5091](cards/T-5091.md) `done` Do not treat missing values as zero in the causality audit
-- [ ] [T-5092](cards/T-5092.md) `needs_red` Score the permutation and time-shift controls on held-out rows (after T-5091)
-- [ ] [T-5093](cards/T-5093.md) `needs_red` History-replacement checks for one forecaster (after T-5092)
-- [ ] [T-5094](cards/T-5094.md) `needs_red` Audit every ranked model in run_research (after T-5093)
+- [x] [T-5092](cards/T-5092.md) `done` Score the permutation and time-shift controls on held-out rows (after T-5091)
+- [x] [T-5093](cards/T-5093.md) `done` History-replacement checks for one forecaster (after T-5092)
+- [x] [T-5094](cards/T-5094.md) `done` Audit every ranked model in run_research (after T-5093)
 
 ## #505 0.90 の固定の合格線を理論上限との差に置換
 
-- [ ] [T-5251](cards/T-5251.md) `needs_red` Theory-aware threshold in sktime monitoring (after T-5003)
-- [ ] [T-5252](cards/T-5252.md) `needs_red` Theory-aware threshold in the sktime promotion gates (after T-5251)
-- [ ] [T-5253](cards/T-5253.md) `needs_red` Paired drift monitoring for AutoGluon (after T-5251)
+- [x] [T-5251](cards/T-5251.md) `done` Theory-aware threshold in sktime monitoring (after T-5003)
+- [x] [T-5252](cards/T-5252.md) `done` Theory-aware threshold in the sktime promotion gates (after T-5251)
+- [x] [T-5253](cards/T-5253.md) `done` Paired drift monitoring for AutoGluon (after T-5251)
 
 ## #481 Chronos-3 の予測条件を修正
 
-- [ ] [T-5011](cards/T-5011.md) `needs_red` Pass every Chronos-3 inference argument explicitly
-- [ ] [T-5012](cards/T-5012.md) `needs_red` Six-game support in the Chronos-3 runner (after T-5011)
-- [ ] [T-5013](cards/T-5013.md) `needs_red` Six-game support in the Chronos-3 provider class (after T-5012)
-- [ ] [T-5014](cards/T-5014.md) `needs_red` Verify the pinned Chronos-3 weight hashes (after T-5012)
+- [x] [T-5011](cards/T-5011.md) `done` Pass every Chronos-3 inference argument explicitly
+- [x] [T-5012](cards/T-5012.md) `done` Six-game support in the Chronos-3 runner (after T-5011)
+- [x] [T-5013](cards/T-5013.md) `done` Six-game support in the Chronos-3 provider class (after T-5012)
+- [x] [T-5014](cards/T-5014.md) `done` Verify the pinned Chronos-3 weight hashes (after T-5012)
 - [ ] [T-5015](cards/T-5015.md) `needs_runtime` Commit the Chronos-3 lock file and run the GPU check (after T-5011, T-5012, T-5013, T-5014)
 
 ## #482 予測前のローカルLLMの退避と復帰
 
-- [ ] [T-5021](cards/T-5021.md) `needs_red` LM Studio runtime adapter
-- [ ] [T-5022](cards/T-5022.md) `needs_red` Never interrupt a busy LLM (after T-5021)
-- [ ] [T-5023](cards/T-5023.md) `needs_red` Always try to restore the LLM (after T-5022)
-- [ ] [T-5024](cards/T-5024.md) `needs_red` Read-only preflight command (after T-5021)
+- [x] [T-5021](cards/T-5021.md) `done` LM Studio runtime adapter
+- [x] [T-5022](cards/T-5022.md) `done` Never interrupt a busy LLM (after T-5021)
+- [x] [T-5023](cards/T-5023.md) `done` Always try to restore the LLM (after T-5022)
+- [x] [T-5024](cards/T-5024.md) `done` Read-only preflight command (after T-5021)
 
 ## #484 kpi_lab の選択と採点を分離
 
-- [ ] [T-5041](cards/T-5041.md) `needs_red` Split calibration into select and score
-- [ ] [T-5042](cards/T-5042.md) `needs_red` Keep sealed values away from the proposer (after T-5041)
-- [ ] [T-5043](cards/T-5043.md) `needs_red` Skip duplicate experiments (after T-5041)
-- [ ] [T-5044](cards/T-5044.md) `needs_red` Rename the search coverage records (after T-5042)
+- [x] [T-5041](cards/T-5041.md) `done` Split calibration into select and score
+- [x] [T-5042](cards/T-5042.md) `done` Keep sealed values away from the proposer (after T-5041)
+- [x] [T-5043](cards/T-5043.md) `done` Skip duplicate experiments (after T-5041)
+- [x] [T-5044](cards/T-5044.md) `done` Rename the search coverage records (after T-5042)
 
 ## #495 番号の組のモデルを ±1 最適な選び方に変更
 
-- [ ] [T-5151](cards/T-5151.md) `needs_red` Exact position probabilities for conditional Bernoulli
-- [ ] [T-5152](cards/T-5152.md) `needs_red` Decode subset models for Hit@±1 (after T-5151, T-5001)
-- [ ] [T-5153](cards/T-5153.md) `needs_red` Pass the decoding objective through the lifecycle (after T-5152)
+- [x] [T-5151](cards/T-5151.md) `done` Exact position probabilities for conditional Bernoulli
+- [x] [T-5152](cards/T-5152.md) `done` Decode subset models for Hit@±1 (after T-5151, T-5001)
+- [x] [T-5153](cards/T-5153.md) `done` Pass the decoding objective through the lifecycle (after T-5152)
 
 ## #496 複数ゲームの PostgreSQL 保存を修正
 
@@ -87,52 +91,53 @@
 
 ## #490 順位と採用判定を Hit@±1 に統一
 
-- [ ] [T-5101](cards/T-5101.md) `needs_red` Rank research models by Hit@±1 loss (after T-5002, T-5004, T-5094)
-- [ ] [T-5102](cards/T-5102.md) `needs_red` One promotion rule (after T-5101)
-- [ ] [T-5103](cards/T-5103.md) `needs_red` Select on the first half and confirm on the second (after T-5102)
-- [ ] [T-5104](cards/T-5104.md) `needs_red` Finite-sample p-values and degenerate differences
+- [x] [T-5105](cards/T-5105.md) `done` Round half up before the campaign scorers and put the rule in the ranking hash (after T-5004)
+- [x] [T-5101](cards/T-5101.md) `done` Rank research models by Hit@±1 loss (after T-5002, T-5004, T-5094)
+- [x] [T-5102](cards/T-5102.md) `done` One promotion rule (after T-5101)
+- [x] [T-5103](cards/T-5103.md) `done` Select on the first half and confirm on the second (after T-5102)
+- [x] [T-5104](cards/T-5104.md) `done` Finite-sample p-values and degenerate differences
 
 ## #483 分位点を確率分布と番号の選択へ接続
 
-- [ ] [T-5031](cards/T-5031.md) `needs_red` QuantileForecast contract (after T-5012)
-- [ ] [T-5032](cards/T-5032.md) `needs_red` Edge policy for probability outside the game range
-- [ ] [T-5033](cards/T-5033.md) `needs_red` Quantile adapter for the null controls (after T-5031, T-5032, T-5001)
+- [x] [T-5031](cards/T-5031.md) `done` QuantileForecast contract (after T-5012)
+- [x] [T-5032](cards/T-5032.md) `done` Edge policy for probability outside the game range
+- [x] [T-5033](cards/T-5033.md) `done` Quantile adapter for the null controls (after T-5031, T-5032, T-5001)
 - [ ] [T-5034](cards/T-5034.md) `needs_owner` Measure out-of-range probability and choose the edge policy (after T-5033)
 
 ## #497 抽せん回の欠けと日付の検査
 
-- [ ] [T-5171](cards/T-5171.md) `needs_red` Continuity checks between draws
-- [ ] [T-5172](cards/T-5172.md) `needs_red` Never guess draw numbers
+- [x] [T-5171](cards/T-5171.md) `done` Continuity checks between draws
+- [x] [T-5172](cards/T-5172.md) `done` Never guess draw numbers
 - [ ] [T-5173](cards/T-5173.md) `needs_red` Separate draw date, draw time and availability time (after T-5171)
-- [ ] [T-5174](cards/T-5174.md) `needs_red` Occurrence features that include the current draw
+- [x] [T-5174](cards/T-5174.md) `done` Occurrence features that include the current draw
 
 ## #503 再取得と訂正の記録
 
-- [ ] [T-5231](cards/T-5231.md) `needs_red` Revalidate cached draw files
-- [ ] [T-5232](cards/T-5232.md) `needs_red` Append-only versions and correction detection (after T-5231)
-- [ ] [T-5233](cards/T-5233.md) `needs_red` Obey robots.txt before every request
+- [x] [T-5231](cards/T-5231.md) `done` Revalidate cached draw files
+- [x] [T-5232](cards/T-5232.md) `done` Append-only versions and correction detection (after T-5231)
+- [x] [T-5233](cards/T-5233.md) `done` Obey robots.txt before every request
 - [ ] [T-5234](cards/T-5234.md) `needs_owner` Compare with the official results (after T-5232)
 
 ## #504 重みの照合と専用環境の検査
 
-- [ ] [T-5241](cards/T-5241.md) `needs_red` Verify weights before loading
-- [ ] [T-5242](cards/T-5242.md) `needs_red` Call the weight check from the runners (after T-5241)
+- [x] [T-5241](cards/T-5241.md) `done` Verify weights before loading
+- [x] [T-5242](cards/T-5242.md) `done` Call the weight check from the runners (after T-5241)
 - [ ] [T-5243](cards/T-5243.md) `needs_owner` Audit and update the isolated environments (after T-5242)
 
 ## #500 規則を仕込んだ合成データで検出力を測定
 
-- [ ] [T-5201](cards/T-5201.md) `needs_red` Synthetic draws with a planted rule
-- [ ] [T-5202](cards/T-5202.md) `needs_red` Detection-rate report (after T-5201, T-5002)
+- [x] [T-5201](cards/T-5201.md) `done` Synthetic draws with a planted rule
+- [x] [T-5202](cards/T-5202.md) `done` Detection-rate report (after T-5201, T-5002)
 
 ## #491 配当倍率の基準を修正
 
-- [ ] [T-5111](cards/T-5111.md) `needs_red` Correct baseline for the popularity payout ratio
-- [ ] [T-5112](cards/T-5112.md) `needs_red` Recommend only when the count model beats the mean model (after T-5111)
+- [x] [T-5111](cards/T-5111.md) `done` Correct baseline for the popularity payout ratio
+- [x] [T-5112](cards/T-5112.md) `done` Recommend only when the count model beats the mean model (after T-5111)
 
 ## #492 抽せんの偏りの検定
 
-- [ ] [T-5121](cards/T-5121.md) `needs_red` Fairness tests on unordered draws
-- [ ] [T-5122](cards/T-5122.md) `needs_red` Power table and Holm correction (after T-5121)
+- [x] [T-5121](cards/T-5121.md) `done` Fairness tests on unordered draws
+- [x] [T-5122](cards/T-5122.md) `done` Power table and Holm correction (after T-5121)
 - [ ] [T-5123](cards/T-5123.md) `needs_owner` Run the fairness tests on real development draws (after T-5122)
 
 ## #493 Optuna と Darts の版を固定して更新
@@ -143,8 +148,8 @@
 
 ## #498 kpi_lab の比較相手を強化
 
-- [ ] [T-5181](cards/T-5181.md) `needs_red` Exact ticket count and full-cover designs
-- [ ] [T-5182](cards/T-5182.md) `needs_red` Use the best design as the reference (after T-5181, T-5041)
+- [x] [T-5181](cards/T-5181.md) `done` Exact ticket count and full-cover designs
+- [x] [T-5182](cards/T-5182.md) `done` Use the best design as the reference (after T-5181, T-5041)
 
 ## #499 予測の固定時刻を証明
 
@@ -170,13 +175,13 @@
 
 ## #501 公正な分布から学習する小型モデル
 
-- [ ] [T-5211](cards/T-5211.md) `needs_red` Categorical head that starts from the fair distribution (after T-5151)
-- [ ] [T-5212](cards/T-5212.md) `needs_red` Penalised training with nested time splits (after T-5211, T-5202, T-5103)
+- [x] [T-5211](cards/T-5211.md) `done` Categorical head that starts from the fair distribution (after T-5151)
+- [x] [T-5212](cards/T-5212.md) `done` Penalised training with nested time splits (after T-5211, T-5202, T-5103)
 
 ## #494 確率分布の段階でアンサンブル
 
-- [ ] [T-5141](cards/T-5141.md) `needs_red` Pool probability distributions (after T-5033, T-5103)
-- [ ] [T-5142](cards/T-5142.md) `needs_red` Prediction sets per position (after T-5141)
+- [x] [T-5141](cards/T-5141.md) `done` Pool probability distributions (after T-5033, T-5103)
+- [x] [T-5142](cards/T-5142.md) `done` Prediction sets per position (after T-5141)
 
 ## #485 LLM 自動探索
 

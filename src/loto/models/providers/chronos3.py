@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from loto.game.geometry import geometry_for
 from loto.models.catalog import ModelSpec
 from loto.models.providers.base import FoundationProvider, FoundationProviderError
 
@@ -50,6 +51,9 @@ class Chronos3Provider(FoundationProvider):
         self, spec: ModelSpec, params: dict[str, Any], *, seed: int, device: str, precision: str
     ):
         super().__init__(spec, params, seed=seed, device=device, precision=precision)
+        self._game: str = str(self.params.get("game", "loto7"))
+        self._columns: list[str] = list(geometry_for(self._game).column_names())
+        self._positions: int = len(self._columns)
         self.last_quantiles: np.ndarray | None = None
         self.last_quantile_levels: list[float] | None = None
         self.resolved: dict[str, Any] | None = None
@@ -86,7 +90,7 @@ class Chronos3Provider(FoundationProvider):
         return self
 
     def predict(self, history: pd.DataFrame) -> np.ndarray:
-        columns = [*POSITIONS, "draw_date"]
+        columns = [*self._columns, "draw_date"]
         missing = [column for column in columns if column not in history.columns]
         if missing:
             raise FoundationProviderError(
@@ -96,7 +100,7 @@ class Chronos3Provider(FoundationProvider):
 
         frame = history[columns]
         try:
-            values = frame[POSITIONS].to_numpy(dtype=float)
+            values = frame[self._columns].to_numpy(dtype=float)
         except (TypeError, ValueError) as exc:
             raise FoundationProviderError(
                 "INVALID_REQUEST",
@@ -113,6 +117,7 @@ class Chronos3Provider(FoundationProvider):
 
         request = {
             "schema_version": 1,
+            "game": self._game,
             "model_id": MODEL_ID,
             "repo_id": REPO_ID,
             "revision": revision,
@@ -210,7 +215,7 @@ class Chronos3Provider(FoundationProvider):
                 f"Chronos 3 quantiles unreadable: {exc}",
             ) from exc
 
-        if quantiles.shape != (SERIES_COUNT, len(QUANTILE_LEVELS)):
+        if quantiles.shape != (self._positions, len(QUANTILE_LEVELS)):
             raise FoundationProviderError(
                 "INVALID_OUTPUT",
                 f"unexpected Chronos 3 quantile shape: {quantiles.shape}",
@@ -238,7 +243,7 @@ class Chronos3Provider(FoundationProvider):
                 f"Chronos 3 predictions unreadable: {exc}",
             ) from exc
 
-        if values.shape != (SERIES_COUNT,):
+        if values.shape != (self._positions,):
             raise FoundationProviderError(
                 "INVALID_OUTPUT",
                 f"unexpected Chronos 3 prediction shape: {values.shape}",

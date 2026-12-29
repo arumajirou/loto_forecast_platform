@@ -58,7 +58,12 @@ from loto.kpi_lab.arms import (
 from loto.kpi_lab.kpi import CostModel, KpiDefinition, KpiMeasurement, coverage_efficiency
 from loto.kpi_lab.ledger import ExperimentLedger
 from loto.kpi_lab.negative_controls import run_control_suite
-from loto.kpi_lab.proposer import GridProposer, LlmProposer, Proposal
+from loto.kpi_lab.proposer import (
+    GridProposer,
+    LlmProposer,
+    Proposal,
+    canonical_parameters,
+)
 from loto.kpi_lab.stopping import EProcess
 
 __all__ = [
@@ -115,7 +120,7 @@ SUCCESSFUL_TERMINALS: tuple[TerminalState, ...] = (
     "BUDGET_EXHAUSTED",
 )
 
-_SCHEMA_VERSION = "1.0.0"
+_SCHEMA_VERSION = "2.0.0"
 
 
 @dataclass(frozen=True)
@@ -161,7 +166,7 @@ class ExperimentRecord:
     proposal_id: str
     proposal_source: str
     parameters: dict[str, Any]
-    sealed_coverage: float | None
+    search_coverage: float | None
     reference_coverage: float
     delta: float | None
     efficiency: float | None
@@ -267,8 +272,8 @@ class KpiLab:
         self.states_visited.append(str(state))
         self.ledger.append("state_transition", {"state": str(state), **payload})
 
-    def _split(self, draws: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Chronological split into history / calibration / sealed. No shuffling."""
+    def _split(self, draws: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Chronological split into history / select / score / sealed. No shuffling."""
         arr = np.asarray(draws, dtype=np.int64)
         n = arr.shape[0]
         if n < 60:
@@ -281,7 +286,17 @@ class KpiLab:
         hist_n = remaining - cal_n
         if hist_n < 10:
             raise ValueError("history window too small after splitting")
-        return arr[:hist_n], arr[hist_n : hist_n + cal_n], arr[hist_n + cal_n :]
+        select_n = int(cal_n * 0.6)
+        score_n = cal_n - select_n
+        if select_n < 20 or score_n < 20:
+            raise ValueError(
+                "each side of the calibration split needs at least 20 draws, "
+                f"got select={select_n} and score={score_n}"
+            )
+        calibration = arr[hist_n : hist_n + cal_n]
+        select = calibration[:select_n]
+        score = calibration[select_n:]
+        return arr[:hist_n], select, score, arr[hist_n + cal_n :]
 
     def _feasibility_gate(self, kpi: KpiDefinition, bound: Any, cost: Any) -> LabReport | None:
         if kpi.n_tickets < bound.lower_bound_tickets:
@@ -310,26 +325,32 @@ class KpiLab:
             )
         return None
 
-    def _freeze_protocol(self, draws: np.ndarray) -> tuple[np.ndarray, np.ndarray, _SealedWindow]:
-        history, calibration, sealed_raw = self._split(draws)
+    def _freeze_protocol(
+        self, draws: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, _SealedWindow]:
+        history, select, score, sealed_raw = self._split(draws)
         sealed = _SealedWindow(sealed_raw)
         frozen = {
             "kpi_definition_hash": self.config.kpi.hash,
             "n_history": int(history.shape[0]),
-            "n_calibration": int(calibration.shape[0]),
+            "n_calibration": int(select.shape[0] + score.shape[0]),
+            "n_select": int(select.shape[0]),
+            "n_score": int(score.shape[0]),
             "n_sealed": sealed.n_rows,
             "split": "chronological, no shuffle",
         }
         self._enter("PROTOCOL_FREEZE", frozen)
-        return history, calibration, sealed
+        return history, select, score, sealed
 
     def _build_reference_arm(
-        self, kpi: KpiDefinition, budget: SearchBudget, sealed: _SealedWindow
+        self, kpi: KpiDefinition, budget: SearchBudget, score: np.ndarray
     ) -> Any:
+        # T-5042: the reference arm is scored on the `score` window during search;
+        # the sealed window stays closed until confirmation.
         reference = build_reference_arm(
             game=kpi.game,
             n_tickets=kpi.n_tickets,
-            sealed_draws=sealed.open("score reference arm"),
+            sealed_draws=score,
             tolerance=kpi.tolerance,
             construction=kpi.reference_construction,
             seed=self.config.seed,
@@ -418,25 +439,26 @@ class KpiLab:
         kpi: KpiDefinition,
         budget: SearchBudget,
         history: np.ndarray,
-        calibration: np.ndarray,
+        select: np.ndarray,
+        score: np.ndarray,
         proposal: Proposal,
         reference: Any,
         bound: Any,
     ) -> tuple[Any | None, Any | None, float | None, float | None, str, str | None, bool]:
         try:
-            # Search is scored on calibration. The sealed window stays closed.
+            # Search selects on `select`, scores on `score`; sealed stays closed.
             model = build_model_arm(
                 game=kpi.game,
                 n_tickets=kpi.n_tickets,
                 history=history,
-                calibration_draws=calibration,
-                sealed_draws=calibration,
+                calibration_draws=select,
+                sealed_draws=score,
                 parameters=proposal.parameters,
                 tolerance=kpi.tolerance,
                 seed=self.config.seed,
                 n_monte_carlo=min(budget.n_monte_carlo, 2000),
             )
-            comparison = compare_arms(reference, model, calibration, tolerance=kpi.tolerance)
+            comparison = compare_arms(reference, model, score, tolerance=kpi.tolerance)
             delta = comparison.delta
             efficiency = coverage_efficiency(
                 achieved_coverage=model.sealed_coverage,
@@ -452,14 +474,16 @@ class KpiLab:
         kpi: KpiDefinition,
         budget: SearchBudget,
         history: np.ndarray,
-        calibration: np.ndarray,
+        select: np.ndarray,
+        score: np.ndarray,
         sealed_draws: np.ndarray,
         best_comparison: ArmComparison,
     ) -> Any:
+        calibration = np.vstack([select, score])
         return build_model_arm(
             game=kpi.game,
             n_tickets=kpi.n_tickets,
-            history=np.vstack([history, calibration]),
+            history=np.vstack([history, select, score]),
             calibration_draws=calibration,
             sealed_draws=sealed_draws,
             parameters=best_comparison.model.parameters,
@@ -561,14 +585,14 @@ class KpiLab:
             return early
 
         # ---- PROTOCOL_FREEZE ----------------------------------------------------------
-        history, calibration, sealed = self._freeze_protocol(draws)
+        history, select, score, sealed = self._freeze_protocol(draws)
 
         # ---- BASELINE_ARM_A -----------------------------------------------------------
-        # Arm A is built without the sealed window, then scored on it once.
-        reference = self._build_reference_arm(kpi, budget, sealed)
+        # Arm A is scored on the `score` window; the sealed window stays closed.
+        reference = self._build_reference_arm(kpi, budget, score)
 
         # ---- NEGATIVE_CONTROL_CALIB ---------------------------------------------------
-        controls = self._run_negative_controls(kpi, calibration, reference)
+        controls = self._run_negative_controls(kpi, np.vstack([select, score]), reference)
         if controls.suspend:
             return self._terminate(
                 "LEAK_DETECTED_SUSPENDED",
@@ -600,22 +624,29 @@ class KpiLab:
             },
         )
 
-        for index in range(budget.max_experiments):
+        seen_identities: set[str] = set()
+        # Separate cap on proposal rounds: duplicates never consume the
+        # experiment budget, so a proposer that only returns duplicates would
+        # otherwise keep the loop alive forever.
+        max_proposal_rounds = budget.max_experiments + 10
+        rounds = 0
+        while rounds < max_proposal_rounds and len(experiments) < budget.max_experiments:
             if time.monotonic() - started > budget.max_runtime_seconds:
                 break
             if consecutive_failures >= budget.max_consecutive_failures:
                 break
+            rounds += 1
 
             proposer, result = self._propose_with_fallback(
                 proposer,
                 grid,
-                index,
+                rounds - 1,
                 {
                     "game": kpi.game,
                     "n_experiments_done": len(experiments),
                     "budget_remaining": budget.max_experiments - len(experiments),
-                    "best_coverage": max(best_delta, 0.0) + reference.sealed_coverage,
-                    "reference_coverage": reference.sealed_coverage,
+                    "search_reference_coverage": reference.sealed_coverage,
+                    "search_best_coverage": max(best_delta, 0.0) + reference.sealed_coverage,
                     "n_tickets": kpi.n_tickets,
                     "tolerance": kpi.tolerance,
                 },
@@ -625,10 +656,26 @@ class KpiLab:
                 continue
 
             proposal: Proposal = result.proposals[0]
+            identity = canonical_parameters(proposal.parameters)
+            if identity in seen_identities:
+                # Canonical identity decides: this configuration was already
+                # evaluated, so it is logged and skipped, never re-evaluated.
+                self.ledger.append(
+                    "duplicate",
+                    {
+                        "round": rounds,
+                        "proposal_id": proposal.proposal_id,
+                        "canonical_parameters": identity,
+                        "status": "DUPLICATE",
+                    },
+                )
+                continue
+            seen_identities.add(identity)
+
             t0 = time.monotonic()
             model, comparison, delta, efficiency, status, error, succeeded = (
                 self._evaluate_proposal(
-                    kpi, budget, history, calibration, proposal, reference, bound
+                    kpi, budget, history, select, score, proposal, reference, bound
                 )
             )
             if succeeded:
@@ -640,11 +687,11 @@ class KpiLab:
                 consecutive_failures += 1
 
             record = ExperimentRecord(
-                index=index,
+                index=len(experiments),
                 proposal_id=proposal.proposal_id,
                 proposal_source=proposal.source,
                 parameters=dict(proposal.parameters),
-                sealed_coverage=None if model is None else model.sealed_coverage,
+                search_coverage=None if model is None else model.sealed_coverage,
                 reference_coverage=reference.sealed_coverage,
                 delta=delta,
                 efficiency=efficiency,
@@ -677,7 +724,7 @@ class KpiLab:
 
         sealed_draws = sealed.open("confirmation of best model arm")
         confirm_model = self._build_confirmation_model(
-            kpi, budget, history, calibration, sealed_draws, best_comparison
+            kpi, budget, history, select, score, sealed_draws, best_comparison
         )
         confirmation = compare_arms(reference, confirm_model, sealed_draws, tolerance=kpi.tolerance)
         eproc.update_paired(list(confirmation.model_hits), list(confirmation.reference_hits))

@@ -9,6 +9,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from loto.evaluation.theory_guard import TheoryAwareThreshold, ThresholdSemantics
+
 REQUIRED_BASELINES = {
     "random",
     "fixed",
@@ -247,6 +249,31 @@ class CanaryEvaluationPolicy(BaseModel):
     automatic_rollback: Literal[False] = False
 
 
+class CanaryEvaluationPolicyV2(CanaryEvaluationPolicy):
+    """v2 canary policy: theory-aware Hit@1 thresholds keyed by game."""
+
+    game: str = Field(min_length=1)
+    tau: int = Field(default=1, ge=0)
+    hit_at_1_target: float = Field(default=0.0, ge=-1.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_thresholds(self) -> CanaryEvaluationPolicyV2:
+        self._theory_threshold()
+        return self
+
+    def _theory_threshold(self) -> TheoryAwareThreshold:
+        return TheoryAwareThreshold(
+            game=self.game,
+            tau=self.tau,
+            semantics=ThresholdSemantics.EXCESS_VS_IID_NULL,
+            target=self.hit_at_1_target,
+        )
+
+    @property
+    def implied_hit_at_1_target(self) -> float:
+        return float(self._theory_threshold().assessment()["implied_absolute_target"])
+
+
 class CanaryEvaluationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -259,7 +286,9 @@ class CanaryEvaluationRequest(BaseModel):
     config_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     evaluated_at_utc: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
     p9: P9ActivationEvidence
-    policy: CanaryEvaluationPolicy = Field(default_factory=CanaryEvaluationPolicy)
+    policy: CanaryEvaluationPolicy | CanaryEvaluationPolicyV2 = Field(
+        default_factory=CanaryEvaluationPolicy
+    )
     windows: list[ShadowEvaluationWindow] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -556,6 +585,13 @@ def _policy_rules(
     comparisons: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     total_draws = sum(len(item.draw_ids) for item in request.windows)
+    policy = request.policy
+    if isinstance(policy, CanaryEvaluationPolicyV2):
+        weighted_required = policy.implied_hit_at_1_target
+        worst_required = weighted_required
+    else:
+        weighted_required = policy.minimum_weighted_hit_at_1
+        worst_required = policy.minimum_worst_window_hit_at_1
     return [
         {
             "rule": "minimum_windows",
@@ -571,16 +607,15 @@ def _policy_rules(
         },
         {
             "rule": "weighted_hit_at_1",
-            "passed": float(shadow["mean"]["hit_at_1"]) >= request.policy.minimum_weighted_hit_at_1,
+            "passed": float(shadow["mean"]["hit_at_1"]) >= weighted_required,
             "observed": shadow["mean"]["hit_at_1"],
-            "required": request.policy.minimum_weighted_hit_at_1,
+            "required": weighted_required,
         },
         {
             "rule": "worst_window_hit_at_1",
-            "passed": float(shadow["worst"]["hit_at_1"])
-            >= request.policy.minimum_worst_window_hit_at_1,
+            "passed": float(shadow["worst"]["hit_at_1"]) >= worst_required,
             "observed": shadow["worst"]["hit_at_1"],
-            "required": request.policy.minimum_worst_window_hit_at_1,
+            "required": worst_required,
         },
         {
             "rule": "weighted_mae",

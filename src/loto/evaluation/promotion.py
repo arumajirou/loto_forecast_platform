@@ -22,39 +22,30 @@ class PromotionInputs:
     bootstrap_ci_low: float
     shadow_draws: int
     critical_failures: int = 0
+    hit_at_1_candidate: float = 0.0
+    hit_at_1_champion: float = 0.0
+    hit_ci_low: float = 0.0
+    multiplicity_significant: bool = False
+    negative_control_clean: bool = False
+    registered_margin: float = 0.0
 
 
 def assess_promotion(i: PromotionInputs) -> PromotionDecision:
     hits_improvement = i.hits_candidate - i.hits_champion
     gates = {
         "no_critical_failures": i.critical_failures == 0,
+        "hit_ci_positive": i.hit_ci_low > 0,
+        "multiplicity_significant": i.multiplicity_significant,
+        "negative_control_clean": i.negative_control_clean,
+        "calibration_noninferior": (
+            i.brier_candidate <= i.brier_champion * 1.02
+            and i.ece_candidate <= i.ece_champion + 0.02
+        ),
         "majority_fold_wins": i.fold_wins > i.total_folds / 2,
-        "provisional_effect": hits_improvement >= 0.10,
-        "formal_effect": hits_improvement >= 0.15,
-        "bootstrap_positive": i.bootstrap_ci_low > 0,
-        "brier_noninferior": i.brier_candidate <= i.brier_champion * 1.02,
-        "logloss_noninferior": i.logloss_candidate <= i.logloss_champion * 1.02,
-        "ece_noninferior": i.ece_candidate <= i.ece_champion + 0.02,
-        "shadow_minimum": i.shadow_draws >= 20,
-        "shadow_formal": i.shadow_draws >= 50,
+        "operational_minimum": i.shadow_draws >= 50,
+        "registered_margin": (i.hit_at_1_candidate - i.hit_at_1_champion >= i.registered_margin),
     }
-    core = all(
-        gates[k]
-        for k in (
-            "no_critical_failures",
-            "majority_fold_wins",
-            "provisional_effect",
-            "brier_noninferior",
-            "logloss_noninferior",
-            "ece_noninferior",
-        )
-    )
-    if core and gates["formal_effect"] and gates["bootstrap_positive"] and gates["shadow_formal"]:
-        decision = "PROMOTE_FORMAL"
-    elif core and gates["bootstrap_positive"] and gates["shadow_minimum"]:
-        decision = "PROMOTE_PROVISIONAL"
-    else:
-        decision = "CONTINUE_EVALUATION"
+    decision = "PROMOTE_FORMAL" if all(gates.values()) else "CONTINUE_EVALUATION"
     reasons = [f"hits_improvement={hits_improvement:.4f}"]
     reasons.extend(f"{name}={value}" for name, value in gates.items())
     return PromotionDecision(

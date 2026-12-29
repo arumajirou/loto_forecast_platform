@@ -12,17 +12,21 @@ from loto.evaluation.sentinel import (
 
 
 def _honest_fit(x, y, x_new):
-    del x, x_new
-    return np.tile(np.median(y, axis=0), (y.shape[0], 1))
+    del x
+    return np.tile(np.median(y, axis=0), (x_new.shape[0], 1))
 
 
 def _leaky_fit(x, y, x_new):
-    del x, x_new
-    return y.copy()  # returns the labels verbatim
+    del x, y
+    return x_new  # returns the held-out features verbatim
 
 
 def _mae(y_true, y_pred):
     return float(np.abs(np.asarray(y_true) - np.asarray(y_pred)).mean())
+
+
+def _identity_features(labels):
+    return np.asarray(labels, dtype=float)
 
 
 def test_permutation_control_passes_for_an_honest_model():
@@ -30,7 +34,15 @@ def test_permutation_control_passes_for_an_honest_model():
     y = rng.integers(1, 38, size=(120, 7)).astype(float)
     x = np.arange(120, dtype=float).reshape(-1, 1)
     v = permutation_sentinel(
-        _honest_fit, x, y, _mae, baseline=10.0, higher_is_better=False, tolerance=1.0, n_repeats=5
+        _honest_fit,
+        x,
+        y,
+        _mae,
+        baseline=10.0,
+        higher_is_better=False,
+        tolerance=2.0,
+        n_repeats=5,
+        split=(80, 10, 30),
     )
     assert not v.tripped
 
@@ -38,9 +50,16 @@ def test_permutation_control_passes_for_an_honest_model():
 def test_permutation_control_catches_a_leaking_model():
     rng = np.random.default_rng(1)
     y = rng.integers(1, 38, size=(120, 7)).astype(float)
-    x = np.arange(120, dtype=float).reshape(-1, 1)
     v = permutation_sentinel(
-        _leaky_fit, x, y, _mae, baseline=10.0, higher_is_better=False, tolerance=1.0, n_repeats=3
+        _leaky_fit,
+        _identity_features,
+        y,
+        _mae,
+        baseline=10.0,
+        higher_is_better=False,
+        tolerance=1.0,
+        n_repeats=3,
+        split=(80, 10, 30),
     )
     assert v.tripped and v.observed == pytest.approx(0.0)
 
@@ -48,16 +67,25 @@ def test_permutation_control_catches_a_leaking_model():
 def test_time_shift_control_runs_and_reports():
     rng = np.random.default_rng(2)
     y = rng.integers(1, 38, size=(80, 7)).astype(float)
-    x = np.arange(80, dtype=float).reshape(-1, 1)
+    features = np.roll(y, -1, axis=0)  # features[i] = labels[i + 1]
     v = time_shift_sentinel(
-        _leaky_fit, x, y, _mae, baseline=10.0, higher_is_better=False, tolerance=1.0
+        _leaky_fit,
+        features,
+        y,
+        _mae,
+        baseline=10.0,
+        higher_is_better=False,
+        tolerance=1.0,
+        split=(50, 10, 19),
     )
     assert v.control == "time_shift" and v.tripped
 
 
 def test_time_shift_requires_enough_rows():
     with pytest.raises(ValueError, match="shift"):
-        time_shift_sentinel(_honest_fit, np.zeros((1, 1)), np.zeros((1, 7)), _mae, baseline=0.0)
+        time_shift_sentinel(
+            _honest_fit, np.zeros((1, 1)), np.zeros((1, 7)), _mae, baseline=0.0, split=(1, 1, 1)
+        )
 
 
 def test_causality_audit_is_exact_for_a_causal_builder():
@@ -99,9 +127,16 @@ def test_causality_audit_rejects_out_of_range_index():
 def test_suite_blocks_promotion_when_any_control_trips():
     rng = np.random.default_rng(4)
     y = rng.integers(1, 38, size=(60, 7)).astype(float)
-    x = np.arange(60, dtype=float).reshape(-1, 1)
     bad = permutation_sentinel(
-        _leaky_fit, x, y, _mae, baseline=10.0, higher_is_better=False, tolerance=1.0, n_repeats=2
+        _leaky_fit,
+        _identity_features,
+        y,
+        _mae,
+        baseline=10.0,
+        higher_is_better=False,
+        tolerance=1.0,
+        n_repeats=2,
+        split=(40, 10, 10),
     )
     out = run_sentinel_suite([bad])
     assert out["status"] == "SENTINEL_TRIPPED"

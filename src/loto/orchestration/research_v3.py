@@ -33,10 +33,13 @@ import numpy as np
 import pandas as pd
 
 from loto.evaluation.conformal import conformal_coverage, split_conformal
+from loto.evaluation.hit_pm1 import hit_pm1_matrix, to_integer_forecast
 from loto.evaluation.leaderboard import ModelResult, build_leaderboard, composite_score
 from loto.evaluation.metrics_general import evaluate_all, positional_metrics
+from loto.evaluation.null_controls import time_shuffled, uniform_random
 from loto.evaluation.protocol import ProtocolSpec
 from loto.evaluation.sentinel import (
+    SentinelVerdict,
     audit_feature_causality,
     permutation_sentinel,
     run_sentinel_suite,
@@ -57,6 +60,32 @@ __all__ = [
 
 #: A predictor takes (train_frame, geometry, n_test) and returns an (n_test, positions) array.
 PositionPredictor = Callable[[pd.DataFrame, GameGeometry, int], np.ndarray]
+
+
+def confirm_frozen_candidate(
+    frozen_candidate_id: str,
+    selection_draw_ids: Sequence[int],
+    confirmation_draw_ids: Sequence[int],
+    candidate_hits: np.ndarray,
+    champion_hits: np.ndarray,
+    *,
+    alpha: float = 0.05,
+    chunk_size: int = 10,
+) -> dict[str, Any]:
+    """Run PACE only on confirmation draws; selection draws must not overlap them."""
+    if set(selection_draw_ids) & set(confirmation_draw_ids):
+        raise ValueError("selection and confirmation draw ids must be disjoint")
+    from loto.evaluation.pace_gate import PaceConfig, PaceGate
+
+    gate = PaceGate(PaceConfig(alpha=alpha))
+    candidate = np.asarray(candidate_hits, dtype=bool).ravel()
+    champion = np.asarray(champion_hits, dtype=bool).ravel()
+    ids = [int(draw_id) for draw_id in confirmation_draw_ids]
+    width = max(int(chunk_size), 1)
+    for start in range(0, len(ids), width):
+        chunk = ids[start : start + width]
+        gate.update(candidate[chunk], champion[chunk])
+    return gate.state() | {"candidate": frozen_candidate_id}
 
 
 @dataclass
@@ -85,7 +114,7 @@ class ResearchConfig:
     conformal_alpha: float = 0.1
     sentinel_repeats: int = 10
     run_sentinel: bool = True
-    baseline_model_id: str = "position-median"
+    baseline_model_id: str = "position-modal"
 
     def __post_init__(self) -> None:
         if self.horizon < 1:
@@ -219,9 +248,7 @@ def _legalise(prediction: np.ndarray, geometry: GameGeometry) -> np.ndarray:
     de-duplicating upward. A model that emits an illegal combination is not silently accepted;
     the projection is recorded so the cost of illegality is visible in the metrics.
     """
-    out = np.clip(
-        np.rint(np.asarray(prediction, dtype=float)), geometry.value_min, geometry.value_max
-    )
+    out = np.clip(to_integer_forecast(prediction), geometry.value_min, geometry.value_max)
     if geometry.family == "sections":
         if out.ndim != 2 or out.shape[1] != geometry.positions or not np.isfinite(prediction).all():
             raise ValueError("invalid section forecast")
@@ -245,6 +272,72 @@ def _legalise(prediction: np.ndarray, geometry: GameGeometry) -> np.ndarray:
                     row[j] = row[j - 1] + 1
         fixed[i] = np.clip(row, geometry.value_min, geometry.value_max)
     return fixed
+
+
+def _control_history(section: pd.DataFrame) -> pd.DataFrame:
+    """Add the index columns ``time_shuffled``/``uniform_random`` require to a slice.
+
+    The research frame carries slot columns only; the null-series machinery insists on a
+    strictly increasing ``draw_no`` and a non-null ``draw_date``. Synthesise them so the
+    control generators run on any leaderboard test section.
+    """
+    out = section.reset_index(drop=True).copy()
+    n = len(out)
+    if "draw_no" not in out.columns:
+        out["draw_no"] = np.arange(1, n + 1)
+    if "draw_date" not in out.columns:
+        out["draw_date"] = pd.date_range("2000-01-01", periods=n, freq="D")
+    return out
+
+
+def _audit_predictor(
+    model_id: str,
+    predictor: PositionPredictor,
+    development: pd.DataFrame,
+    geometry: GameGeometry,
+    folds: Sequence[Any],
+    real_losses: Sequence[float],
+    game: str,
+    seed: int,
+    tau: int = 1,
+) -> SentinelVerdict:
+    """Null-control audit of one leaderboard model (T-5094).
+
+    Swap each fold's test section (time-shuffled and uniform-random), regenerate the series,
+    re-call the same predictor on the unchanged train, and score on the swapped series. A
+    model that copies the real answers scores far better on the real history than on any
+    swapped history, which trips the control.
+    """
+    control_errors: list[float] = []
+    for fold in folds:
+        train = development.iloc[fold.train_start : fold.train_end]
+        test = development.iloc[fold.test_start : fold.test_end]
+        n_test = int(len(test))
+        if n_test == 0:
+            continue
+        raw = predictor(train, geometry, n_test)
+        pred = _legalise(np.asarray(raw, dtype=float).reshape(n_test, -1), geometry)
+        control_frame = _control_history(test)
+        swaps = (time_shuffled(control_frame, seed), uniform_random(control_frame, game, seed))
+        for swapped in swaps:
+            swapped_actual = _slot_matrix(swapped, geometry)
+            control_errors.extend(
+                (1 - hit_pm1_matrix(swapped_actual, pred, tau=tau).mean(axis=1)).tolist()
+            )
+    real_mean = float(np.mean(real_losses)) if len(real_losses) else float("nan")
+    ctrl_mean = float(np.mean(control_errors)) if control_errors else float("nan")
+    tripped = bool(
+        np.isfinite(real_mean) and np.isfinite(ctrl_mean) and real_mean < 0.5 * ctrl_mean
+    )
+    return SentinelVerdict(
+        control=f"model_audit:{model_id}",
+        observed=real_mean,
+        baseline=ctrl_mean,
+        tolerance=0.0,
+        n_repeats=len(control_errors),
+        tripped=tripped,
+        detail="real per-draw error below half the swapped-history control error",
+    )
 
 
 def run_research(
@@ -358,7 +451,9 @@ def run_research(
             per_model_elapsed[name] += time.perf_counter() - started
             per_model_actual[name].append(actual)
             per_model_pred[name].append(pred)
-            per_model_losses[name].extend(np.abs(actual - pred).mean(axis=1).tolist())
+            per_model_losses[name].extend(
+                (1 - hit_pm1_matrix(actual, pred, tau=config.tau).mean(axis=1)).tolist()
+            )
     stage["model_execution"] = "SUCCEEDED" if not failures else f"PARTIAL: {len(failures)} failed"
     for name, err in failures.items():
         warnings.append(f"model {name} FAILED: {err}")
@@ -393,12 +488,14 @@ def run_research(
     board = build_leaderboard(
         results,
         baseline_model_id=config.baseline_model_id,
-        loss_name="per_draw_position_mae",
+        loss_name="per_draw_hit_pm1_loss",
         correction_method=config.correction_method,
         alpha=config.alpha,
         n_boot=config.n_boot,
     )
     stage["leaderboard"] = "SUCCEEDED"
+    board_payload = board.to_dict()
+    board_ids = [str(row["model_id"]) for row in board_payload["rows"]]
 
     # ---- stage 6: leakage sentinel ---------------------------------------------------
     if config.run_sentinel:
@@ -408,9 +505,9 @@ def run_research(
             features = np.arange(len(development), dtype=float).reshape(-1, 1)
 
             def _fit_predict(x: np.ndarray, y: np.ndarray, x_new: np.ndarray) -> np.ndarray:
-                del x, x_new
+                del x
                 med = np.median(y, axis=0)
-                return np.tile(med, (y.shape[0], 1))
+                return np.tile(med, (x_new.shape[0], 1))
 
             def _score(y_true: np.ndarray, y_pred: np.ndarray) -> float:
                 return float(
@@ -419,6 +516,10 @@ def run_research(
                     )["position_mae"]
                 )
 
+            n = len(slots)
+            test = max(1, n // 5)
+            gap = 1
+            train = n - gap - test
             perm = permutation_sentinel(
                 _fit_predict,
                 features,
@@ -428,8 +529,9 @@ def run_research(
                 higher_is_better=False,
                 tolerance=3.0
                 * float(np.std(np.abs(slots - np.median(slots, axis=0))))
-                / np.sqrt(max(len(slots), 1)),
+                / np.sqrt(test),
                 n_repeats=config.sentinel_repeats,
+                split=(train, gap, test),
             )
             sentinel = run_sentinel_suite(causality_verdicts + [perm])
             stage["sentinel"] = "SUCCEEDED"
@@ -441,6 +543,39 @@ def run_research(
         sentinel = run_sentinel_suite(causality_verdicts)
         sentinel["note"] = "permutation control disabled by configuration"
         stage["sentinel"] = "SKIPPED: disabled"
+
+    # ---- stage 6b: per-model leakage audit (every leaderboard model) ------------------
+    model_audit: list[dict[str, str]] = []
+    if config.run_sentinel:
+        audit_seed = config.seeds[0] if config.seeds else 0
+        for model_id in board_ids:
+            predictor = active.get(model_id)
+            if predictor is None:
+                model_audit.append({"model_id": model_id, "verdict": "NOT_CHECKED"})
+                continue
+            try:
+                audit = _audit_predictor(
+                    model_id,
+                    predictor,
+                    development,
+                    geometry,
+                    folds,
+                    per_model_losses[model_id],
+                    config.game,
+                    audit_seed,
+                    config.tau,
+                )
+                verdict = "SENTINEL_TRIPPED" if audit.tripped else "SENTINEL_CLEAN"
+            except (KeyError, ValueError) as exc:
+                warnings.append(f"model audit {model_id} skipped: {exc}")
+                verdict = "NOT_CHECKED"
+            model_audit.append({"model_id": model_id, "verdict": verdict})
+    else:
+        for model_id in board_ids:
+            model_audit.append({"model_id": model_id, "verdict": "NOT_CHECKED"})
+    sentinel["model_audit"] = model_audit
+    if any(entry["verdict"] != "SENTINEL_CLEAN" for entry in model_audit):
+        sentinel["promotion_allowed"] = False
 
     # ---- stage 7: conformal intervals on the reference model -------------------------
     reference = board.champion.model_id if board.champion else config.baseline_model_id
@@ -467,28 +602,23 @@ def run_research(
 
     # ---- stage 8: PACE anytime-valid adoption gate -----------------------------------
     try:
-        from loto.evaluation.pace_gate import PaceConfig, PaceGate
-
-        gate = PaceGate(
-            PaceConfig(
-                alpha=config.alpha, min_draws=max(len(folds), 2), protocol_hash=protocol_hash
-            )
-        )
         champ = np.vstack(per_model_pred[config.baseline_model_id])
         base_actual = np.vstack(per_model_actual[config.baseline_model_id])
         cand_id = board.champion.model_id if board.champion else config.baseline_model_id
         cand = np.vstack(per_model_pred[cand_id])
-        for start in range(0, len(base_actual), max(config.test_size, 1)):
-            stop = start + max(config.test_size, 1)
-            a = base_actual[start:stop]
-            if not len(a):
-                break
-            gate.update(
-                (np.abs(a - cand[start:stop]) <= config.tau).ravel(),
-                (np.abs(a - champ[start:stop]) <= config.tau).ravel(),
-            )
-        pace = gate.state() | {
-            "candidate": cand_id,
+        n_rows = len(base_actual)
+        selection_ids = tuple(range(n_rows // 2))
+        confirmation_ids = tuple(range(n_rows // 2, n_rows))
+        candidate_hits = (np.abs(base_actual - cand) <= config.tau).ravel()
+        champion_hits = (np.abs(base_actual - champ) <= config.tau).ravel()
+        pace = confirm_frozen_candidate(
+            cand_id,
+            selection_ids,
+            confirmation_ids,
+            candidate_hits,
+            champion_hits,
+            alpha=config.alpha,
+        ) | {
             "champion": config.baseline_model_id,
             "protocol_hash": protocol_hash,
         }
@@ -526,7 +656,7 @@ def run_research(
         holdout_rows=holdout_rows,
         holdout_evaluated=False,
         holdout_sealed=holdout_rows > 0,
-        leaderboard=board.to_dict(),
+        leaderboard=board_payload,
         sentinel=sentinel,
         conformal=conformal,
         pace=pace,
