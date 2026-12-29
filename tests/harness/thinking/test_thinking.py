@@ -287,6 +287,7 @@ def test_sandbox_shows_every_directory_python_links_through(tmp_path: Path) -> N
         ("Primero la suma de los números es 5, por lo que no es par.", "スペイン語"),
         ("Zuerst ist die Summe der Zahlen 5, also ist das nicht gerade.", "ドイツ語"),
         ("n = 5\nx = n*2 = 10\nACCEPT", "記号だけ"),
+        ("x + y = 7, y = 3, y > 2: no, no, y = 4", "記号だけ"),
         ("The name is 東京 and we need the length of it, so that is 2.", "英語"),
     ],
 )

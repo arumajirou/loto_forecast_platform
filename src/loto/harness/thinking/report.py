@@ -27,9 +27,12 @@ def _interval(values: list[float]) -> tuple[float, float]:
 
 
 def _languages(records: list[Record]) -> dict[str, float]:
-    """Share of the attempts per language, most frequent first. Older records hold only the text."""
+    """Share of the attempts per language, most frequent first. The stored text is judged again;
+    only records that were published without their text rely on the stored name."""
+    texts = [r.get("thinking") or r.get("reply", "") for r in records]
     found = Counter(
-        r.get("language") or language_of(r.get("thinking") or r.get("reply", "")) for r in records
+        language_of(text) if text else r.get("language") or language_of("")
+        for text, r in zip(texts, records, strict=True)
     )
     return {name: count / len(records) for name, count in found.most_common()}
 
