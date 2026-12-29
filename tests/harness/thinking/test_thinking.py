@@ -323,6 +323,10 @@ def test_run_resumes_and_reports(fake: Fake, tmp_path: Path, quick: None, capsys
     assert len(log.read_text().splitlines()) == 12
     assert len(fake.requests) - before == 2  # the probe and the one lost attempt
     assert "数式・記号" in (tmp_path / "report.md").read_text()
+    both = tmp_path / "both.html"
+    assert cli.main(["html", "--runs", str(tmp_path), str(tmp_path), "--html", str(both)]) == 0
+    text = both.read_text()
+    assert text.count("<section>") == 2 and "数式・記号" in text and "http" not in text
     with pytest.raises(SystemExit, match="別の設定"):
         cli.main([*args, "--effort", "high"])
     assert cli.main([*args[:-1], "1", "--minutes", "0"]) == 0  # nothing left to do

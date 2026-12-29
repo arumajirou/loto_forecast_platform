@@ -13,6 +13,8 @@ scripts/harness/thinking.sh report --out artifacts/harness/thinking/RUN
 ```
 
 進み具合は `python3 scripts/harness/thinking_progress.py .` で見られる(記録を読むだけ)。
+`report` は `report.md` と `report.html`(1つのファイルで開ける図つきの報告)を書く。
+複数の測定を1ページにまとめるには、`thinking.sh html --runs フォルダ1 フォルダ2 --html まとめ.html`。
 途中で止めても、同じ `run` で続きから始まる。設定か方式を変えたら `--out` も変える。
 公開問題は `--public gsm8k=20 --public math500=20 --public code=20` で足せる(取得時に中身を照合する)。
 
