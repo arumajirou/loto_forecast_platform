@@ -21,12 +21,22 @@ function latestResults(messages: any[]) {
   return results
 }
 
+// context-mode は失敗しても普通の結果として返すので、本文の先頭で見分ける
+const CTX_FAILED = /^(exit [1-9]\d*( ·| \(command \d+\)|\s*$)|Timed out after |Killed by signal |Invalid argument)/
+
 function failed(part: any) {
   if (part.result?.type?.startsWith("error")) return true
   const value = part.result?.value
-  const texts = Array.isArray(value) ? value.map((item: any) => item.text ?? "") : [String(value ?? "")]
+  const texts = (Array.isArray(value) ? value.map((item: any) => item.text ?? "") : [String(value ?? "")]) as string[]
+  // 終了コード1で出力なしは、grep で一致がないときなど。失敗とは数えない
+  if (/(^|_)ctx_(execute|batch)$/.test(part.name)) {
+    const first = texts.join("\n").trimStart().split("\n")[0]
+    return CTX_FAILED.test(first) && !/^exit 1 · 0 B/.test(first)
+  }
+  if (part.name !== "shell") return false
   // OpenCode は失敗したコマンドの結果の最後に "Exit code: N" を付ける
-  return part.name === "shell" && /(^|\n)Exit code: [1-9]\d*\s*$/.test(texts.at(-1) ?? "")
+  const code = /(^|\n)Exit code: ([1-9]\d*)\s*$/.exec(texts.at(-1) ?? "")?.[2]
+  return code !== undefined && !(code === "1" && texts[0] === "(no output)")
 }
 
 function decide(messages: any[], capped: number): State {

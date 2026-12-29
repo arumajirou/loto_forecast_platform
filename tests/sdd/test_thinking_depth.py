@@ -33,8 +33,29 @@ OK: Step = ("shell", {"command": "echo ok"}, 10)
 FAIL: Step = ("shell", {"command": "exit 3"}, 10)
 PRINTS_CODE: Step = ("shell", {"command": "echo 'Exit code: 3'; echo end"}, 10)
 BAD_READ: Step = ("read", {"path": "missing.txt"}, 10)
+NO_MATCH: Step = ("shell", {"command": "exit 1"}, 10)
 THINKS: Step = ("shell", {"command": "echo ok"}, 99_999)
 WRITES: Step = ("write", {"path": "new.txt", "content": "x"}, 99_999)
+
+# context-mode の代わりに、渡された文字をそのまま返す道具
+FAKE_CTX = """
+const add = (tools, name) => tools.add({
+  name, description: name, options: { codemode: false },
+  input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+  execute: async (input) => ({ content: input.text }),
+})
+export default {
+  id: "fake-ctx",
+  setup: (ctx) => ctx.tool.transform((tools) => {
+    add(tools, "ctx_execute")
+    add(tools, "ctx_batch")
+  }),
+}
+"""
+
+
+def _ctx(name: str, text: str) -> Step:
+    return (name, {"text": text}, 10)
 
 
 class Server(ThreadingHTTPServer):
@@ -113,6 +134,9 @@ def _run(
     server.steps = steps
     work = tmp_path / "work"
     shutil.copytree(PLUGIN, work / ".opencode/plugins/thinking-depth")
+    fake = work / ".opencode/plugins/fake-ctx"
+    fake.mkdir()
+    (fake / "index.js").write_text(FAKE_CTX)
     (work / "opencode.json").write_text(json.dumps(_config(server.server_port, old_format)))
     home = tmp_path / "home"
     home.mkdir()
@@ -138,6 +162,7 @@ def _run(
         pytest.param([OK, FAIL, OK], [12272, 4096, 12272, 4096], id="deep-after-failure"),
         pytest.param([BAD_READ], [12272, 12272], id="deep-after-tool-error"),
         pytest.param([PRINTS_CODE], [12272, 4096], id="printed-code-is-no-failure"),
+        pytest.param([NO_MATCH], [12272, 4096], id="no-match-is-no-failure"),
         pytest.param([THINKS, THINKS, FAIL], [12272, 4096, 2048, 12272], id="short-when-stuck"),
         pytest.param([THINKS, WRITES, OK], [12272, 4096, 4096, 4096], id="write-ends-stuck"),
     ],
@@ -150,6 +175,25 @@ def test_auto_changes_the_budget_per_call(
     assert [row["budget"] for row in rows] == budgets
     assert all(row["thinking_chars"] == 3 for row in rows[:-1])
     assert rows[-1]["thinking_chars"] == 0
+
+
+def test_context_mode_results(server: Server, tmp_path: Path) -> None:
+    failures = [
+        _ctx("ctx_execute", "exit 1 · 1363 B\nFAILED tests/test_x.py"),
+        _ctx("ctx_execute", "Timed out after 600000 ms. Fix: pass background: true."),
+        _ctx("ctx_execute", "Killed by signal SIGKILL"),
+        _ctx("ctx_execute", "Invalid argument language"),
+        _ctx("ctx_batch", "exit 2 (command 1)\nout"),
+        _ctx("ctx_batch", "exit 2\nout"),
+    ]
+    successes = [
+        _ctx("ctx_execute", "exit 0 · 1333 B\nok"),
+        _ctx("ctx_execute", "3 passed\nexit 1 · 9 B"),
+        _ctx("ctx_execute", "exit 1 · 0 B"),
+        _ctx("ctx_batch", "exit codes are listed below"),
+    ]
+    _run(server, tmp_path, failures + successes, "local/m#auto")
+    assert server.budgets == [12272] + [12272] * len(failures) + [4096] * len(successes)
 
 
 def test_auto_works_with_the_old_config_format(server: Server, tmp_path: Path) -> None:
