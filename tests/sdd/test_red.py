@@ -905,3 +905,58 @@ def test_auto_script_reports_what_the_batch_broke_elsewhere(repo: Path, tmp_path
     output = run_auto(repo, tmp_path, answers)
     assert "T-5001 実装 合格=yes" in output
     assert "新しい失敗: tests/test_hidden.py::test_ten" in output
+
+
+FAKE_MEMORY = """#!/bin/sh
+echo "$@" >> {folder}/calls
+[ "$1" = recall ] && {{ cat {folder}/recall 2> /dev/null; exit 0; }}
+case "$*" in *--passed*) exit 0 ;; esac
+exit $(cat {folder}/answer)
+"""
+
+
+def fake_memory(tmp_path: Path, answer: int, recall: str = "") -> str:
+    folder = tmp_path / "memory"
+    write(folder, {"answer": str(answer), "recall": recall, "run.sh": ""})
+    (folder / "run.sh").write_text(FAKE_MEMORY.format(folder=folder), encoding="utf-8")
+    (folder / "run.sh").chmod(0o755)
+    return str(folder / "run.sh")
+
+
+@pytest.mark.parametrize(("answer", "tries"), [(10, 1), (0, 2), (2, 2)])
+def test_auto_script_moves_on_when_the_memory_knows_the_failure(
+    repo: Path, tmp_path: Path, answer: int, tries: int
+) -> None:
+    answers = {
+        "red-1/tests/test_limits.py": TEST,
+        f"red-1/{SPEC}/drafts/T-5001.md": DRAFT,
+        "green-1/src/limits.py": PRODUCT + "\n\nWRONG: int = 1\n",
+    }
+    output = run_auto(repo, tmp_path, answers, QWEN4_MEMORY=fake_memory(tmp_path, answer))
+    assert f"T-5001 実装 合格=no 試行={tries}" in output
+    assert ("同じ失敗が続いた" in output) == (answer == 10)
+    assert "== T-5001-red-repair-green (1 回目" in output
+    calls = (tmp_path / "memory/calls").read_text(encoding="utf-8").splitlines()
+    assert sum(call.startswith("record T-5001 green") for call in calls) == tries
+    assert [call for call in calls if "record T-5001 red" in call][0].endswith("--passed")
+    assert not [call for call in calls if "repair" in call.split("--")[0]]
+
+
+def test_auto_script_shows_earlier_failures_with_the_first_order(
+    repo: Path, tmp_path: Path
+) -> None:
+    answers = {
+        "red-1/tests/test_limits.py": TEST,
+        f"red-1/{SPEC}/drafts/T-5001.md": DRAFT,
+        "green-1/src/limits.py": SOLUTION,
+    }
+    memory = fake_memory(tmp_path, 0, "# Earlier attempts at this same card failed\n")
+    assert "T-5001 実装 合格=yes 試行=1" in run_auto(repo, tmp_path, answers, QWEN4_MEMORY=memory)
+    logs = tmp_path / "logs"
+    first = next(logs.rglob("T-5001-green-first.md")).read_text(encoding="utf-8")
+    assert first.endswith("# Earlier attempts at this same card failed\n")
+    assert "Earlier attempts" not in next(logs.rglob("T-5001-green.md")).read_text("utf-8")
+
+
+def test_auto_script_refuses_a_memory_that_cannot_run(repo: Path, tmp_path: Path) -> None:
+    assert "QWEN4_MEMORY" in run_auto(repo, tmp_path, {}, code=1, QWEN4_MEMORY="/no/such/file")

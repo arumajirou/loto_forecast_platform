@@ -95,7 +95,7 @@ tasks:
     specs/020-local-llm-delivery/red/T-5141/tests/ensemble/test_pmf_pool.py: sha256:06b2a30b86b275c1a5c1785f830abbdda7e91bb9e706ac621c8e765f4a816200
     specs/020-local-llm-delivery/red/T-5142/tests/ensemble/test_position_sets.py: sha256:16712a3794dfaaf51c7c91c416abeb5dc30dae1fe046a746434df3bc2c16ae94
     tests/sdd/test_backlog.py: sha256:8c1d72ab0dfb05ff8a28f72ea10ffa3628ff5fb4b635a5bf53437ae5692b00e0
-    tests/sdd/test_red.py: sha256:3202456587f96ff32c2c5084ffb36f500aba0cabf975e163ea958d704d630f74
+    tests/sdd/test_red.py: sha256:755a9c823339d096b87b22671e4ba9dbe25b4d916500110f61b2f96a383b2933
 - id: T-5027
   title: Check that the LLM is idle in the adaptive supervisor too
   owner: local-llm
