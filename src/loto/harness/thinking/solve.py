@@ -31,7 +31,6 @@ class Settings:
     effort: str = "low"
     think_tokens: int = 12_272  # the thinking limit OpenCode uses with this model today
     answer_tokens: int = 2_048
-    close_id: int = 0
 
 
 @dataclass
@@ -132,7 +131,7 @@ def _generate(
     if not prompt.rstrip().endswith("<think>"):
         raise ValueError("the rendered prompt does not end where the thinking starts")
     prompt += mode.seed
-    grammar = mode.grammar_for(settings.close_id) if mode.grammar else None
+    grammar = mode.grammar or None
     text, finish = call(prompt, settings.think_tokens, grammar)
     thinking, closed, reply = text.partition(THINK_CLOSE)
     attempt.think_tokens += len(client.tokenize(thinking))

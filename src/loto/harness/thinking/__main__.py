@@ -26,17 +26,9 @@ Say = Callable[[str], None]
 MAX_ERRORS_IN_A_ROW = 5
 
 
-def close_token(client: RawClient) -> int:
-    ids = client.tokenize(THINK_CLOSE)
-    if len(ids) != 1:
-        raise ServerError(f"{THINK_CLOSE} is {len(ids)} tokens for this server, expected 1")
-    return ids[0]
-
-
 def check(client: RawClient, modes: list[Mode], say: Say) -> list[str]:
     """What would make a run fail or measure the wrong thing. Generates only a few tokens."""
     bad = []
-    close = close_token(client)
     prompt = client.render([{"role": "user", "content": "Reply with OK."}], "low")
     if not prompt.rstrip().endswith("<think>"):
         bad.append("描画した入力が <think> で終わらない")
@@ -46,7 +38,7 @@ def check(client: RawClient, modes: list[Mode], say: Say) -> list[str]:
             bad.append(f"返答の中に {THINK_CLOSE} が見えないため、思考と回答を分けられない")
     for mode in (m for m in modes if m.grammar):
         try:
-            done = client.complete(prompt, 40, 1, mode.grammar_for(close))
+            done = client.complete(prompt, 40, 1, mode.grammar)
             say(f"{mode.id}: 文法を使える({done.completion_tokens}トークン)")
         except ServerError as exc:
             bad.append(f"{mode.id}: 文法を使えない: {exc}")
@@ -237,9 +229,8 @@ def main(argv: list[str] | None = None) -> int:
     client = RawClient(args.base_url, args.model)
     try:
         bad = check(client, modes, print)
-        close = close_token(client)
     except ServerError as exc:
-        bad, close = [str(exc)], 0
+        bad = [str(exc)]
     if bad:
         print("始められません:", *bad, sep="\n- ", file=sys.stderr)
         return 2
@@ -254,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{args.out} では別の比較が動いています", file=sys.stderr)
             return 2
         problems = _prepare(args, args.out)
-        settings = Settings(args.effort, args.think_tokens, args.answer_tokens, close)
+        settings = Settings(args.effort, args.think_tokens, args.answer_tokens)
         finished = run_all(
             client,
             problems,

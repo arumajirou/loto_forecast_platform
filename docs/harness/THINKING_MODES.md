@@ -43,6 +43,8 @@ scripts/harness/thinking.sh report --out artifacts/harness/thinking/RUN
 - `code` の問題は Python の関数を求めるので、`lang-run` とは一緒に使えない。
 - 指示だけの方式も、思考の最初の1行をこちらで書いてから続きを書かせる。
 - 文法の方式は、Basalt を `--gbnf-grammar on` で起動したときだけ動く。
+- Basalt は、文法に書いた `</think>` のトークンを受け付けない(制御トークンのため)。文法は、行の後なら
+  いつでも終われるように書き、繰り返しにはすべて上限を付ける。`</think>` は道具が足す。
 - `r10`(Lean風)は書き方だけで、Lean では検証しない。`r09` は使う Python に `z3-solver` が要る。
 
 ## 測り方

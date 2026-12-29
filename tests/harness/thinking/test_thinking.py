@@ -26,7 +26,6 @@ from loto.harness.thinking.report import markdown, summarize
 from loto.harness.thinking.solve import Settings, final_answer, normalize, prose_share, solve
 from loto.harness.thinking.wording import language_of
 
-CLOSE_ID = 7
 MODES = load_modes()
 Script = Callable[[dict[str, Any]], tuple[str, str]]
 
@@ -56,7 +55,7 @@ class Fake:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path == "/tokenize":
                     text = body["content"]
-                    ids = [CLOSE_ID] if text == "</think>" else [1] * len(text.split())
+                    ids = [1] * len(text.split())
                     return self._json(200, {"tokens": ids})
                 if self.path == "/apply-template":
                     think = "<think></think>" if body["reasoning_effort"] == "none" else "<think>"
@@ -98,7 +97,7 @@ def attempt(fake: Fake, mode: str, problem: Problem | None = None) -> Any:
         RawClient(fake.url, "m"),
         problem or Problem("p-0", "calc", "2+3?", "5"),
         MODES.modes[mode],
-        Settings(close_id=CLOSE_ID),
+        Settings(),
         1,
         lambda code, language: sandbox.run_program(code, language, isolated=False),
     )
@@ -148,7 +147,7 @@ def test_grammar_holds_the_thinking_only(fake: Fake, shown: str) -> None:
     )
     result = attempt(fake, "g04")
     assert result.correct and result.calls == 2 and not result.capped
-    assert f"<[{CLOSE_ID}]>" in fake.requests[0]["grammar"]
+    assert fake.requests[0]["grammar"] == MODES.modes["g04"].grammar
     assert "grammar" not in fake.requests[1]
     assert fake.requests[1]["prompt"].endswith("a = 2+3 = 5\n</think>\n\n")
 
@@ -213,8 +212,10 @@ def test_modes_file() -> None:
     with pytest.raises(ValueError, match="unknown mode"):
         MODES.select(["r99"])
     for mode in MODES.modes.values():
-        assert ("@CLOSE@" in mode.grammar) == bool(mode.grammar)
-        assert "@CLOSE@" not in mode.grammar_for(5)
+        # Basalt refuses control tokens such as </think>: a grammar must be able to end without one,
+        # and only a grammar without endless repetition is sure to end.
+        rules = re.sub(r'"(\\.|[^"\\])*"|\[(\\.|[^\]\\])*\]|#.*', "", mode.grammar)
+        assert "<[" not in mode.grammar and not re.search(r"[*+]|,\}", rules)
 
 
 def test_generated_problems_are_stable_and_answerable() -> None:
@@ -426,7 +427,7 @@ def test_program_in_another_language(fake: Fake, monkeypatch: pytest.MonkeyPatch
         return sandbox.RunResult(True, "5\n", "", 0.1)
 
     mode, problem = MODES.modes["r18x"], Problem("p-0", "calc", "2+3?", "5")
-    client, settings = RawClient(fake.url, "m"), Settings(close_id=CLOSE_ID)
+    client, settings = RawClient(fake.url, "m"), Settings()
     assert solve(client, problem, mode, settings, 1, run).correct
     assert ran == [("print(2+3)\n", "lua")]
     with pytest.raises(ValueError, match="code problems"):

@@ -11,7 +11,6 @@ from typing import Any
 from .languages import LANGUAGES
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[4] / "configs/harness/thinking/modes.toml"
-CLOSE_TOKEN = "@CLOSE@"
 
 
 @dataclass(frozen=True)
@@ -24,10 +23,6 @@ class Mode:
     executor: str = ""
     think: bool = True
     optional: bool = False  # the model may answer directly instead of writing a program
-
-    def grammar_for(self, close_id: int) -> str:
-        """The GBNF text; the thinking can only end with the model's real </think> token."""
-        return self.grammar.replace(CLOSE_TOKEN, f"<[{close_id}]>")
 
 
 @dataclass(frozen=True)
@@ -103,8 +98,8 @@ def load_modes(path: Path = DEFAULT_CONFIG) -> ModeSet:
             raise ValueError(f"duplicate mode {mode.id}")
         if mode.executor and mode.executor not in LANGUAGES:
             raise ValueError(f"{mode.id}: unknown executor {mode.executor!r}")
-        if mode.grammar and CLOSE_TOKEN not in mode.grammar:
-            raise ValueError(f"{mode.id}: the grammar must end the thinking with {CLOSE_TOKEN}")
+        if "<[" in mode.grammar:
+            raise ValueError(f"{mode.id}: Basalt never accepts a control token in a grammar")
         if not mode.think and (mode.seed or mode.grammar):
             raise ValueError(f"{mode.id}: a mode without thinking has no seed or grammar")
         modes[mode.id] = mode

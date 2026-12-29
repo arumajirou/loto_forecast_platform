@@ -1,13 +1,22 @@
 # Python-like steps only: the words that may stand next to each other are keywords.
-root ::= line{1,200} @CLOSE@
-line ::= "  "{0,6} (stmt | "") "\n"
+# The thinking ends after any line: Basalt refuses the </think> token, so its text or the end of the
+# reply stands for it. Every repetition has an end, because a model held to a grammar can repeat itself without one.
+root ::= line{1,40} "</think>"?
+line ::= "  "{0,6} stmt "\n"
 stmt ::= "else:" | "break" | "continue" | (("if" | "elif" | "for" | "while" | "return" | "def" | "assert") " ")? expr ":"?
-expr ::= item (sep item)*
-item ::= ("not " | [-+~])? atom
-atom ::= num | str | (name | group) tail*
+expr ::= item (sep item){0,16}
+item ::= ("not " | [-+~])? (num | str | (name | group) tail{0,3})
 tail ::= group | "." name
-group ::= "(" expr? ")" | "[" expr? "]" | "{" expr? "}"
-sep ::= " "? op " "? | " in " | " and " | " or " | " if " | " else " | " not in " | " is "
+group ::= "(" list? ")" | "[" list? "]" | "{" list? "}"
+list ::= part (sep part){0,12}
+part ::= ("not " | [-+~])? (num | str | (name | inner) (inner | "." name){0,3})
+inner ::= "(" mid? ")" | "[" mid? "]" | "{" mid? "}"
+mid ::= node (sep node){0,12}
+node ::= ("not " | [-+~])? (num | str | (name | deep) (deep | "." name){0,3})
+deep ::= "(" flat? ")" | "[" flat? "]" | "{" flat? "}"
+flat ::= leaf (sep leaf){0,12}
+leaf ::= ("not " | [-+~])? (num | str | name)
+sep ::= " "? op " "? | " in " | " and " | " or " | " if " | " else " | " not in " | " is " | " for "
 op ::= [-+*/%^=<>,:&|] | "//" | "**" | "==" | "!=" | "<=" | ">=" | "+=" | "-=" | "*=" | "->" | "=>"
 num ::= [0-9]{1,20} ("." [0-9]{1,12})?
 str ::= "'" [^'\n]{0,16} "'" | "\"" [^"\n]{0,16} "\""
