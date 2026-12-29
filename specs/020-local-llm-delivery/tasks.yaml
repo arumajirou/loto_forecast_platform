@@ -29,6 +29,7 @@ tasks:
     specs/020-local-llm-delivery/red/T-5184/tests/test_reference_design_filler.py: sha256:b47c066fdc54181d02ccbce7d54c99cdfd9e3fe7bb3393cc2de721814e9dd72f
     specs/020-local-llm-delivery/red/T-5154/tests/probabilistic/test_subset_baselines_within_tau.py: sha256:656c5c161747cb33da537a7e874d25653e01885ffc4940a2b6139a14f2bc946a
     specs/020-local-llm-delivery/red/T-5154/tests/probabilistic/test_subset_within_tau_decoding.py: sha256:1b12f39907bad62600fe8f3e3edd4872fcc6db1a2985f14e1335aad0953ced77
+    specs/020-local-llm-delivery/red/T-5046/tests/test_kpi_lab_reference_label.py: sha256:0ab8feca9b2d2b710f42eec330a6f8a99142eaade40705ce705700e496744211
     specs/020-local-llm-delivery/red/test_hit_pm1.py: sha256:2ceddb1597db9a342d3a88ccb8820ce46b813d5d2f3746eafd4eff7e0f71a585
     specs/020-local-llm-delivery/red/test_hit_pm1_evaluation_scores.py: sha256:aad82ee0192f06cd654180a5bc7afe7f20161505d3a8080a8f24c5050c620e01
     specs/020-local-llm-delivery/red/test_hit_pm1_campaign_scores.py: sha256:56129afbf95305ecdf6a8aa11b8973aaf931e48a1246935f603cd8f533900fd9
@@ -260,7 +261,7 @@ tasks:
 - id: T-5046
   title: Name the reference coverage after the draws it was measured on
   owner: local-llm
-  status: PROPOSED
+  status: EXECUTION_PENDING
   depends_on:
   - T-5042
   - T-5044
