@@ -16,7 +16,7 @@ BROAD_V1_174=FROZEN
 PROBABILISTIC_EFFECTIVE_V1_76=VERIFIED_LOADER_BEHAVIOR
 COMBINED_UNIFIED_ACCOUNTING_250=VERIFIED_DENOMINATOR
 CURRENT_BROAD_CAMPAIGN_PLAN_1044=VERIFIED_CONTRACT
-CURRENT_SINGLE_CAMPAIGN_PLAN_1500=false
+CURRENT_SINGLE_CAMPAIGN_PLAN_1500=VERIFIED_CONTRACT
 PARALLEL_BROAD_CAMPAIGN=IMPLEMENTED
 SCIKIT_LEARN_DYNAMIC_PROVIDER=IMPLEMENTED
 XGBOOST_GPU_ROUTE=VERIFIED_ON_BOUNDED_EXACT_SOURCE
@@ -88,8 +88,8 @@ PR #311 corrected the current execution boundary:
 
 ```text
 current `loto3 campaign --plan-only`
-= Broad 174 identities × 6 games
-= 1,044 planning rows
+= 250 identities × 6 games
+= 1,500 planning rows (Broad 1,044 + probabilistic 456)
 ```
 
 The current planner does not automatically append the separate probabilistic 76 identities. Therefore statements that a current single `loto3 campaign --plan-only` produces 1,500 rows are incorrect.

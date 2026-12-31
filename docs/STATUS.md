@@ -15,8 +15,8 @@ source_of_truth: current GitHub main + code/config + retained evidence + explici
 - Broad v1 remains frozen at **174** identities.
 - Effective Probabilistic v1 is **76** identities.
 - Broad + Probabilistic combined accounting denominator is **250** identities.
-- Current `loto3 campaign --plan-only` uses the Broad catalog only: **174 × 6 = 1,044** planning units.
-- **250 × 6 = 1,500** is the combined Broad+Probabilistic accounting denominator, not the row count produced by the current single Broad campaign command.
+- Current `loto3 campaign --plan-only` plans **250 × 6 = 1,500** model-game pairs: **174 × 6 = 1,044** Broad rows and **456** probabilistic rows.
+- The 1,500 pairs equal the combined Broad+Probabilistic denominator (250 × 6).
 - Expanded v2 Phase 1 is merged with **210** implementation identities after replacing the AutoGluon umbrella with 37 source-backed identities.
 - Six canonical game geometries are implemented.
 - Hit@±1 remains the primary scientific metric.
@@ -72,7 +72,7 @@ Evidence labels:
 Broad v1                           = 174
 Probabilistic effective v1         = 76
 Combined Unified accounting        = 250
-Current Broad campaign planner     = 174 × 6 = 1,044
+Current campaign planner (--plan-only) = 250 × 6 = 1,500 (Broad 1,044 + probabilistic 456)
 Combined accounting × six games    = 250 × 6 = 1,500
 Expanded v2 Phase 1                = 210
 Canonical games                    = 6
@@ -80,15 +80,16 @@ Canonical games                    = 6
 
 `src/loto/models/catalog_full.py` derives Broad counts from `build_catalog()` / `catalog_counts()` rather than using README as count authority. `src/loto/models/implementation_catalog.py` deliberately keeps Expanded v2 separate so expansion does not rewrite Broad v1. The probabilistic loader appends four PPL-02 fallback identities when absent from the YAML source, producing the current effective probabilistic denominator.
 
-The important execution boundary corrected in PR #311 is:
+The current execution boundary is:
 
 ```text
 current `loto3 campaign --plan-only`
-= Broad 174 × 6
-= 1,044 rows
+= Broad 174 × 6 = 1,044 rows
++ probabilistic 76 × 6 = 456 rows
+= 1,500 rows
 ```
 
-It does **not** automatically append the separate probabilistic 76 identities. The combined 250 / 1,500 values are accounting/planning denominators across the two surfaces.
+The probabilistic rows are added by the planner; `tests/evaluation/test_taj21_unified_probabilistic_campaign.py` asserts the 1,044 Broad rows.
 
 ## Recent merged implementation/documentation sequence
 
@@ -183,7 +184,7 @@ Current Broad planner:
 
 ```bash
 uv run loto3 campaign --output unused --plan-only
-# expected denominator: 174 × 6 = 1,044
+# expected: 250 × 6 = 1,500 rows (1,044 Broad + 456 probabilistic)
 ```
 
 Broad development execution:

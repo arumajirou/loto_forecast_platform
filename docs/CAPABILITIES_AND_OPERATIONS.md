@@ -13,13 +13,13 @@ as_of: 2026-08-13T18:04+09:00
 Broad v1=174
 Probabilistic v1=76 effective
 Unified v1=250 (combined conceptual denominator)
-Broad current `loto3 campaign` plan=174 × 6=1,044 units
+current `loto3 campaign` plan=250 × 6=1,500 units (Broad 1,044 + probabilistic 456)
 Unified combined denominator × six games=250 × 6=1,500 units
 Expanded v2 Phase 1=210
 Expanded v2 final=not frozen
 ```
 
-**Important planner boundary:** current `uv run loto3 campaign ... --plan-only` is built from the frozen Broad catalog only. It plans **174 × 6 = 1,044** model×game units; it does not automatically append the separate 76-model probabilistic catalog. The 250/1,500 numbers are the combined Unified denominator used for cross-surface accounting, not the output count of this command.
+**Planner boundary:** current `uv run loto3 campaign ... --plan-only` plans **250 × 6 = 1,500** model×game units: **1,044** Broad rows and **456** probabilistic rows (76 × 6).
 
 Historical probabilistic=72 references predate the four PPL-02 identities conditionally added by the current loader.
 
@@ -50,7 +50,7 @@ uv run loto3 catalog --counts
 uv run loto3 catalog
 uv run loto models list
 
-# IMPORTANT: Broad-only plan = 174 × 6 = 1,044 units
+# Plan = 250 × 6 = 1,500 units (Broad 1,044 + probabilistic 456)
 uv run loto3 campaign --output unused --plan-only
 
 # Expanded v2 report (separate denominator)

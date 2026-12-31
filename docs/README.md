@@ -42,13 +42,13 @@ as_of: 2026-08-13T18:10+09:00
 Broad v1                           = 174 frozen identities
 Probabilistic effective v1         = 76 identities
 Combined Broad + Probabilistic     = 250 accounting identities
-Current Broad campaign plan        = 174 × 6 = 1,044 rows
+Current campaign plan (--plan-only) = 250 × 6 = 1,500 rows (1,044 Broad + 456 probabilistic)
 Combined accounting × six games    = 250 × 6 = 1,500 cells
 Expanded v2 Phase 1                = 210 implementation identities
 Canonical games                    = 6
 ```
 
-The current `loto3 campaign --plan-only` uses the Broad catalog and therefore plans **1,044** rows. It does not automatically append the separate probabilistic 76 identities. The 250/1,500 values are combined accounting denominators.
+The current `loto3 campaign --plan-only` plans **1,500** rows: **1,044** Broad rows and **456** probabilistic rows. That equals the combined 250 × 6 accounting denominator.
 
 ## Current platform surfaces
 
